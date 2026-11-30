@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use banchina_daemon::{AppState, app, config::Config};
+use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -138,12 +138,13 @@ done"#;
         std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
     }
     let config = Config::from_env();
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind ephemeral port");
     let addr = listener.local_addr().expect("local addr");
     tokio::spawn(async move {
-        axum::serve(listener, app(AppState { config }))
+        axum::serve(listener, app(AppState { config, jobs }))
             .await
             .expect("serve test app");
     });

@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use banchina_daemon::{AppState, app, config::Config};
+use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -26,8 +26,9 @@ async fn spawn_app() -> String {
             .to_string_lossy()
             .into_owned(),
     };
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     tokio::spawn(async move {
-        axum::serve(listener, app(AppState { config }))
+        axum::serve(listener, app(AppState { config, jobs }))
             .await
             .expect("serve test app");
     });

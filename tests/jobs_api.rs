@@ -1,0 +1,363 @@
+//! Integration tests for the write API: `POST /api/v1/operations/*`,
+//! `GET /api/v1/jobs*`, `POST /api/v1/jobs/{id}/cancel`,
+//! `GET /api/v1/jobs/{id}/log`, `GET /api/v1/events?job=`.
+//!
+//! The real axum app is booted on an ephemeral port and spoken to over
+//! plain HTTP/1.1 (no test-only HTTP client dependency, same as
+//! `tests/read_api.rs`). The privileged `portuale` CLI is replaced by a
+//! stub shell script (shell only in tests, never in product code): slow
+//! atoms sleep so cancel always wins the race, everything else prints two
+//! stdout lines plus one stderr line and exits 0.
+//!
+//! Env vars are process-global: every test holds `ENV_LOCK` for its whole
+//! body and restores the previous values on drop (the `EnvGuard` pattern
+//! from `src/config.rs`).
+
+// The mutex serialises process-global env mutation across parallel tests;
+// holding it across `.await` is the whole point, so the lint is silenced
+// for this test-only file.
+#![allow(clippy::await_holding_lock)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+const KEYS: &[&str] = &[
+    "BANCHINA_LISTEN",
+    "BANCHINA_PORTUALE_BIN",
+    "BANCHINA_SESTANTE_BIN",
+    "BANCHINA_MAX_JOBS",
+    "BANCHINA_JOB_DIR",
+    "BANCHINA_EIX_CACHE",
+    "BANCHINA_WORLD_FILE",
+];
+
+struct TestApp {
+    base: String,
+    _lock: MutexGuard<'static, ()>,
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        // SAFETY: the lock is still held during drop, same as `config.rs`.
+        unsafe {
+            for (k, v) in self.saved.drain(..) {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+}
+
+/// Boot the app with a stub `portuale`; return the base URL.
+async fn setup() -> TestApp {
+    // Recover from poisoning: a failed sibling test panics while holding
+    // the lock, but `setup` re-establishes every key below, so the state
+    // is deterministic either way.
+    let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let saved = KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "banchina-jobs-api-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("test dir");
+
+    // Fake `portuale`: `sys-apps/slow` sleeps (cancel wins) via `exec`
+    // so no grandchild outlives the kill and holds the log pipes open
+    // (that would block the worker's stream drains past the timeout);
+    // depclean pretend prints one line, everything else merges fake lines.
+    let stub = r#"#!/bin/bash
+if [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
+elif [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then echo "pretend depclean: sys-apps/old-1"; exit 0
+elif [[ "$*" == *--sync* ]]; then echo "sync ok"; exit 0
+elif [[ "$*" == *--unmerge* ]]; then echo "unmerged $*"; exit 0
+else echo "fake merge line 1"; echo "fake merge err" >&2; echo "fake merge line 2"; exit 0
+fi
+"#;
+    let bin = dir.join("portuale");
+    std::fs::write(&bin, stub).expect("write stub");
+    let mut perms = std::fs::metadata(&bin)
+        .expect("stub metadata")
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&bin, perms).expect("chmod stub");
+
+    let job_dir = dir.join("jobs");
+    // SAFETY: env is locked for the whole test body via the returned guard.
+    unsafe {
+        for k in KEYS {
+            std::env::remove_var(k);
+        }
+        std::env::set_var("BANCHINA_PORTUALE_BIN", bin.to_str().unwrap());
+        std::env::set_var("BANCHINA_JOB_DIR", job_dir.to_str().unwrap());
+        std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
+    }
+    let config = Config::from_env();
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        axum::serve(listener, app(AppState { config, jobs }))
+            .await
+            .expect("serve test app");
+    });
+    TestApp {
+        base: format!("http://{addr}"),
+        _lock: lock,
+        saved,
+    }
+}
+
+/// Minimal HTTP/1.1 request; returns `(status, headers, raw_body)`.
+async fn request(
+    base: &str,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> (u16, Vec<(String, String)>, String) {
+    let host = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(host)
+        .await
+        .expect("connect test app");
+    let body = body.unwrap_or("");
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(15), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .expect("read body");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("response has head/body");
+    let status: u16 = head
+        .lines()
+        .next()
+        .expect("status line")
+        .split_whitespace()
+        .nth(1)
+        .expect("status code")
+        .parse()
+        .expect("numeric status");
+    let headers: Vec<(String, String)> = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            l.split_once(':')
+                .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_owned()))
+        })
+        .collect();
+    (status, headers, body.to_owned())
+}
+
+async fn post_json(base: &str, path: &str, body: &str) -> (u16, Value) {
+    let (status, _, raw) = request(base, "POST", path, Some(body)).await;
+    let json: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    (status, json)
+}
+
+async fn get_json(base: &str, path: &str) -> (u16, Value) {
+    let (status, _, raw) = request(base, "GET", path, None).await;
+    let json: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    (status, json)
+}
+
+/// Poll `GET /api/v1/jobs/{id}` until the status leaves queued/running.
+async fn wait_terminal(base: &str, id: &str) -> Value {
+    for _ in 0..100 {
+        let (status, body) = get_json(base, &format!("/api/v1/jobs/{id}")).await;
+        assert_eq!(status, 200, "job {id} must stay visible: {body}");
+        let st = body["status"].as_str().unwrap_or("");
+        if !matches!(st, "queued" | "running") {
+            return body;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("job {id} never reached a terminal status");
+}
+
+#[tokio::test]
+async fn install_returns_202_with_job_id() {
+    let t = setup().await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"sys-apps/hello"}"#,
+    )
+    .await;
+    assert_eq!(status, 202, "install must be async: {body}");
+    let id = body["job_id"].as_str().expect("202 carries job_id");
+    assert!(!id.is_empty());
+    let job = wait_terminal(&t.base, id).await;
+    assert_eq!(job["status"], "done");
+    assert_eq!(job["exit_code"], 0);
+    assert_eq!(job["kind"], "install");
+}
+
+#[tokio::test]
+async fn cancel_vs_finish_is_consistent() {
+    let t = setup().await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"sys-apps/slow"}"#,
+    )
+    .await;
+    assert_eq!(status, 202);
+    let id = body["job_id"]
+        .as_str()
+        .expect("202 carries job_id")
+        .to_owned();
+    // Cancel immediately after spawn: the job must not be lost.
+    let (status, body) = post_json(&t.base, &format!("/api/v1/jobs/{id}/cancel"), "{}").await;
+    assert_eq!(status, 200, "cancel must succeed: {body}");
+    let job = wait_terminal(&t.base, &id).await;
+    assert_eq!(job["status"], "cancelled", "cancel must win over the sleep");
+    // Still listed, never dropped from the map.
+    let (status, body) = get_json(&t.base, "/api/v1/jobs").await;
+    assert_eq!(status, 200);
+    assert!(
+        body.as_array().unwrap().iter().any(|j| j["id"] == id),
+        "cancelled job stays listed"
+    );
+}
+
+#[tokio::test]
+async fn log_offset_paginates() {
+    let t = setup().await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"sys-apps/hello"}"#,
+    )
+    .await;
+    assert_eq!(status, 202);
+    let id = body["job_id"]
+        .as_str()
+        .expect("202 carries job_id")
+        .to_owned();
+    wait_terminal(&t.base, &id).await;
+    let (status, first) = get_json(&t.base, &format!("/api/v1/jobs/{id}/log?offset=0")).await;
+    assert_eq!(status, 200, "log must be served: {first}");
+    let bytes = first["bytes"].as_str().expect("log carries bytes");
+    assert!(
+        bytes.contains("fake merge line 1"),
+        "stdout is logged: {bytes:?}"
+    );
+    assert!(
+        bytes.contains("fake merge err"),
+        "stderr is logged: {bytes:?}"
+    );
+    let next = first["next_offset"]
+        .as_u64()
+        .expect("log carries next_offset");
+    assert!(next > 0);
+    assert_eq!(first["done"], true);
+    // Second page continues where the first stopped.
+    let (status, second) = get_json(&t.base, &format!("/api/v1/jobs/{id}/log?offset={next}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(second["next_offset"].as_u64().unwrap(), next);
+    assert_eq!(second["bytes"].as_str().unwrap(), "");
+}
+
+#[tokio::test]
+async fn install_rejects_bad_atom_without_spawn() {
+    let t = setup().await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"; rm -rf /"}"#,
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["code"], "invalid_atom");
+}
+
+#[tokio::test]
+async fn update_world_target_creates_job() {
+    let t = setup().await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/operations/update",
+        r#"{"target":"world"}"#,
+    )
+    .await;
+    assert_eq!(status, 202, "update must be async: {body}");
+    let id = body["job_id"].as_str().expect("202 carries job_id");
+    let job = wait_terminal(&t.base, id).await;
+    assert_eq!(job["status"], "done");
+    assert!(
+        job["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "@world")
+    );
+}
+
+#[tokio::test]
+async fn depclean_without_apply_is_inline() {
+    let t = setup().await;
+    let (status, body) =
+        post_json(&t.base, "/api/v1/operations/depclean", r#"{"apply":false}"#).await;
+    assert_eq!(status, 200, "pretend depclean is inline: {body}");
+    assert!(
+        body["output"].as_str().unwrap().contains("depclean"),
+        "pretend output is returned: {body}"
+    );
+    // No job was created for the inline path.
+    let (status, jobs) = get_json(&t.base, "/api/v1/jobs").await;
+    assert_eq!(status, 200);
+    assert_eq!(jobs.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn events_stream_log_chunks() {
+    let t = setup().await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"sys-apps/hello"}"#,
+    )
+    .await;
+    assert_eq!(status, 202);
+    let id = body["job_id"]
+        .as_str()
+        .expect("202 carries job_id")
+        .to_owned();
+    wait_terminal(&t.base, &id).await;
+    let (status, headers, raw) =
+        request(&t.base, "GET", &format!("/api/v1/events?job={id}"), None).await;
+    assert_eq!(status, 200, "events must stream: {raw}");
+    assert!(
+        headers
+            .iter()
+            .any(|(k, v)| k == "content-type" && v.contains("text/event-stream")),
+        "SSE content type: {headers:?}"
+    );
+    assert!(
+        raw.contains("data:") && raw.contains("fake merge line 1"),
+        "SSE carries log: {raw}"
+    );
+}

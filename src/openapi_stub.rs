@@ -36,6 +36,48 @@ pub const OPENAPI_JSON: &str = r#"{
     "/api/v1/world": {
       "get": {"summary": "Atoms in the world file"}
     },
+    "/api/v1/operations/install": {
+      "post": {"summary": "Enqueue portuale emerge <atom> (202 job)"}
+    },
+    "/api/v1/operations/remove": {
+      "post": {"summary": "Enqueue portuale emerge --unmerge <atom> (202 job)"}
+    },
+    "/api/v1/operations/update": {
+      "post": {"summary": "Enqueue portuale emerge -uDN over world/system/atom (202 job)"}
+    },
+    "/api/v1/operations/depclean": {
+      "post": {"summary": "Pretend inline (apply:false) or enqueue --depclean (202 job)"}
+    },
+    "/api/v1/operations/sync": {
+      "post": {"summary": "Enqueue portuale emerge --sync (202 job)"}
+    },
+    "/api/v1/config/world": {
+      "post": {"summary": "Atomic world-file add/remove (202 done job)"}
+    },
+    "/api/v1/config/use": {
+      "post": {"summary": "Append a package.use line (202 done job)"}
+    },
+    "/api/v1/config/keywords": {
+      "post": {"summary": "Append a package.keywords line (202 done job)"}
+    },
+    "/api/v1/config/mask": {
+      "post": {"summary": "Append a package.mask line (202 done job)"}
+    },
+    "/api/v1/jobs": {
+      "get": {"summary": "All jobs, oldest first"}
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {"summary": "One job by id"}
+    },
+    "/api/v1/jobs/{id}/cancel": {
+      "post": {"summary": "Cancel a queued or running job"}
+    },
+    "/api/v1/jobs/{id}/log": {
+      "get": {"summary": "Poll the job log ({ bytes, next_offset, done })"}
+    },
+    "/api/v1/events": {
+      "get": {"summary": "SSE tail of a job log (?job=, 500ms poll)"}
+    },
     "/api/v1/openapi.json": {
       "get": {"summary": "This document"}
     }

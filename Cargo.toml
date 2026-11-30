@@ -24,3 +24,6 @@ serde_json = "1"
 askama = "0.14"
 ulid = "1"
 tower-http = { version = "0.6", features = ["fs"] }
+# Already in the tree via axum; promoted to direct so `events.rs` can name
+# `futures_core::Stream` for the SSE tail without new crates.
+futures-core = "0.3"

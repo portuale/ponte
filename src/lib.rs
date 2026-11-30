@@ -7,6 +7,8 @@ pub mod api;
 pub mod cli;
 pub mod config;
 pub mod eix;
+pub mod events;
+pub mod jobs;
 pub mod openapi_stub;
 pub mod pretend;
 pub mod validate;
@@ -17,11 +19,13 @@ use axum::{Json, Router, extract::State, routing::get};
 use serde_json::{Value, json};
 
 use config::Config;
+use jobs::JobManager;
 
-/// Shared axum state (later tasks add `JobManager` here).
+/// Shared axum state: config plus the write-path `JobManager`.
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub config: Config,
+    pub jobs: JobManager,
 }
 
 /// Build the daemon router. Later tasks mount `/fragments/*`, `/`, and
