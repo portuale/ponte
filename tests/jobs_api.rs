@@ -37,10 +37,14 @@ const KEYS: &[&str] = &[
     "BANCHINA_JOB_DIR",
     "BANCHINA_EIX_CACHE",
     "BANCHINA_WORLD_FILE",
+    "BANCHINA_USE_FILE",
+    "BANCHINA_KEYWORDS_FILE",
+    "BANCHINA_MASK_FILE",
 ];
 
 struct TestApp {
     base: String,
+    dir: PathBuf,
     _lock: MutexGuard<'static, ()>,
     saved: Vec<(&'static str, Option<String>)>,
 }
@@ -105,6 +109,18 @@ fi
         std::env::set_var("BANCHINA_PORTUALE_BIN", bin.to_str().unwrap());
         std::env::set_var("BANCHINA_JOB_DIR", job_dir.to_str().unwrap());
         std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
+        std::env::set_var(
+            "BANCHINA_USE_FILE",
+            dir.join("package.use").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "BANCHINA_KEYWORDS_FILE",
+            dir.join("package.keywords").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "BANCHINA_MASK_FILE",
+            dir.join("package.mask").to_str().unwrap(),
+        );
     }
     let config = Config::from_env();
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
@@ -119,6 +135,7 @@ fi
     });
     TestApp {
         base: format!("http://{addr}"),
+        dir,
         _lock: lock,
         saved,
     }
@@ -359,5 +376,51 @@ async fn events_stream_log_chunks() {
     assert!(
         raw.contains("data:") && raw.contains("fake merge line 1"),
         "SSE carries log: {raw}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn config_value_files_in_same_dir_stay_distinct() {
+    // Regression: the atomic-edit tmp path must not collapse
+    // `package.use`, `package.keywords`, and `package.mask` onto one
+    // file (as `with_extension` did). All three live in the same dir,
+    // so the edits run concurrently to collide on any shared tmp.
+    let t = setup().await;
+    let (r_use, r_kw, r_mask) = tokio::join!(
+        post_json(
+            &t.base,
+            "/api/v1/config/use",
+            r#"{"atom":"sys-apps/hello","value":"-server"}"#
+        ),
+        post_json(
+            &t.base,
+            "/api/v1/config/keywords",
+            r#"{"atom":"sys-apps/hello","value":"~amd64"}"#
+        ),
+        post_json(
+            &t.base,
+            "/api/v1/config/mask",
+            r#"{"atom":"sys-apps/hello","value":"-9999"}"#
+        ),
+    );
+    for (route, (status, body)) in [("use", r_use), ("keywords", r_kw), ("mask", r_mask)] {
+        assert_eq!(status, 202, "{route} edit is async: {body}");
+    }
+    for (file, value) in [
+        ("package.use", "-server"),
+        ("package.keywords", "~amd64"),
+        ("package.mask", "-9999"),
+    ] {
+        let content = std::fs::read_to_string(t.dir.join(file)).expect("{file} exists");
+        assert_eq!(
+            content,
+            format!("sys-apps/hello {value}\n"),
+            "{file} intact"
+        );
+    }
+    // No stray tmp file may survive beside the edited files.
+    assert!(
+        !t.dir.join("package.banchina-tmp").exists(),
+        "no shared with_extension tmp file"
     );
 }

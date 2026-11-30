@@ -558,7 +558,9 @@ async fn op_sync(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
 }
 
 /// Rewrite `path` atomically (tmp file plus rename) so a crashed daemon
-/// never leaves a half-written config file.
+/// never leaves a half-written config file. The tmp path appends a
+/// suffix (never `with_extension`, which would collapse `package.use`,
+/// `package.keywords`, and `package.mask` onto one tmp file).
 fn atomic_edit(path: &std::path::Path, apply: impl FnOnce(&str) -> String) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -567,7 +569,7 @@ fn atomic_edit(path: &std::path::Path, apply: impl FnOnce(&str) -> String) -> Re
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
     let current = std::fs::read_to_string(path).unwrap_or_default();
-    let tmp = path.with_extension("banchina-tmp");
+    let tmp = PathBuf::from(format!("{}.banchina-tmp", path.display()));
     std::fs::write(&tmp, apply(&current))
         .and_then(|()| std::fs::rename(&tmp, path))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
@@ -661,6 +663,8 @@ struct ConfigValueBody {
 
 /// Append `"<atom> <value>"` to a package.* file (no-op when the exact
 /// line exists); never a free rewrite in MVP. Recorded as `Done` (202).
+/// The recorded `argv` (`[kind, atom, value]`) is descriptive — file edits
+/// spawn no subprocess.
 async fn config_append(
     jobs: &JobManager,
     kind: &str,
@@ -741,7 +745,9 @@ async fn job_get(
 }
 
 /// `POST /api/v1/jobs/{id}/cancel` → 200 with the id and status; 404 for
-/// unknown ids, 409 when already terminal.
+/// unknown ids, 409 when already terminal. Kill is SIGKILL (`Child::kill`;
+/// no `nix` dependency for SIGTERM) — the observable contract is the
+/// `Cancelled` status, not the signal number.
 async fn job_cancel(
     State(state): State<AppState>,
     Path(id): Path<String>,

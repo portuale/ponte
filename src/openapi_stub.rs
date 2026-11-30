@@ -55,13 +55,13 @@ pub const OPENAPI_JSON: &str = r#"{
       "post": {"summary": "Atomic world-file add/remove (202 done job)"}
     },
     "/api/v1/config/use": {
-      "post": {"summary": "Append a package.use line (202 done job)"}
+      "post": {"summary": "Append a package.use line (202 done job, descriptive argv, no spawn)"}
     },
     "/api/v1/config/keywords": {
-      "post": {"summary": "Append a package.keywords line (202 done job)"}
+      "post": {"summary": "Append a package.keywords line (202 done job, descriptive argv, no spawn)"}
     },
     "/api/v1/config/mask": {
-      "post": {"summary": "Append a package.mask line (202 done job)"}
+      "post": {"summary": "Append a package.mask line (202 done job, descriptive argv, no spawn)"}
     },
     "/api/v1/jobs": {
       "get": {"summary": "All jobs, oldest first"}
