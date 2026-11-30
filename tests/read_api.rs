@@ -1,0 +1,301 @@
+//! Integration tests for the read API (`GET /api/v1/...`).
+//!
+//! The real axum app is booted on an ephemeral port and spoken to over
+//! plain HTTP/1.1 (no test-only HTTP client dependency, same as
+//! `tests/health.rs`). The privileged CLIs are replaced by stub shell
+//! scripts: a fake `sestante` answering `eix --json` with canned JSON
+//! lines and a fake `portuale` answering `emerge -puDN @world --json`
+//! with `tests/pretend_fixture.json`. `BANCHINA_EIX_CACHE` points at a
+//! scratch file except in the 409 test, where it points at `/nonexistent`.
+//!
+//! Env vars are process-global: every test holds `ENV_LOCK` for its whole
+//! body and restores the previous values on drop (the `EnvGuard` pattern
+//! from `src/config.rs`).
+
+// The mutex serialises process-global env mutation across parallel tests;
+// holding it across `.await` is the whole point, so the lint is silenced
+// for this test-only file.
+#![allow(clippy::await_holding_lock)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use banchina_daemon::{AppState, app, config::Config};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+const KEYS: &[&str] = &[
+    "BANCHINA_LISTEN",
+    "BANCHINA_PORTUALE_BIN",
+    "BANCHINA_SESTANTE_BIN",
+    "BANCHINA_MAX_JOBS",
+    "BANCHINA_JOB_DIR",
+    "BANCHINA_EIX_CACHE",
+    "BANCHINA_WORLD_FILE",
+];
+
+struct TestApp {
+    base: String,
+    _lock: MutexGuard<'static, ()>,
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        // SAFETY: the lock is still held during drop, same as `config.rs`.
+        unsafe {
+            for (k, v) in self.saved.drain(..) {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+}
+
+fn write_stub(dir: &std::path::Path, name: &str, body: &str) {
+    let path = dir.join(name);
+    std::fs::write(&path, body).expect("write stub");
+    let mut perms = std::fs::metadata(&path)
+        .expect("stub metadata")
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&path, perms).expect("chmod stub");
+}
+
+/// Boot the app with stub CLIs. `world` is the content of the fake world
+/// file; `with_cache` controls whether `BANCHINA_EIX_CACHE` exists.
+async fn setup(world: &str, with_cache: bool) -> TestApp {
+    // Recover from poisoning: a failed sibling test panics while holding
+    // the lock, but `setup` re-establishes every key below, so the state
+    // is deterministic either way.
+    let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let saved = KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "banchina-read-api-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("test dir");
+
+    // Fake `sestante eix --json`: 250 search lines (first 5 installed),
+    // `--installed` gives 2 lines, `--exact` gives the bash detail line.
+    let search_gen = r#"for i in $(seq 1 250); do
+  if [ "$i" -le 5 ]; then inst='[{"version":"1.0","slot":"0"}]'; else inst='[]'; fi
+  printf '{"category":"app-editors","name":"vim-%d","description":"vi clone","homepage":"https://vim.org","licenses":"vim","versions":[{"version":"9.1","slot":"0","keywords":"amd64","eapi":"8","repo":"gentoo","masked":false}],"installed":%s}\n' "$i" "$inst"
+done"#;
+    let sestante = format!(
+        "#!/bin/bash\nif [[ \"$*\" == *--exact* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\nelif [[ \"$*\" == *--installed* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\necho '{{\"category\":\"sys-apps\",\"name\":\"portage\",\"description\":\"package manager\",\"homepage\":\"https://gentoo.org\",\"licenses\":\"GPL-2\",\"versions\":[{{\"version\":\"3.0.66\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"3.0.65\",\"slot\":\"0\"}}]}}'\nelse\n{search_gen}\nfi\n"
+    );
+    write_stub(&dir, "sestante", &sestante);
+    // Fake `portuale`: pretend emerge serves the shared pretend fixture.
+    std::fs::write(
+        dir.join("pretend.json"),
+        include_str!("pretend_fixture.json"),
+    )
+    .expect("pretend fixture");
+    let portuale = format!(
+        "#!/bin/bash\nif [[ \"$*\" == *--json* ]]; then cat \"{}\"\nelse echo \"fake-portuale: unexpected argv: $*\" >&2; exit 1\nfi\n",
+        dir.join("pretend.json").display()
+    );
+    write_stub(&dir, "portuale", &portuale);
+
+    let cache = dir.join("portage.eix");
+    if with_cache {
+        std::fs::write(&cache, "fake-eix-cache").expect("cache file");
+    }
+    std::fs::write(dir.join("world"), world).expect("world file");
+
+    // SAFETY: env is locked for the whole test body via the returned guard.
+    unsafe {
+        for k in KEYS {
+            std::env::remove_var(k);
+        }
+        std::env::set_var(
+            "BANCHINA_PORTUALE_BIN",
+            dir.join("portuale").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "BANCHINA_SESTANTE_BIN",
+            dir.join("sestante").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "BANCHINA_EIX_CACHE",
+            if with_cache {
+                cache.to_str().unwrap().to_owned()
+            } else {
+                "/nonexistent-banchina-eix-cache".to_owned()
+            },
+        );
+        std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
+    }
+    let config = Config::from_env();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        axum::serve(listener, app(AppState { config }))
+            .await
+            .expect("serve test app");
+    });
+    TestApp {
+        base: format!("http://{addr}"),
+        _lock: lock,
+        saved,
+    }
+}
+
+/// Minimal HTTP/1.1 GET; returns `(status, json_body or Null)`.
+async fn get(base: &str, path: &str) -> (u16, Value) {
+    let host = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(host)
+        .await
+        .expect("connect test app");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .expect("read body");
+    let text = String::from_utf8_lossy(&raw);
+    let (head, body) = text.split_once("\r\n\r\n").expect("response has head/body");
+    let status: u16 = head
+        .lines()
+        .next()
+        .expect("status line")
+        .split_whitespace()
+        .nth(1)
+        .expect("status code")
+        .parse()
+        .expect("numeric status");
+    let json: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    (status, json)
+}
+
+const WORLD: &str = "app-shells/bash\nsys-apps/portage\n# a comment\n\n";
+
+#[tokio::test]
+async fn search_clamps_huge_limit() {
+    let t = setup(WORLD, true).await;
+    let res = get(&t.base, "/api/v1/packages/search?q=vim&limit=1000000").await;
+    assert_eq!(res.0, 200);
+    assert!(res.1["items"].as_array().unwrap().len() <= 200);
+}
+
+#[tokio::test]
+async fn missing_eix_cache_is_409() {
+    let t = setup(WORLD, false).await;
+    let (status, body) = get(&t.base, "/api/v1/packages/search?q=x").await;
+    assert_eq!(status, 409);
+    assert_eq!(body["error"]["code"], "eix_cache_missing");
+}
+
+#[tokio::test]
+async fn search_returns_items_with_limit_default() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/packages/search?q=vim").await;
+    assert_eq!(status, 200);
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 50);
+    assert_eq!(items[0]["category"], "app-editors");
+    assert!(items[0]["package"].as_str().unwrap().starts_with("vim-"));
+}
+
+#[tokio::test]
+async fn search_installed_only_filters() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(
+        &t.base,
+        "/api/v1/packages/search?q=vim&installed_only=true&limit=200",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 5);
+    assert!(
+        items
+            .iter()
+            .all(|i| !i["installed"].as_array().unwrap().is_empty())
+    );
+}
+
+#[tokio::test]
+async fn search_rejects_empty_query() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/packages/search").await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["code"], "missing_query");
+}
+
+#[tokio::test]
+async fn detail_returns_package() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/packages/app-shells/bash").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["cp"], "app-shells/bash");
+    assert_eq!(body["installed_version"], "5.2");
+}
+
+#[tokio::test]
+async fn detail_rejects_bad_atom() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/packages/BAD/pkg").await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["code"], "invalid_atom");
+}
+
+#[tokio::test]
+async fn installed_returns_list() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/installed").await;
+    assert_eq!(status, 200);
+    let items = body.as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["cp"], "app-shells/bash");
+}
+
+#[tokio::test]
+async fn updates_returns_pretend_entries() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/updates").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["count"], 3);
+    let entries = body["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert!(entries.iter().any(|e| e["outcome"] == "upgrade"
+        && e["category"] == "sys-apps"
+        && e["package"] == "portage"));
+}
+
+#[tokio::test]
+async fn world_returns_atoms() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/world").await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["atoms"],
+        serde_json::json!(["app-shells/bash", "sys-apps/portage"])
+    );
+}
+
+#[tokio::test]
+async fn openapi_is_served() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/openapi.json").await;
+    assert_eq!(status, 200);
+    assert!(body["paths"]["/api/v1/packages/search"].is_object());
+    assert!(body["paths"]["/api/v1/updates"].is_object());
+}

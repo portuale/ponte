@@ -3,8 +3,11 @@
 //! `portuale` stays read-only: it is only ever invoked as a subprocess via
 //! `BANCHINA_PORTUALE_BIN`, never linked as a library.
 
+pub mod api;
 pub mod cli;
 pub mod config;
+pub mod eix;
+pub mod openapi_stub;
 pub mod pretend;
 pub mod validate;
 
@@ -21,11 +24,12 @@ pub struct AppState {
     pub config: Config,
 }
 
-/// Build the daemon router. Later tasks mount `/api/v1/*`, `/fragments/*`,
-/// `/`, and `/static/*` here.
+/// Build the daemon router. Later tasks mount `/fragments/*`, `/`, and
+/// `/static/*` here.
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
+        .merge(api::router(state.clone()))
         .with_state(state)
 }
 
