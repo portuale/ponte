@@ -1,0 +1,68 @@
+//! banchina-daemon shared app: router and state used by the binary and tests.
+//!
+//! `portuale` stays read-only: it is only ever invoked as a subprocess via
+//! `BANCHINA_PORTUALE_BIN`, never linked as a library.
+
+pub mod config;
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use axum::{Json, Router, extract::State, routing::get};
+use serde_json::{Value, json};
+
+use config::Config;
+
+/// Shared axum state (later tasks add `JobManager` here).
+#[derive(Debug, Clone)]
+pub struct AppState {
+    pub config: Config,
+}
+
+/// Build the daemon router. Later tasks mount `/api/v1/*`, `/fragments/*`,
+/// `/`, and `/static/*` here.
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .with_state(state)
+}
+
+/// `GET /health` — never fails: an unreadable `portuale` binary or a
+/// missing eix cache degrades to `"unknown"`/`null`, never a 500.
+async fn health(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({
+        "ok": true,
+        "portuale_version": portuale_version(&state.config.portuale_bin).await,
+        "eix_cache_mtime": eix_cache_mtime(&state.config),
+    }))
+}
+
+// Portuale: crates/portuale/src/main.rs, `is_help_or_version` —
+// `--version` never touches the installed database, so it is safe to run
+// on every health check.
+async fn portuale_version(bin: &str) -> String {
+    let run = tokio::process::Command::new(bin).arg("--version").output();
+    match tokio::time::timeout(Duration::from_secs(5), run).await {
+        Ok(Ok(out)) if out.status.success() => match String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .next()
+            .map(str::trim)
+        {
+            Some(line) if !line.is_empty() => line.to_owned(),
+            _ => "unknown".to_owned(),
+        },
+        _ => "unknown".to_owned(),
+    }
+}
+
+/// mtime of the eix cache as seconds since the epoch, or `None` when the
+/// cache is absent/unreadable.
+fn eix_cache_mtime(config: &Config) -> Option<String> {
+    let mtime: SystemTime = std::fs::metadata(config.eix_cache())
+        .ok()?
+        .modified()
+        .ok()?;
+    mtime
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs().to_string())
+}
