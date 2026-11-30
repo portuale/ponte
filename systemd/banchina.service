@@ -17,7 +17,6 @@ RuntimeDirectory=banchina/jobs
 RuntimeDirectoryMode=0700
 Restart=on-failure
 RestartSec=5
-NoNewPrivileges=false
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes

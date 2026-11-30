@@ -19,7 +19,7 @@ Env (`src/config.rs`, all `BANCHINA_*`):
 | var | default | meaning |
 |---|---|---|
 | `BANCHINA_LISTEN` | `127.0.0.1:8080` | TCP address to bind |
-| `BANCHINA_PORTUALE_BIN` | `target/release/portuale` (dev) / `/usr/lib/portuale/portuale` (prod) | read-only portuale CLI |
+| `BANCHINA_PORTUALE_BIN` | dev: `target/release/portuale`; prod: `/usr/lib/portuale/portuale` (set by the systemd unit) | read-only portuale CLI |
 | `BANCHINA_SESTANTE_BIN` | sibling `sestante` next to the portuale bin | eix backend |
 | `BANCHINA_MAX_JOBS` | `1` | max concurrently running write jobs |
 | `BANCHINA_JOB_DIR` | `/run/banchina/jobs` | per-job log files |
@@ -75,7 +75,14 @@ curl -s "$B/api/v1/updates?deep=true" | head -c 400; echo
 # {"entries":[{"category":"...","outcome":"upgrade",...}],"count":N}
 ```
 
-4. install `--pretend` job — enqueue, then read the log (no system change):
+4. install job — enqueue a REAL `portuale emerge <atom>` (system-changing),
+   then read the job and its log:
+
+   > **WARNING:** this enqueues a real emerge that modifies the system.
+   > Run it on a test host, or enqueue then immediately cancel (probe 5),
+   > or pick a tiny already-installed atom. `POST /api/v1/operations/install`
+   > has no pretend flag — the only pretend paths are the `GET /api/v1/updates`
+   > above and `POST /api/v1/operations/depclean` with `{"apply":false}`.
 
 ```bash
 JOB=$(curl -s -X POST "$B/api/v1/operations/install" \
