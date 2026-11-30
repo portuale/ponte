@@ -39,10 +39,16 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/fragments/installed-rows", get(fragment_installed_rows))
         .route("/fragments/updates-rows", get(fragment_updates_rows))
         .route("/static/style.css", get(style))
+        .route("/static/htmx.min.js", get(htmx_js))
+        .route("/static/htmx-ext-sse.js", get(sse_js))
         .with_state(state)
 }
 
 const CSS: &str = include_str!("../static/style.css");
+// Vendored JS (pinned versions + hashes in `static/README.md`): the
+// daemon often runs offline, so no CDN — everything loads same-origin.
+const HTMX_JS: &str = include_str!("../static/htmx.min.js");
+const SSE_JS: &str = include_str!("../static/htmx-ext-sse.js");
 
 async fn style() -> (
     StatusCode,
@@ -50,6 +56,30 @@ async fn style() -> (
     &'static str,
 ) {
     (StatusCode::OK, [(header::CONTENT_TYPE, "text/css")], CSS)
+}
+
+async fn htmx_js() -> (
+    StatusCode,
+    [(header::HeaderName, &'static str); 1],
+    &'static str,
+) {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/javascript")],
+        HTMX_JS,
+    )
+}
+
+async fn sse_js() -> (
+    StatusCode,
+    [(header::HeaderName, &'static str); 1],
+    &'static str,
+) {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/javascript")],
+        SSE_JS,
+    )
 }
 
 /// Every template renders infallibly by construction; a failure degrades

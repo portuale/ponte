@@ -349,3 +349,31 @@ async fn style_is_served() {
     );
     assert!(!body.trim().is_empty());
 }
+
+#[tokio::test]
+async fn shell_vendors_js_same_origin() {
+    // Offline-safe shell: htmx + SSE ext load from `/static/*`, never a CDN.
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/").await;
+    assert!(html.contains("/static/htmx.min.js"));
+    assert!(html.contains("/static/htmx-ext-sse.js"));
+    assert!(
+        !html.contains("unpkg.com"),
+        "shell must not reference a remote CDN: {html:?}"
+    );
+    for (path, marker) in [
+        ("/static/htmx.min.js", "defineExtension"),
+        ("/static/htmx-ext-sse.js", "EventSource"),
+    ] {
+        let (status, content_type, body) = get_html_full(&t.base, path).await;
+        assert_eq!(status, 200, "GET {path} must be served");
+        assert!(
+            content_type.contains("javascript"),
+            "GET {path} must be JS, got {content_type:?}"
+        );
+        assert!(
+            body.contains(marker),
+            "GET {path} must be the vendored library"
+        );
+    }
+}

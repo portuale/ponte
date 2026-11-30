@@ -632,7 +632,11 @@ async fn config_world(
     JsonOrForm(body): JsonOrForm<WorldBody>,
 ) -> (StatusCode, Json<Value>) {
     // Empty form inputs submit as `""`: treat them as absent so a
-    // half-filled form still applies the filled half.
+    // half-filled form still applies the filled half. Asymmetry is
+    // deliberate: `WorldBody` fields are optional (either half may be
+    // empty), while `ConfigValueBody` (`use`/`keywords`/`mask`) requires
+    // both `atom` and `value`, so an empty string there stays a 422
+    // `invalid_atom`/`invalid_value` instead of a silent no-op.
     let add = body.add.filter(|s| !s.trim().is_empty());
     let remove = body.remove.filter(|s| !s.trim().is_empty());
     if add.is_none() && remove.is_none() {
