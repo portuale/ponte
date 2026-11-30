@@ -36,6 +36,9 @@ pub const OPENAPI_JSON: &str = r#"{
     "/api/v1/world": {
       "get": {"summary": "Atoms in the world file"}
     },
+    "/api/v1/news": {
+      "get": {"summary": "Unread news items (501 not_supported without a backend)"}
+    },
     "/api/v1/operations/install": {
       "post": {"summary": "Enqueue portuale emerge <atom> (202 job)"}
     },
@@ -46,7 +49,7 @@ pub const OPENAPI_JSON: &str = r#"{
       "post": {"summary": "Enqueue portuale emerge -uDN over world/system/atom (202 job)"}
     },
     "/api/v1/operations/depclean": {
-      "post": {"summary": "Pretend inline (apply:false) or enqueue --depclean (202 job)"}
+      "post": {"summary": "Pretend inline removal JSON (apply:false) or enqueue --depclean (202 job)"}
     },
     "/api/v1/operations/sync": {
       "post": {"summary": "Enqueue portuale emerge --sync (202 job)"}
@@ -55,12 +58,15 @@ pub const OPENAPI_JSON: &str = r#"{
       "post": {"summary": "Atomic world-file add/remove (202 done job)"}
     },
     "/api/v1/config/use": {
+      "get": {"summary": "Relevant package.use lines (?atom=)"},
       "post": {"summary": "Append a package.use line (202 done job, descriptive argv, no spawn)"}
     },
     "/api/v1/config/keywords": {
+      "get": {"summary": "Relevant package.keywords lines (?atom=)"},
       "post": {"summary": "Append a package.keywords line (202 done job, descriptive argv, no spawn)"}
     },
     "/api/v1/config/mask": {
+      "get": {"summary": "Relevant package.mask lines (?atom=)"},
       "post": {"summary": "Append a package.mask line (202 done job, descriptive argv, no spawn)"}
     },
     "/api/v1/jobs": {

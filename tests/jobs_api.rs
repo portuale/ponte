@@ -83,10 +83,16 @@ async fn setup() -> TestApp {
     // Fake `portuale`: `sys-apps/slow` sleeps (cancel wins) via `exec`
     // so no grandchild outlives the kill and holds the log pipes open
     // (that would block the worker's stream drains past the timeout);
-    // depclean pretend prints one line, everything else merges fake lines.
+    // depclean pretend prints the real removal-document shape
+    // (`{"removal":[...],"preserved":[...]}` amid text lines, as
+    // `print_removal_json` does), everything else merges fake lines.
     let stub = r#"#!/bin/bash
 if [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
-elif [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then echo "pretend depclean: sys-apps/old-1"; exit 0
+elif [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then
+  echo "Calculating removal order..."
+  echo '{"removal":[{"category":"sys-apps","package":"old","version":"1.0","slot":"0","needed_libraries":[],"preserve_libs":false}],"preserved":[]}'
+  echo "Number to remove: 1"
+  exit 0
 elif [[ "$*" == *--sync* ]]; then echo "sync ok"; exit 0
 elif [[ "$*" == *--unmerge* ]]; then echo "unmerged $*"; exit 0
 else echo "fake merge line 1"; echo "fake merge err" >&2; echo "fake merge line 2"; exit 0
@@ -339,10 +345,12 @@ async fn depclean_without_apply_is_inline() {
     let (status, body) =
         post_json(&t.base, "/api/v1/operations/depclean", r#"{"apply":false}"#).await;
     assert_eq!(status, 200, "pretend depclean is inline: {body}");
-    assert!(
-        body["output"].as_str().unwrap().contains("depclean"),
-        "pretend output is returned: {body}"
-    );
+    let removal = body["removal"]
+        .as_array()
+        .expect("inline pretend carries removal entries");
+    assert_eq!(removal.len(), 1);
+    assert_eq!(removal[0]["package"], "old");
+    assert_eq!(body["count"], 1);
     // No job was created for the inline path.
     let (status, jobs) = get_json(&t.base, "/api/v1/jobs").await;
     assert_eq!(status, 200);

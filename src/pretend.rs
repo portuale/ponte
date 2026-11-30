@@ -134,3 +134,91 @@ mod tests {
         assert!(parse_entries("[1,2]").is_err());
     }
 }
+
+/// One package `emerge --depclean --pretend --json` would remove: the
+/// `{"removal":[...]}` document `print_removal_json` prints
+/// (`crates/portuale/src/pretend/json.rs`), one line amid the advisory
+/// text and the stats block.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Removal {
+    pub category: String,
+    pub package: String,
+    pub version: String,
+    /// Slot (major part only); empty when the document omits it.
+    #[serde(default)]
+    pub slot: String,
+}
+
+/// Parse a depclean pretend `--json` stdout into the removal list plus
+/// the `preserved` libraries. The JSON line is found by its `"removal"`
+/// key so surrounding advisory text never breaks parsing (same leniency
+/// as [`parse_entries`]).
+pub fn parse_removal(stdout: &str) -> Result<(Vec<Removal>, Vec<String>), String> {
+    let doc: serde_json::Value = serde_json::from_str(stdout.trim()).or_else(|_| {
+        stdout
+            .lines()
+            .find(|line| line.contains("\"removal\""))
+            .and_then(|line| serde_json::from_str(line.trim()).ok())
+            .ok_or_else(|| "no {\"removal\": [...]} JSON found in depclean output".to_owned())
+    })?;
+    let map = doc
+        .as_object()
+        .ok_or_else(|| "depclean JSON is not an object".to_owned())?;
+    let items = map
+        .get("removal")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "depclean JSON has no \"removal\" array".to_owned())?;
+    let removal: Vec<Removal> = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            serde_json::from_value(item.clone())
+                .map_err(|e| format!("invalid removal entry #{i}: {e}"))
+        })
+        .collect::<Result<_, _>>()?;
+    let preserved: Vec<String> = match map.get("preserved") {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(v) => serde_json::from_value(v.clone())
+            .map_err(|e| format!("invalid \"preserved\" list: {e}"))?,
+    };
+    Ok((removal, preserved))
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::*;
+
+    const DOC: &str = "{\"removal\":[{\"category\":\"sys-apps\",\"package\":\"old\",\"version\":\"1.0\",\"slot\":\"0\",\"needed_libraries\":[],\"preserve_libs\":false}],\"preserved\":[\"libfoo.so\"]}";
+
+    #[test]
+    fn parses_removal_document() {
+        let (removal, preserved) = parse_removal(DOC).unwrap();
+        assert_eq!(
+            removal,
+            vec![Removal {
+                category: "sys-apps".to_owned(),
+                package: "old".to_owned(),
+                version: "1.0".to_owned(),
+                slot: "0".to_owned(),
+            }]
+        );
+        assert_eq!(preserved, vec!["libfoo.so"]);
+    }
+
+    #[test]
+    fn skips_advisory_text_around_removal_line() {
+        let out = format!(
+            " * Always study the list.\n>>> Calculating removal order...\n{DOC}\nNumber to remove: 1\n"
+        );
+        let (removal, preserved) = parse_removal(&out).unwrap();
+        assert_eq!(removal.len(), 1);
+        assert_eq!(preserved, vec!["libfoo.so"]);
+    }
+
+    #[test]
+    fn rejects_garbage_and_bad_removal() {
+        assert!(parse_removal("not json at all").is_err());
+        assert!(parse_removal("{\"entries\":[]}").is_err());
+        assert!(parse_removal("{\"removal\":[{\"package\":\"x\"}]}").is_err());
+    }
+}

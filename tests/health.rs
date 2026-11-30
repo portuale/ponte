@@ -20,11 +20,16 @@ async fn spawn_app() -> String {
     let config = Config {
         listen: addr.to_string(),
         portuale_bin: "/nonexistent-portuale-bin".to_owned(),
+        sestante_bin: "sestante".to_owned(),
         max_jobs: 1,
         job_dir: std::env::temp_dir()
             .join("banchina-test-jobs")
             .to_string_lossy()
             .into_owned(),
+        world_file: std::path::PathBuf::from("/nonexistent-world"),
+        use_file: std::path::PathBuf::from("/nonexistent-package.use"),
+        keywords_file: std::path::PathBuf::from("/nonexistent-package.keywords"),
+        mask_file: std::path::PathBuf::from("/nonexistent-package.mask"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     tokio::spawn(async move {

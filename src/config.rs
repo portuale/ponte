@@ -22,25 +22,57 @@ pub struct Config {
     pub listen: String,
     /// Path to the read-only `portuale` CLI (invoked as a subprocess only).
     pub portuale_bin: String,
+    /// `sestante` binary: `$BANCHINA_SESTANTE_BIN` wins, else the `sestante`
+    /// sibling next to the configured `portuale` binary (both ship
+    /// together), else a `PATH` lookup.
+    pub sestante_bin: String,
     /// Maximum concurrently running write jobs (MVP: 1, FIFO queue).
     pub max_jobs: usize,
     /// Directory holding per-job log files (`<id>.log`).
     pub job_dir: String,
+    /// World file (`/var/lib/portage/world` on the host).
+    pub world_file: PathBuf,
+    /// `package.use` file or directory (`/etc/portage/package.use`).
+    pub use_file: PathBuf,
+    /// `package.keywords` file or directory.
+    pub keywords_file: PathBuf,
+    /// `package.mask` file or directory.
+    pub mask_file: PathBuf,
+}
+
+/// Resolve `path_var` from the environment, falling back to `default`.
+fn path_or(var: &str, default: &str) -> PathBuf {
+    env::var(var)
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(default))
 }
 
 impl Config {
     /// Read configuration from the environment, applying spec defaults.
     /// Unparseable `BANCHINA_MAX_JOBS` falls back to the default (never panics).
     pub fn from_env() -> Self {
+        let portuale_bin =
+            env::var("BANCHINA_PORTUALE_BIN").unwrap_or_else(|_| DEFAULT_PORTUALE_BIN.to_owned());
+        let sestante_bin = match env::var("BANCHINA_SESTANTE_BIN") {
+            Ok(v) if !v.is_empty() => v,
+            _ => PathBuf::from(&portuale_bin)
+                .parent()
+                .map(|dir| dir.join("sestante").to_string_lossy().into_owned())
+                .unwrap_or_else(|| "sestante".to_owned()),
+        };
         Self {
             listen: env::var("BANCHINA_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned()),
-            portuale_bin: env::var("BANCHINA_PORTUALE_BIN")
-                .unwrap_or_else(|_| DEFAULT_PORTUALE_BIN.to_owned()),
+            portuale_bin,
+            sestante_bin,
             max_jobs: env::var("BANCHINA_MAX_JOBS")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(DEFAULT_MAX_JOBS),
             job_dir: env::var("BANCHINA_JOB_DIR").unwrap_or_else(|_| DEFAULT_JOB_DIR.to_owned()),
+            world_file: path_or("BANCHINA_WORLD_FILE", "/var/lib/portage/world"),
+            use_file: path_or("BANCHINA_USE_FILE", "/etc/portage/package.use"),
+            keywords_file: path_or("BANCHINA_KEYWORDS_FILE", "/etc/portage/package.keywords"),
+            mask_file: path_or("BANCHINA_MASK_FILE", "/etc/portage/package.mask"),
         }
     }
 
@@ -66,9 +98,14 @@ mod tests {
     const KEYS: &[&str] = &[
         "BANCHINA_LISTEN",
         "BANCHINA_PORTUALE_BIN",
+        "BANCHINA_SESTANTE_BIN",
         "BANCHINA_MAX_JOBS",
         "BANCHINA_JOB_DIR",
         "BANCHINA_EIX_CACHE",
+        "BANCHINA_WORLD_FILE",
+        "BANCHINA_USE_FILE",
+        "BANCHINA_KEYWORDS_FILE",
+        "BANCHINA_MASK_FILE",
     ];
 
     /// Holds the env lock, clears our keys, and restores them on drop.
@@ -117,8 +154,16 @@ mod tests {
         let _guard = EnvGuard::cleared();
         let cfg = Config::from_env();
         assert_eq!(cfg.portuale_bin, "target/release/portuale");
+        assert_eq!(cfg.sestante_bin, "target/release/sestante");
         assert_eq!(cfg.max_jobs, 1);
         assert_eq!(cfg.job_dir, "/run/banchina/jobs");
+        assert_eq!(cfg.world_file, PathBuf::from("/var/lib/portage/world"));
+        assert_eq!(cfg.use_file, PathBuf::from("/etc/portage/package.use"));
+        assert_eq!(
+            cfg.keywords_file,
+            PathBuf::from("/etc/portage/package.keywords")
+        );
+        assert_eq!(cfg.mask_file, PathBuf::from("/etc/portage/package.mask"));
     }
 
     #[test]
@@ -134,8 +179,28 @@ mod tests {
         let cfg = Config::from_env();
         assert_eq!(cfg.listen, "0.0.0.0:9090");
         assert_eq!(cfg.portuale_bin, "/usr/lib/portuale/portuale");
+        assert_eq!(cfg.sestante_bin, "/usr/lib/portuale/sestante");
         assert_eq!(cfg.max_jobs, 4);
         assert_eq!(cfg.job_dir, "/tmp/jobs");
+    }
+
+    #[test]
+    fn from_env_config_file_overrides_win() {
+        let _guard = EnvGuard::cleared();
+        // SAFETY: env is locked by the guard for the whole test.
+        unsafe {
+            env::set_var("BANCHINA_SESTANTE_BIN", "/opt/sestante");
+            env::set_var("BANCHINA_WORLD_FILE", "/tmp/world");
+            env::set_var("BANCHINA_USE_FILE", "/tmp/package.use");
+            env::set_var("BANCHINA_KEYWORDS_FILE", "/tmp/package.keywords");
+            env::set_var("BANCHINA_MASK_FILE", "/tmp/package.mask");
+        }
+        let cfg = Config::from_env();
+        assert_eq!(cfg.sestante_bin, "/opt/sestante");
+        assert_eq!(cfg.world_file, PathBuf::from("/tmp/world"));
+        assert_eq!(cfg.use_file, PathBuf::from("/tmp/package.use"));
+        assert_eq!(cfg.keywords_file, PathBuf::from("/tmp/package.keywords"));
+        assert_eq!(cfg.mask_file, PathBuf::from("/tmp/package.mask"));
     }
 
     #[test]

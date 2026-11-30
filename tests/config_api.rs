@@ -1,0 +1,468 @@
+//! Integration tests for the Task 5 config API: `GET|POST
+//! /api/v1/config/use|keywords|mask`, `POST /api/v1/config/world`,
+//! `GET /api/v1/news`, `POST /api/v1/operations/{depclean,sync}`.
+//!
+//! The real axum app is booted on an ephemeral port and spoken to over
+//! plain HTTP/1.1 (no test-only HTTP client dependency, same as
+//! `tests/jobs_api.rs`). The privileged `portuale` CLI is replaced by a
+//! stub shell script (shell only in tests, never in product code): the
+//! depclean pretend branch prints the real removal-document shape
+//! (`{"removal":[...],"preserved":[...]}` amid advisory text — see
+//! `crates/portuale/src/pretend/removal/depclean.rs` + `json.rs`
+//! `print_removal_json`). News goes through `eselect news list new`
+//! (verified live: `eselect news --help`); an `eselect` stub stands in
+//! for it, and hiding it from `PATH` simulates the absent backend.
+//!
+//! Env vars are process-global: every test holds `ENV_LOCK` for its whole
+//! body and restores the previous values on drop (the `EnvGuard` pattern
+//! from `src/config.rs`).
+
+// The mutex serialises process-global env mutation across parallel tests;
+// holding it across `.await` is the whole point, so the lint is silenced
+// for this test-only file.
+#![allow(clippy::await_holding_lock)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+const KEYS: &[&str] = &[
+    "BANCHINA_LISTEN",
+    "BANCHINA_PORTUALE_BIN",
+    "BANCHINA_SESTANTE_BIN",
+    "BANCHINA_MAX_JOBS",
+    "BANCHINA_JOB_DIR",
+    "BANCHINA_EIX_CACHE",
+    "BANCHINA_WORLD_FILE",
+    "BANCHINA_USE_FILE",
+    "BANCHINA_KEYWORDS_FILE",
+    "BANCHINA_MASK_FILE",
+    "PATH",
+];
+
+/// Which `eselect` the test app sees: the listing stub, a failing stub,
+///
+/// or none at all (simulates the absent news backend → 501).
+enum NewsStub {
+    Listing,
+    Failing,
+    Absent,
+}
+
+struct TestApp {
+    base: String,
+    dir: PathBuf,
+    _lock: MutexGuard<'static, ()>,
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        // SAFETY: the lock is still held during drop, same as `config.rs`.
+        unsafe {
+            for (k, v) in self.saved.drain(..) {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+}
+
+/// Boot the app with a stub `portuale`; return the base URL.
+async fn setup(news: NewsStub) -> TestApp {
+    // Recover from poisoning: a failed sibling test panics while holding
+    // the lock, but `setup` re-establishes every key below, so the state
+    // is deterministic either way.
+    let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let saved: Vec<(&'static str, Option<String>)> =
+        KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "banchina-config-api-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("test dir");
+
+    // Fake `portuale`: depclean pretend prints the real removal-document
+    // shape (advisory lines around one `{"removal":...}` JSON line, as
+    // `print_removal_json` does); `--sync` succeeds; everything else
+    // merges fake lines.
+    let stub = r#"#!/bin/bash
+if [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then
+  echo "Calculating removal order..."
+  echo '{"removal":[{"category":"sys-apps","package":"old","version":"1.0","slot":"0","needed_libraries":[],"preserve_libs":false}],"preserved":[]}'
+  echo "Number to remove: 1"
+  exit 0
+elif [[ "$*" == *--sync* ]]; then echo "sync ok"; exit 0
+else echo "fake merge line 1"; echo "fake merge line 2"; exit 0
+fi
+"#;
+    let bin = dir.join("portuale");
+    std::fs::write(&bin, stub).expect("write stub");
+    let mut perms = std::fs::metadata(&bin)
+        .expect("stub metadata")
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&bin, perms).expect("chmod stub");
+
+    let eselect_path = dir.join("eselect");
+    match news {
+        NewsStub::Listing => {
+            // Canned `eselect news list new` output: header, two items.
+            let body = "#!/bin/bash\necho 'News items:'\necho '  [1]      2019-06-05  amd64 17.1 profiles are now stable'\necho '  [2]      2020-02-20  OpenSSH 8.2_p1 running sshd breakage'\n";
+            std::fs::write(&eselect_path, body).expect("write eselect stub");
+            let mut perms = std::fs::metadata(&eselect_path)
+                .expect("eselect metadata")
+                .permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&eselect_path, perms).expect("chmod eselect");
+        }
+        NewsStub::Failing => {
+            let body = "#!/bin/bash\necho 'eselect: no news backend here' >&2\nexit 1\n";
+            std::fs::write(&eselect_path, body).expect("write eselect stub");
+            let mut perms = std::fs::metadata(&eselect_path)
+                .expect("eselect metadata")
+                .permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&eselect_path, perms).expect("chmod eselect");
+        }
+        NewsStub::Absent => {}
+    }
+
+    let orig_path = saved
+        .iter()
+        .find(|(k, _)| *k == "PATH")
+        .and_then(|(_, v)| v.clone())
+        .unwrap_or_default();
+    let job_dir = dir.join("jobs");
+    // SAFETY: env is locked for the whole test body via the returned guard.
+    unsafe {
+        for k in KEYS {
+            std::env::remove_var(k);
+        }
+        std::env::set_var("BANCHINA_PORTUALE_BIN", bin.to_str().unwrap());
+        std::env::set_var("BANCHINA_JOB_DIR", job_dir.to_str().unwrap());
+        std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
+        std::env::set_var(
+            "BANCHINA_USE_FILE",
+            dir.join("package.use").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "BANCHINA_KEYWORDS_FILE",
+            dir.join("package.keywords").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "BANCHINA_MASK_FILE",
+            dir.join("package.mask").to_str().unwrap(),
+        );
+        std::fs::write(dir.join("world"), "# test world\nsys-apps/portage\n").expect("world file");
+        match news {
+            // The stub shadows any system `eselect`; deterministic either way.
+            NewsStub::Listing | NewsStub::Failing => {
+                std::env::set_var("PATH", format!("{}:{orig_path}", dir.to_str().unwrap()))
+            }
+            // No stub and no system dirs: `eselect` cannot resolve at all.
+            NewsStub::Absent => std::env::set_var("PATH", dir.to_str().unwrap()),
+        }
+    }
+    let config = Config::from_env();
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        axum::serve(listener, app(AppState { config, jobs }))
+            .await
+            .expect("serve test app");
+    });
+    TestApp {
+        base: format!("http://{addr}"),
+        dir,
+        _lock: lock,
+        saved,
+    }
+}
+
+/// Minimal HTTP/1.1 request; returns `(status, headers, raw_body)`.
+async fn request(
+    base: &str,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> (u16, Vec<(String, String)>, String) {
+    let host = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(host)
+        .await
+        .expect("connect test app");
+    let body = body.unwrap_or("");
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(15), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .expect("read body");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("response has head/body");
+    let status: u16 = head
+        .lines()
+        .next()
+        .expect("status line")
+        .split_whitespace()
+        .nth(1)
+        .expect("status code")
+        .parse()
+        .expect("numeric status");
+    let headers: Vec<(String, String)> = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            l.split_once(':')
+                .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_owned()))
+        })
+        .collect();
+    (status, headers, body.to_owned())
+}
+
+async fn post_json(base: &str, path: &str, body: &str) -> (u16, Value) {
+    let (status, _, raw) = request(base, "POST", path, Some(body)).await;
+    let json: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    (status, json)
+}
+
+async fn get_json(base: &str, path: &str) -> (u16, Value) {
+    let (status, _, raw) = request(base, "GET", path, None).await;
+    let json: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    (status, json)
+}
+
+/// Poll `GET /api/v1/jobs/{id}` until the status leaves queued/running.
+async fn wait_terminal(base: &str, id: &str) -> Value {
+    for _ in 0..100 {
+        let (status, body) = get_json(base, &format!("/api/v1/jobs/{id}")).await;
+        assert_eq!(status, 200, "job {id} must stay visible: {body}");
+        let st = body["status"].as_str().unwrap_or("");
+        if !matches!(st, "queued" | "running") {
+            return body;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("job {id} never reached a terminal status");
+}
+
+#[tokio::test]
+async fn depclean_pretend_is_inline_json() {
+    let t = setup(NewsStub::Absent).await;
+    let (status, body) =
+        post_json(&t.base, "/api/v1/operations/depclean", r#"{"apply":false}"#).await;
+    assert_eq!(status, 200, "pretend depclean is inline: {body}");
+    let removal = body["removal"]
+        .as_array()
+        .expect("inline pretend carries removal entries");
+    assert_eq!(removal.len(), 1);
+    assert_eq!(removal[0]["package"], "old");
+    assert_eq!(removal[0]["category"], "sys-apps");
+    assert_eq!(body["count"], 1);
+    // No job was created for the inline path.
+    let (status, jobs) = get_json(&t.base, "/api/v1/jobs").await;
+    assert_eq!(status, 200);
+    assert_eq!(jobs.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn world_add_rejects_bad_atom() {
+    let t = setup(NewsStub::Absent).await;
+    let (status, body) = post_json(&t.base, "/api/v1/config/world", r#"{"add":";evil"}"#).await;
+    assert_eq!(status, 422, "bad atom is rejected: {body}");
+    assert_eq!(body["error"]["code"], "invalid_atom");
+}
+
+#[tokio::test]
+async fn world_add_remove_roundtrip() {
+    let t = setup(NewsStub::Absent).await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/world",
+        r#"{"add":"sys-apps/hello"}"#,
+    )
+    .await;
+    assert_eq!(status, 202, "world add is async-done: {body}");
+    let (status, body) = get_json(&t.base, "/api/v1/world").await;
+    assert_eq!(status, 200);
+    let atoms: Vec<&str> = body["atoms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(atoms.contains(&"sys-apps/portage"), "seed kept: {atoms:?}");
+    assert!(atoms.contains(&"sys-apps/hello"), "added: {atoms:?}");
+    let (status, _) = post_json(
+        &t.base,
+        "/api/v1/config/world",
+        r#"{"remove":"sys-apps/hello"}"#,
+    )
+    .await;
+    assert_eq!(status, 202);
+    let (status, body) = get_json(&t.base, "/api/v1/world").await;
+    assert_eq!(status, 200);
+    let atoms: Vec<&str> = body["atoms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(!atoms.contains(&"sys-apps/hello"), "removed: {atoms:?}");
+    assert!(atoms.contains(&"sys-apps/portage"));
+}
+
+#[tokio::test]
+async fn config_use_get_and_post_roundtrip() {
+    let t = setup(NewsStub::Absent).await;
+    // Empty file reads back no lines.
+    let (status, body) = get_json(&t.base, "/api/v1/config/use?atom=sys-apps/hello").await;
+    assert_eq!(status, 200, "use GET works: {body}");
+    assert_eq!(body["lines"].as_array().unwrap().len(), 0);
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/use",
+        r#"{"atom":"sys-apps/hello","value":"-server"}"#,
+    )
+    .await;
+    assert_eq!(status, 202, "use append is async-done: {body}");
+    let (status, body) = get_json(&t.base, "/api/v1/config/use?atom=sys-apps/hello").await;
+    assert_eq!(status, 200);
+    let lines: Vec<&str> = body["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(lines, vec!["sys-apps/hello -server"]);
+    // Other atoms are filtered out, not leaked.
+    let (status, body) = get_json(&t.base, "/api/v1/config/use?atom=sys-apps/other").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["lines"].as_array().unwrap().len(), 0);
+    // Bad atom and bad value are both 422 without touching the file.
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/use",
+        r#"{"atom":";evil","value":"-server"}"#,
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["code"], "invalid_atom");
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/use",
+        r#"{"atom":"sys-apps/hello","value":"bad;value"}"#,
+    )
+    .await;
+    assert_eq!(status, 422, "bad value is rejected: {body}");
+    assert_eq!(body["error"]["code"], "invalid_value");
+    let content = std::fs::read_to_string(t.dir.join("package.use")).expect("use file");
+    assert_eq!(content, "sys-apps/hello -server\n");
+}
+
+#[tokio::test]
+async fn config_keywords_and_mask_post() {
+    let t = setup(NewsStub::Absent).await;
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/keywords",
+        r#"{"atom":"sys-apps/hello","value":"~amd64"}"#,
+    )
+    .await;
+    assert_eq!(status, 202, "keywords append is async-done: {body}");
+    let (status, body) = get_json(&t.base, "/api/v1/config/keywords?atom=sys-apps/hello").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["lines"][0], "sys-apps/hello ~amd64");
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/mask",
+        r#"{"atom":"sys-apps/hello","value":">=sys-apps/hello-2.0"}"#,
+    )
+    .await;
+    assert_eq!(status, 202, "mask append is async-done: {body}");
+    let content = std::fs::read_to_string(t.dir.join("package.mask")).expect("mask file");
+    assert_eq!(content, "sys-apps/hello >=sys-apps/hello-2.0\n");
+    // A comment-smuggling value is rejected: `#` would truncate the line.
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/keywords",
+        r#"{"atom":"sys-apps/hello","value":"~amd64 # nope"}"#,
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert_eq!(body["error"]["code"], "invalid_value");
+}
+
+#[tokio::test]
+async fn news_lists_unread_items() {
+    let t = setup(NewsStub::Listing).await;
+    let (status, body) = get_json(&t.base, "/api/v1/news").await;
+    assert_eq!(status, 200, "news lists items: {body}");
+    assert_eq!(body["count"], 2);
+    let items = body["items"].as_array().expect("items array");
+    assert_eq!(items[0]["id"], 1);
+    assert_eq!(items[0]["date"], "2019-06-05");
+    assert!(items[0]["title"].as_str().unwrap().contains("profiles"));
+}
+
+#[tokio::test]
+async fn news_falls_back_to_501_without_backend() {
+    let t = setup(NewsStub::Absent).await;
+    let (status, body) = get_json(&t.base, "/api/v1/news").await;
+    assert_eq!(status, 501, "absent backend is 501: {body}");
+    assert_eq!(body["error"]["code"], "not_supported");
+}
+
+#[tokio::test]
+async fn news_falls_back_to_501_on_backend_failure() {
+    let t = setup(NewsStub::Failing).await;
+    let (status, body) = get_json(&t.base, "/api/v1/news").await;
+    assert_eq!(status, 501, "failing backend is 501: {body}");
+    assert_eq!(body["error"]["code"], "not_supported");
+}
+
+#[tokio::test]
+async fn depclean_apply_true_creates_job() {
+    let t = setup(NewsStub::Absent).await;
+    let (status, body) =
+        post_json(&t.base, "/api/v1/operations/depclean", r#"{"apply":true}"#).await;
+    assert_eq!(status, 202, "real depclean is a job: {body}");
+    let id = body["job_id"].as_str().expect("202 carries job_id");
+    let job = wait_terminal(&t.base, id).await;
+    assert_eq!(job["status"], "done");
+    assert_eq!(job["kind"], "depclean");
+}
+
+#[tokio::test]
+async fn sync_creates_job() {
+    let t = setup(NewsStub::Absent).await;
+    let (status, body) = post_json(&t.base, "/api/v1/operations/sync", "{}").await;
+    assert_eq!(status, 202, "sync is a job: {body}");
+    let id = body["job_id"].as_str().expect("202 carries job_id");
+    let job = wait_terminal(&t.base, id).await;
+    assert_eq!(job["status"], "done");
+    assert_eq!(job["kind"], "sync");
+}

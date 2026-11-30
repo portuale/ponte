@@ -15,14 +15,14 @@
 //!   update, deep, newuse; `--json` dumps the resolved graph — see the pin
 //!   in `pretend.rs`); parsed with `pretend::parse_entries`. `deep=false`
 //!   drops the `-D` flag.
-//! - world: plain read of `$BANCHINA_WORLD_FILE` or `/var/lib/portage/world`.
+//! - world: plain read of the configured world file
+//!   (`Config::world_file`, default `/var/lib/portage/world`).
 //!
 //! Every read carries the 30 s timeout via [`READ_TIMEOUT_MS`]. CLI
 //! failures surface as `{ error: { code, message, cli_exit?, stderr_tail? } }`
 //! with `stderr_tail` capped at the last 4 KiB.
 
 use std::collections::HashMap;
-use std::env;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -54,6 +54,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/installed", get(installed))
         .route("/api/v1/updates", get(updates))
         .route("/api/v1/world", get(world))
+        .route("/api/v1/news", get(news))
         .route("/api/v1/openapi.json", get(openapi))
         .route("/api/v1/operations/install", post(op_install))
         .route("/api/v1/operations/remove", post(op_remove))
@@ -61,9 +62,15 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/operations/depclean", post(op_depclean))
         .route("/api/v1/operations/sync", post(op_sync))
         .route("/api/v1/config/world", post(config_world))
-        .route("/api/v1/config/use", post(config_use))
-        .route("/api/v1/config/keywords", post(config_keywords))
-        .route("/api/v1/config/mask", post(config_mask))
+        .route("/api/v1/config/use", get(config_use_get).post(config_use))
+        .route(
+            "/api/v1/config/keywords",
+            get(config_keywords_get).post(config_keywords),
+        )
+        .route(
+            "/api/v1/config/mask",
+            get(config_mask_get).post(config_mask),
+        )
         .route("/api/v1/jobs", get(jobs_list))
         .route("/api/v1/jobs/{id}", get(job_get))
         .route("/api/v1/jobs/{id}/cancel", post(job_cancel))
@@ -103,21 +110,6 @@ fn cli_spawn_error(e: cli::CliError) -> (StatusCode, Json<Value>) {
     )
 }
 
-/// `sestante` binary: `$BANCHINA_SESTANTE_BIN` wins, else the `sestante`
-/// sibling next to the configured `portuale` binary (both ship together),
-/// else a PATH lookup.
-fn sestante_bin(config: &Config) -> String {
-    if let Ok(v) = env::var("BANCHINA_SESTANTE_BIN")
-        && !v.is_empty()
-    {
-        return v;
-    }
-    let sibling = PathBuf::from(&config.portuale_bin)
-        .parent()
-        .map(|dir| dir.join("sestante").to_string_lossy().into_owned());
-    sibling.unwrap_or_else(|| "sestante".to_owned())
-}
-
 /// 409 when the eix cache is absent/unreadable (spec §2: UI shows
 /// `eix_cache_mtime` and hints `run eix-update`).
 fn require_eix_cache(config: &Config) -> Result<(), (StatusCode, Json<Value>)> {
@@ -129,13 +121,6 @@ fn require_eix_cache(config: &Config) -> Result<(), (StatusCode, Json<Value>)> {
         "eix cache is missing; run eix-update".to_owned(),
         StatusCode::CONFLICT,
     ))
-}
-
-/// World file: `$BANCHINA_WORLD_FILE` override (tests) or the host default.
-fn world_file() -> PathBuf {
-    env::var("BANCHINA_WORLD_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/var/lib/portage/world"))
 }
 
 /// `GET /api/v1/packages/search?q=&installed_only=false&limit=50`.
@@ -159,7 +144,7 @@ async fn search(
         .is_some_and(|v| v == "true" || v == "1");
     let limit = eix::clamp_limit(params.get("limit").map(String::as_str));
     let argv = vec![
-        sestante_bin(&state.config),
+        state.config.sestante_bin.clone(),
         "eix".to_owned(),
         "--json".to_owned(),
         q.to_owned(),
@@ -204,7 +189,7 @@ async fn detail(
         return e;
     }
     let argv = vec![
-        sestante_bin(&state.config),
+        state.config.sestante_bin.clone(),
         "eix".to_owned(),
         "--json".to_owned(),
         "--exact".to_owned(),
@@ -247,7 +232,7 @@ async fn installed(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
         return e;
     }
     let argv = vec![
-        sestante_bin(&state.config),
+        state.config.sestante_bin.clone(),
         "eix".to_owned(),
         "--json".to_owned(),
         "--installed".to_owned(),
@@ -321,11 +306,11 @@ async fn updates(
     }
 }
 
-/// `GET /api/v1/world`: atoms in the world file (blank lines and `#`
-/// comments skipped). No state needed; kept as a plain handler.
-async fn world() -> (StatusCode, Json<Value>) {
-    let path = world_file();
-    let content = match std::fs::read_to_string(&path) {
+/// `GET /api/v1/world`: atoms in the configured world file (blank lines
+/// and `#` comments skipped).
+async fn world(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let path = &state.config.world_file;
+    let content = match std::fs::read_to_string(path) {
         Ok(content) => content,
         Err(e) => {
             return error(
@@ -367,8 +352,11 @@ async fn openapi() -> (StatusCode, Json<Value>) {
 //   `depclean:true` the action becomes `--depclean`.
 // - update: `portuale emerge -uDN @world|@system|<atom>` (`update`/-u,
 //   `deep`/-D, `newuse`/-N).
-// - depclean: `portuale emerge --depclean [--pretend]` (the pretend CLI
-//   test runs `--depclean -p`; see `pretend/tests/user_virtuals.rs`).
+// - depclean: `portuale emerge --depclean [--pretend] [--json]`; the
+//   pretend `--json` document is `{"removal":[...],"preserved":[...]}`,
+//   one line amid advisory text (`removal/depclean.rs` flows the CLI
+//   `json` flag into `run_depclean_pretend`, whose shared unmerge path
+//   prints it via `print_removal_json` in `pretend/json.rs`).
 // - sync: `portuale emerge --sync` ("sync the repos").
 // Retry is client-side: re-`POST` the same body (a new job, same argv).
 
@@ -516,8 +504,8 @@ struct DepcleanBody {
 }
 
 /// `POST /api/v1/operations/depclean { apply }`: `false` runs pretend
-/// inline (200 with the raw output, no job); `true` enqueues the real
-/// `--depclean` as a job (202).
+/// inline (200 with the parsed `{"removal","preserved","count"}`, no
+/// job); `true` enqueues the real `--depclean` as a job (202).
 async fn op_depclean(
     State(state): State<AppState>,
     Json(body): Json<DepcleanBody>,
@@ -529,6 +517,7 @@ async fn op_depclean(
             "emerge".to_owned(),
             "--depclean".to_owned(),
             "--pretend".to_owned(),
+            "--json".to_owned(),
         ];
         let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
             Ok(out) => out,
@@ -537,7 +526,17 @@ async fn op_depclean(
         if out.exit != 0 {
             return cli_error("depclean_failed", out.exit, &out.stderr);
         }
-        return (StatusCode::OK, Json(json!({ "output": out.stdout })));
+        return match pretend::parse_removal(&out.stdout) {
+            Ok((removal, preserved)) => (
+                StatusCode::OK,
+                Json(json!({ "removal": removal, "preserved": preserved, "count": removal.len() })),
+            ),
+            Err(e) => error(
+                "pretend_parse_error",
+                format!("cannot parse emerge --json output: {e}"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        };
     }
     accepted(state.jobs.create(
         "depclean",
@@ -602,8 +601,8 @@ async fn config_world(
             return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
         }
     }
-    let path = world_file();
-    let edit = atomic_edit(&path, |current| {
+    let path = &state.config.world_file;
+    let edit = atomic_edit(path, |current| {
         let mut lines: Vec<&str> = current.lines().collect();
         if let Some(atom) = &remove {
             lines.retain(|line| line.trim() != atom);
@@ -636,29 +635,204 @@ async fn config_world(
     accepted(state.jobs.create_done("config-world", argv))
 }
 
-/// Config value files: env override (tests) or the host default.
-fn use_file() -> PathBuf {
-    env::var("BANCHINA_USE_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/etc/portage/package.use"))
+/// Relevant lines of a `package.*` file-or-directory: Gentoo allows both
+/// a plain file and a directory of files here, so a directory reads every
+/// directly-contained regular file (sorted by name). Blank lines and `#`
+/// comments are skipped, like the world reader. With `atom`, only lines
+/// whose first token is the atom are returned.
+fn read_config_lines(path: &std::path::Path, atom: Option<&str>) -> Result<Vec<String>, String> {
+    let meta = match std::fs::metadata(path) {
+        // A missing file reads as empty (same leniency as `atomic_edit`,
+        // which creates the file on first append).
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+        Ok(meta) => meta,
+    };
+    let files = if meta.is_dir() {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
+            .map_err(|e| format!("cannot list {}: {e}", path.display()))?
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                path.is_file().then_some(path)
+            })
+            .collect();
+        entries.sort();
+        entries
+    } else {
+        vec![path.to_path_buf()]
+    };
+    // A missing file reads as empty (same leniency as `atomic_edit`,
+    // which creates the file on first append).
+    let mut lines = Vec::new();
+    for file in &files {
+        let content = std::fs::read_to_string(file).unwrap_or_default();
+        lines.extend(
+            content
+                .lines()
+                .map(str::trim)
+                .filter(|line| {
+                    !line.is_empty()
+                        && !line.starts_with('#')
+                        && atom.is_none_or(|a| line.split_whitespace().next() == Some(a))
+                })
+                .map(ToString::to_string),
+        );
+    }
+    Ok(lines)
 }
 
-fn keywords_file() -> PathBuf {
-    env::var("BANCHINA_KEYWORDS_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/etc/portage/package.keywords"))
+/// Shared `GET /api/v1/config/{use,keywords,mask}[?atom=]`: `{ atom,
+/// lines }`. A present `?atom=` goes through the atom allowlist (422).
+fn config_values_get(path: &std::path::Path, atom: Option<&str>) -> (StatusCode, Json<Value>) {
+    if let Some(atom) = atom
+        && let Err(e) = validate::validate_atom(atom)
+    {
+        return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    match read_config_lines(path, atom) {
+        Ok(lines) => (
+            StatusCode::OK,
+            Json(json!({ "atom": atom, "lines": lines })),
+        ),
+        Err(message) => error(
+            "config_unreadable",
+            message,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
 }
 
-fn mask_file() -> PathBuf {
-    env::var("BANCHINA_MASK_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/etc/portage/package.mask"))
+/// `GET /api/v1/config/use[?atom=]` → relevant `package.use` lines.
+async fn config_use_get(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    config_values_get(
+        &state.config.use_file,
+        params.get("atom").map(String::as_str),
+    )
+}
+
+/// `GET /api/v1/config/keywords[?atom=]` → relevant `package.keywords` lines.
+async fn config_keywords_get(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    config_values_get(
+        &state.config.keywords_file,
+        params.get("atom").map(String::as_str),
+    )
+}
+
+/// `GET /api/v1/config/mask[?atom=]` → relevant `package.mask` lines.
+async fn config_mask_get(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    config_values_get(
+        &state.config.mask_file,
+        params.get("atom").map(String::as_str),
+    )
+}
+
+/// `GET /api/v1/news`: unread GLEP 42 items. Backend: `eselect news list
+/// new` (`eselect news --help`: `list [new|all]`, default `all`; each item
+/// prints as `  [N]  <date>  <title>`). No portuale equivalent emits an
+/// item list (`emerge --check-news` prints only per-repo counts), so
+/// eselect is the backend. Spawn failure or a non-zero exit means the
+/// backend is absent → 501 `not_supported` (never 500: absence is the
+/// expected case on minimal hosts).
+async fn news() -> (StatusCode, Json<Value>) {
+    let argv = vec![
+        "eselect".to_owned(),
+        "news".to_owned(),
+        "list".to_owned(),
+        "new".to_owned(),
+    ];
+    let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
+        Ok(out) => out,
+        Err(e) => {
+            return (
+                StatusCode::NOT_IMPLEMENTED,
+                Json(json!({ "error": {
+                    "code": "not_supported",
+                    "message": format!("news backend unavailable: {e}"),
+                } })),
+            );
+        }
+    };
+    if out.exit != 0 {
+        let bytes = out.stderr.as_bytes();
+        let cut = bytes.len().saturating_sub(STDERR_TAIL_BYTES);
+        let tail = String::from_utf8_lossy(&bytes[cut..]).into_owned();
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(json!({ "error": {
+                "code": "not_supported",
+                "message": "news backend unavailable",
+                "cli_exit": out.exit,
+                "stderr_tail": tail,
+            } })),
+        );
+    }
+    let items = parse_news_list(&out.stdout);
+    (
+        StatusCode::OK,
+        Json(json!({ "items": items, "count": items.len() })),
+    )
+}
+
+/// One unread news item from `eselect news list new`.
+#[derive(serde::Serialize)]
+struct NewsItem {
+    id: u64,
+    date: Option<String>,
+    title: String,
+}
+
+/// Parse `eselect news list` lines (`  [N]  <date>  <title>`); the header
+/// (`News items:`) and the empty notice (`(none found)`) yield no items.
+fn parse_news_list(stdout: &str) -> Vec<NewsItem> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim().strip_prefix('[')?;
+            let (id, rest) = line.split_once(']')?;
+            let id: u64 = id.trim().parse().ok()?;
+            let rest = rest.trim();
+            let (date, title) = match rest.split_once(char::is_whitespace) {
+                Some((first, title)) if is_news_date(first) => {
+                    (Some(first.to_owned()), title.trim().to_owned())
+                }
+                _ => (None, rest.to_owned()),
+            };
+            if title.is_empty() {
+                return None;
+            }
+            Some(NewsItem { id, date, title })
+        })
+        .collect()
+}
+
+/// `YYYY-MM-DD`: the date column of `eselect news list`.
+fn is_news_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter().all(|c| c.is_ascii_digit() || *c == b'-')
 }
 
 #[derive(Deserialize)]
 struct ConfigValueBody {
     atom: String,
     value: String,
+}
+
+/// `config-use` → `use`: the job kind carries the `config-` prefix, the
+/// value allowlist takes the bare file name.
+fn kind_short(kind: &str) -> &str {
+    kind.strip_prefix("config-").unwrap_or(kind)
 }
 
 /// Append `"<atom> <value>"` to a package.* file (no-op when the exact
@@ -674,14 +848,10 @@ async fn config_append(
     if let Err(e) = validate::validate_atom(&body.atom) {
         return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let value = body.value.trim().to_owned();
-    if value.is_empty() || value.contains(['\n', '\0']) {
-        return error(
-            "invalid_value",
-            "value must be a single non-empty line".to_owned(),
-            StatusCode::UNPROCESSABLE_ENTITY,
-        );
-    }
+    let value = match validate::validate_config_value(kind_short(kind), &body.value) {
+        Ok(value) => value,
+        Err(e) => return error("invalid_value", e, StatusCode::UNPROCESSABLE_ENTITY),
+    };
     let line = format!("{} {value}", body.atom);
     if let Err(message) = atomic_edit(&path, |current| {
         if current.lines().any(|l| l.trim() == line) {
@@ -709,7 +879,13 @@ async fn config_use(
     State(state): State<AppState>,
     Json(body): Json<ConfigValueBody>,
 ) -> (StatusCode, Json<Value>) {
-    config_append(&state.jobs, "config-use", use_file(), body).await
+    config_append(
+        &state.jobs,
+        "config-use",
+        state.config.use_file.clone(),
+        body,
+    )
+    .await
 }
 
 /// `POST /api/v1/config/keywords { atom, value }` → 202 (`Done`).
@@ -717,7 +893,13 @@ async fn config_keywords(
     State(state): State<AppState>,
     Json(body): Json<ConfigValueBody>,
 ) -> (StatusCode, Json<Value>) {
-    config_append(&state.jobs, "config-keywords", keywords_file(), body).await
+    config_append(
+        &state.jobs,
+        "config-keywords",
+        state.config.keywords_file.clone(),
+        body,
+    )
+    .await
 }
 
 /// `POST /api/v1/config/mask { atom, value }` → 202 (`Done`).
@@ -725,7 +907,13 @@ async fn config_mask(
     State(state): State<AppState>,
     Json(body): Json<ConfigValueBody>,
 ) -> (StatusCode, Json<Value>) {
-    config_append(&state.jobs, "config-mask", mask_file(), body).await
+    config_append(
+        &state.jobs,
+        "config-mask",
+        state.config.mask_file.clone(),
+        body,
+    )
+    .await
 }
 
 /// `GET /api/v1/jobs` → all jobs, oldest first.
