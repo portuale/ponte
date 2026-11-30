@@ -95,7 +95,8 @@ pub fn validate_config_value(kind: &str, value: &str) -> Result<String, String> 
 }
 
 /// One `package.use` flag: optional leading `-`, then a letter/digit/_
-/// start and `[A-Za-z0-9_+@.-]` rest (`-server`, `abi_x86_64`, `@sets`).
+/// start and `[A-Za-z0-9_+@.-]` rest (`-server`, `abi_x86_64`; `@` may
+/// only follow the first char, so a leading-`@set` form is rejected).
 fn is_use_token(tok: &str) -> bool {
     let tok = tok.strip_prefix('-').unwrap_or(tok);
     let mut chars = tok.chars();

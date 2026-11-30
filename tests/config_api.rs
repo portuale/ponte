@@ -79,6 +79,13 @@ impl Drop for TestApp {
 
 /// Boot the app with a stub `portuale`; return the base URL.
 async fn setup(news: NewsStub) -> TestApp {
+    setup_with(news, None).await
+}
+
+/// Boot the app with a stub `portuale`; return the base URL.
+/// `use_override` replaces `BANCHINA_USE_FILE` (covers directory-layout
+/// and unreadable-path cases).
+async fn setup_with(news: NewsStub, use_override: Option<PathBuf>) -> TestApp {
     // Recover from poisoning: a failed sibling test panics while holding
     // the lock, but `setup` re-establishes every key below, so the state
     // is deterministic either way.
@@ -147,6 +154,7 @@ fi
         .and_then(|(_, v)| v.clone())
         .unwrap_or_default();
     let job_dir = dir.join("jobs");
+    let use_file = use_override.unwrap_or_else(|| dir.join("package.use"));
     // SAFETY: env is locked for the whole test body via the returned guard.
     unsafe {
         for k in KEYS {
@@ -155,10 +163,7 @@ fi
         std::env::set_var("BANCHINA_PORTUALE_BIN", bin.to_str().unwrap());
         std::env::set_var("BANCHINA_JOB_DIR", job_dir.to_str().unwrap());
         std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
-        std::env::set_var(
-            "BANCHINA_USE_FILE",
-            dir.join("package.use").to_str().unwrap(),
-        );
+        std::env::set_var("BANCHINA_USE_FILE", use_file.to_str().unwrap());
         std::env::set_var(
             "BANCHINA_KEYWORDS_FILE",
             dir.join("package.keywords").to_str().unwrap(),
@@ -465,4 +470,65 @@ async fn sync_creates_job() {
     let job = wait_terminal(&t.base, id).await;
     assert_eq!(job["status"], "done");
     assert_eq!(job["kind"], "sync");
+}
+
+fn scratch_dir(prefix: &str) -> PathBuf {
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "banchina-{prefix}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    dir
+}
+
+#[tokio::test]
+async fn config_use_get_per_file_error_is_500() {
+    // `/proc/self/mem` stats as a regular file but every read fails with
+    // EIO: a per-file I/O error must surface as 500 `config_unreadable`,
+    // never as a silent 200 `[]`.
+    let t = setup_with(NewsStub::Absent, Some(PathBuf::from("/proc/self/mem"))).await;
+    let (status, body) = get_json(&t.base, "/api/v1/config/use?atom=sys-apps/hello").await;
+    assert_eq!(status, 500, "unreadable file is 500: {body}");
+    assert_eq!(body["error"]["code"], "config_unreadable");
+}
+
+#[tokio::test]
+async fn config_use_post_to_directory_is_409() {
+    // Gentoo allows `package.use` as a directory; reads keep working over
+    // it, but MVP writes plain files only, so POST refuses with 409
+    // instead of failing mid-rename and littering `<dir>.banchina-tmp`.
+    let outer = scratch_dir("config-api-usedir");
+    let use_dir = outer.join("package.use");
+    std::fs::create_dir_all(&use_dir).expect("use dir");
+    std::fs::write(use_dir.join("00-base"), "sys-apps/seed flag1\n").expect("seed file");
+    let t = setup_with(NewsStub::Absent, Some(use_dir.clone())).await;
+    // Reads over the directory layout keep working.
+    let (status, body) = get_json(&t.base, "/api/v1/config/use?atom=sys-apps/seed").await;
+    assert_eq!(status, 200, "dir reads keep working: {body}");
+    assert_eq!(body["lines"][0], "sys-apps/seed flag1");
+    // Writes are refused before any edit is attempted.
+    let (status, body) = post_json(
+        &t.base,
+        "/api/v1/config/use",
+        r#"{"atom":"sys-apps/hello","value":"-server"}"#,
+    )
+    .await;
+    assert_eq!(status, 409, "dir write is refused: {body}");
+    assert_eq!(body["error"]["code"], "config_is_directory");
+    // No tmp litter beside the directory, no job recorded, seed intact.
+    assert!(
+        !outer.join("package.use.banchina-tmp").exists(),
+        "no tmp litter beside the directory"
+    );
+    let (status, jobs) = get_json(&t.base, "/api/v1/jobs").await;
+    assert_eq!(status, 200);
+    assert_eq!(jobs.as_array().unwrap().len(), 0);
+    assert_eq!(
+        std::fs::read_to_string(use_dir.join("00-base")).expect("seed file"),
+        "sys-apps/seed flag1\n"
+    );
 }

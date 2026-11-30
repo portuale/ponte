@@ -661,11 +661,17 @@ fn read_config_lines(path: &std::path::Path, atom: Option<&str>) -> Result<Vec<S
     } else {
         vec![path.to_path_buf()]
     };
-    // A missing file reads as empty (same leniency as `atomic_edit`,
-    // which creates the file on first append).
+    // A missing top-level file reads as empty (same leniency as
+    // `atomic_edit`, which creates the file on first append).
     let mut lines = Vec::new();
     for file in &files {
-        let content = std::fs::read_to_string(file).unwrap_or_default();
+        let content = match std::fs::read_to_string(file) {
+            Ok(content) => content,
+            // A file that vanished between `read_dir` and the read
+            // contributes nothing.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+        };
         lines.extend(
             content
                 .lines()
@@ -836,9 +842,12 @@ fn kind_short(kind: &str) -> &str {
 }
 
 /// Append `"<atom> <value>"` to a package.* file (no-op when the exact
-/// line exists); never a free rewrite in MVP. Recorded as `Done` (202).
-/// The recorded `argv` (`[kind, atom, value]`) is descriptive — file edits
-/// spawn no subprocess.
+/// line exists); never a free rewrite in MVP. A directory layout
+/// (`package.use` as a directory of files) is refused with 409
+/// `config_is_directory`: MVP writes plain files only, and an atomic
+/// tmp-plus-rename onto a directory would fail mid-edit leaving litter.
+/// Recorded as `Done` (202). The recorded `argv` (`[kind, atom, value]`)
+/// is descriptive — file edits spawn no subprocess.
 async fn config_append(
     jobs: &JobManager,
     kind: &str,
@@ -852,6 +861,16 @@ async fn config_append(
         Ok(value) => value,
         Err(e) => return error("invalid_value", e, StatusCode::UNPROCESSABLE_ENTITY),
     };
+    if path.is_dir() {
+        return error(
+            "config_is_directory",
+            format!(
+                "{} is a directory; MVP writes plain files only",
+                path.display()
+            ),
+            StatusCode::CONFLICT,
+        );
+    }
     let line = format!("{} {value}", body.atom);
     if let Err(message) = atomic_edit(&path, |current| {
         if current.lines().any(|l| l.trim() == line) {
