@@ -3,7 +3,10 @@
 //! `portuale` stays read-only: it is only ever invoked as a subprocess via
 //! `BANCHINA_PORTUALE_BIN`, never linked as a library.
 
+pub mod cli;
 pub mod config;
+pub mod pretend;
+pub mod validate;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
