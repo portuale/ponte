@@ -1,0 +1,33 @@
+{% if jobs.is_empty() %}
+<p>Nessun job in coda.</p>
+{% else %}
+<table class="pkg">
+<thead><tr><th>Job</th><th>Tipo</th><th>Stato</th><th>Argv</th><th>Azioni</th></tr></thead>
+<tbody>
+{% for job in jobs %}
+<tr>
+<td><a href="/queue?job={{ job.id }}">{{ job.short_id }}</a></td>
+<td>{{ job.kind }}</td>
+<td>{{ job.status }}{{ job.exit }}</td>
+<td><code>{{ job.argv }}</code></td>
+<td>
+<a href="/queue?job={{ job.id }}">Log</a>
+{% if job.terminal == false %}
+<form method="post" action="/api/v1/jobs/{{ job.id }}/cancel"
+      hx-post="/api/v1/jobs/{{ job.id }}/cancel" hx-swap="none">
+<button type="submit">Cancel</button>
+</form>
+{% endif %}
+{% if job.has_retry %}
+<form method="post" action="{{ job.retry_action }}"
+      hx-post="{{ job.retry_action }}" hx-swap="none">
+<input type="hidden" name="{{ job.retry_name }}" value="{{ job.retry_value }}" />
+<button type="submit">Retry</button>
+</form>
+{% endif %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}

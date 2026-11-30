@@ -1,0 +1,15 @@
+{% extends "shell.html" %}
+{% block content %}
+<h1>Aggiornamenti</h1>
+<form method="post" action="/api/v1/operations/update"
+      hx-post="/api/v1/operations/update" hx-swap="none">
+<input type="hidden" name="target" value="world" />
+<button type="submit">Aggiorna tutto</button>
+</form>
+<table class="pkg">
+<thead><tr><th>Esito</th><th>Pacchetto</th><th>Versione</th><th>Da</th></tr></thead>
+<tbody id="updates" hx-get="/fragments/updates-rows" hx-trigger="load" hx-swap="innerHTML">
+{{ rows|safe }}
+</tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,23 @@
+<div class="detail">
+<h2>{{ cp }}</h2>
+{% if has_error %}
+<p class="error">{{ error }}</p>
+{% else %}
+{% if description != "" %}
+<p>{{ description }}</p>
+{% endif %}
+<p>Versioni: {{ versions }}</p>
+<p>Installata: {{ installed }}</p>
+{% endif %}
+<form method="post" action="/api/v1/operations/install"
+      hx-post="/api/v1/operations/install" hx-swap="none">
+<input type="hidden" name="atom" value="{{ cp }}" />
+<label class="inline"><input type="checkbox" name="usepkg" value="true" /> binpkg</label>
+<button type="submit">Installa</button>
+</form>
+<form method="post" action="/api/v1/operations/remove"
+      hx-post="/api/v1/operations/remove" hx-swap="none">
+<input type="hidden" name="atom" value="{{ cp }}" />
+<button type="submit">Rimuovi</button>
+</form>
+</div>

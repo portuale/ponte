@@ -1,0 +1,10 @@
+{% extends "shell.html" %}
+{% block content %}
+<h1>Installate</h1>
+<table class="pkg">
+<thead><tr><th>Pacchetto</th><th>Versione</th></tr></thead>
+<tbody id="installed" hx-get="/fragments/installed-rows" hx-trigger="load" hx-swap="innerHTML">
+{{ rows|safe }}
+</tbody>
+</table>
+{% endblock %}

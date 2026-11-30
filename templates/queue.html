@@ -1,0 +1,18 @@
+{% extends "shell.html" %}
+{% block content %}
+<h1>Coda</h1>
+<div id="jobs" hx-get="/fragments/jobs" hx-trigger="every 2s" hx-swap="innerHTML">
+{{ jobs_html|safe }}
+</div>
+<section aria-label="Log live">
+<h2>Log live</h2>
+{% if has_job %}
+<div hx-ext="sse" sse-connect="/api/v1/events?job={{ job_id }}&offset=0" sse-swap="message" hx-swap="beforeend">
+<p>Streaming <code>{{ job_id }}</code>…</p>
+</div>
+<p><a href="/api/v1/jobs/{{ job_id }}/log?offset=0">polling fallback (log JSON)</a></p>
+{% else %}
+<p>Seleziona “Log” su un job per seguirne l'output live.</p>
+{% endif %}
+</section>
+{% endblock %}

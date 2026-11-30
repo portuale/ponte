@@ -1,0 +1,20 @@
+{% extends "shell.html" %}
+{% block content %}
+<h1>Discover</h1>
+<form method="get" action="/discover"
+      hx-get="/fragments/search-rows" hx-target="#results" hx-swap="innerHTML">
+<label for="q">Cerca pacchetto</label>
+<input id="q" name="q" type="search" value="{{ q }}" placeholder="es. firefox" />
+<label class="inline"><input type="checkbox" name="installed_only" value="true" /> solo installati</label>
+<button type="submit">Cerca</button>
+</form>
+<div class="split">
+<table class="pkg">
+<thead><tr><th>Pacchetto</th><th>Versioni</th><th>Installate</th><th>Descrizione</th></tr></thead>
+<tbody id="results">
+{{ rows|safe }}
+</tbody>
+</table>
+<aside id="detail" aria-label="Dettaglio pacchetto"></aside>
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends "shell.html" %}
+{% block content %}
+<h1>Config</h1>
+<section>
+<h2>World</h2>
+<ul>
+{% for atom in world %}
+<li>{{ atom }}</li>
+{% endfor %}
+</ul>
+<form method="post" action="/api/v1/config/world"
+      hx-post="/api/v1/config/world" hx-swap="none">
+<input name="add" placeholder="atom da aggiungere" />
+<button type="submit">Aggiungi</button>
+</form>
+<form method="post" action="/api/v1/config/world"
+      hx-post="/api/v1/config/world" hx-swap="none">
+<input name="remove" placeholder="atom da rimuovere" />
+<button type="submit">Rimuovi</button>
+</form>
+</section>
+<section>
+<h2>USE</h2>
+<form method="post" action="/api/v1/config/use"
+      hx-post="/api/v1/config/use" hx-swap="none">
+<input name="atom" placeholder="es. app-editors/vim" />
+<input name="value" placeholder="es. -server" />
+<button type="submit">Aggiungi USE</button>
+</form>
+</section>
+<section>
+<h2>Keywords</h2>
+<form method="post" action="/api/v1/config/keywords"
+      hx-post="/api/v1/config/keywords" hx-swap="none">
+<input name="atom" placeholder="es. app-editors/vim" />
+<input name="value" placeholder="es. ~amd64" />
+<button type="submit">Aggiungi keyword</button>
+</form>
+</section>
+<section>
+<h2>Mask</h2>
+<form method="post" action="/api/v1/config/mask"
+      hx-post="/api/v1/config/mask" hx-swap="none">
+<input name="atom" placeholder="es. app-editors/vim" />
+<input name="value" placeholder="es. -9999" />
+<button type="submit">Aggiungi mask</button>
+</form>
+</section>
+<section>
+<h2>News</h2>
+<div hx-get="/api/v1/news" hx-trigger="load" hx-swap="innerHTML">
+<p>Caricamento news… (fallback: <a href="/api/v1/news">/api/v1/news</a>)</p>
+</div>
+</section>
+{% endblock %}

@@ -11,6 +11,7 @@ pub mod events;
 pub mod jobs;
 pub mod openapi_stub;
 pub mod pretend;
+pub mod templates;
 pub mod validate;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -28,12 +29,13 @@ pub struct AppState {
     pub jobs: JobManager,
 }
 
-/// Build the daemon router. Later tasks mount `/fragments/*`, `/`, and
-/// `/static/*` here.
+/// Build the daemon router. Pages, fragments, and `/static/*` are served
+/// by [`templates::router`] on the same origin (no CORS/auth).
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .merge(api::router(state.clone()))
+        .merge(templates::router(state.clone()))
         .with_state(state)
 }
 

@@ -1,0 +1,18 @@
+{% if q_empty %}
+<tr><td colspan="4">Digita per cercare (o premi Cerca).</td></tr>
+{% elif has_error %}
+<tr><td colspan="4" class="error">{{ error }}</td></tr>
+{% elif rows.is_empty() %}
+<tr><td colspan="4">Nessun risultato.</td></tr>
+{% else %}
+{% for row in rows %}
+<tr>
+<td><a href="/fragments/package-detail?cp={{ row.cp }}"
+       hx-get="/fragments/package-detail?cp={{ row.cp }}"
+       hx-target="#detail" hx-swap="innerHTML">{{ row.cp }}</a></td>
+<td>{{ row.versions }}</td>
+<td>{{ row.installed }}</td>
+<td>{{ row.description }}</td>
+</tr>
+{% endfor %}
+{% endif %}

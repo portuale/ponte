@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Form, FromRequest, Path, Query, State},
     http::StatusCode,
     response::sse::{KeepAlive, KeepAliveStream, Sse},
     routing::{get, post},
@@ -84,6 +84,51 @@ fn error(code: &str, message: String, status: StatusCode) -> (StatusCode, Json<V
         status,
         Json(json!({ "error": { "code": code, "message": message } })),
     )
+}
+
+/// Accepts both JSON and HTML-form bodies for the same shape. Plain
+/// forms (no-JS degradation) and htmx `hx-post` send urlencoded; API
+/// clients send JSON. New content-type support only: the JSON shapes and
+/// validation are unchanged.
+pub(crate) struct JsonOrForm<T>(pub T);
+
+impl<S, T> FromRequest<S> for JsonOrForm<T>
+where
+    S: Send + Sync,
+    T: serde::de::DeserializeOwned,
+{
+    type Rejection = (StatusCode, Json<Value>);
+
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
+        let is_json = req
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("application/json"));
+        if is_json {
+            Json::<T>::from_request(req, state)
+                .await
+                .map(|Json(body)| Self(body))
+                .map_err(|e| {
+                    error(
+                        "invalid_body",
+                        e.to_string(),
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                    )
+                })
+        } else {
+            Form::<T>::from_request(req, state)
+                .await
+                .map(|Form(body)| Self(body))
+                .map_err(|e| {
+                    error(
+                        "invalid_body",
+                        e.to_string(),
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                    )
+                })
+        }
+    }
 }
 
 /// CLI failure shape: snake code plus exit status and the last 4 KiB of stderr.
@@ -400,7 +445,7 @@ struct InstallBody {
 /// the atom goes through `validate_atom`; spawn is vectorized, no shell.
 async fn op_install(
     State(state): State<AppState>,
-    Json(body): Json<InstallBody>,
+    JsonOrForm(body): JsonOrForm<InstallBody>,
 ) -> (StatusCode, Json<Value>) {
     if let Err(e) = validate::validate_atom(&body.atom) {
         return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
@@ -447,7 +492,7 @@ struct RemoveBody {
 /// `POST /api/v1/operations/remove { atom, depclean? }` → 202.
 async fn op_remove(
     State(state): State<AppState>,
-    Json(body): Json<RemoveBody>,
+    JsonOrForm(body): JsonOrForm<RemoveBody>,
 ) -> (StatusCode, Json<Value>) {
     if let Err(e) = validate::validate_atom(&body.atom) {
         return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
@@ -477,7 +522,7 @@ struct UpdateBody {
 /// → 202 with `-uDN` over `@world`/`@system`/the atom.
 async fn op_update(
     State(state): State<AppState>,
-    Json(body): Json<UpdateBody>,
+    JsonOrForm(body): JsonOrForm<UpdateBody>,
 ) -> (StatusCode, Json<Value>) {
     let target = match body.target.as_str() {
         "world" => "@world".to_owned(),
@@ -508,7 +553,7 @@ struct DepcleanBody {
 /// job); `true` enqueues the real `--depclean` as a job (202).
 async fn op_depclean(
     State(state): State<AppState>,
-    Json(body): Json<DepcleanBody>,
+    JsonOrForm(body): JsonOrForm<DepcleanBody>,
 ) -> (StatusCode, Json<Value>) {
     let bin = state.config.portuale_bin.clone();
     if !body.apply {
@@ -584,18 +629,19 @@ struct WorldBody {
 /// recorded as an immediately-`Done` job (still 202, still listed).
 async fn config_world(
     State(state): State<AppState>,
-    Json(body): Json<WorldBody>,
+    JsonOrForm(body): JsonOrForm<WorldBody>,
 ) -> (StatusCode, Json<Value>) {
-    let (add, remove) = match (body.add, body.remove) {
-        (None, None) => {
-            return error(
-                "missing_change",
-                "one of add or remove is required".to_owned(),
-                StatusCode::UNPROCESSABLE_ENTITY,
-            );
-        }
-        (add, remove) => (add, remove),
-    };
+    // Empty form inputs submit as `""`: treat them as absent so a
+    // half-filled form still applies the filled half.
+    let add = body.add.filter(|s| !s.trim().is_empty());
+    let remove = body.remove.filter(|s| !s.trim().is_empty());
+    if add.is_none() && remove.is_none() {
+        return error(
+            "missing_change",
+            "one of add or remove is required".to_owned(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        );
+    }
     for atom in add.iter().chain(remove.iter()) {
         if let Err(e) = validate::validate_atom(atom) {
             return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
@@ -896,7 +942,7 @@ async fn config_append(
 /// `POST /api/v1/config/use { atom, value }` → 202 (`Done`).
 async fn config_use(
     State(state): State<AppState>,
-    Json(body): Json<ConfigValueBody>,
+    JsonOrForm(body): JsonOrForm<ConfigValueBody>,
 ) -> (StatusCode, Json<Value>) {
     config_append(
         &state.jobs,
@@ -910,7 +956,7 @@ async fn config_use(
 /// `POST /api/v1/config/keywords { atom, value }` → 202 (`Done`).
 async fn config_keywords(
     State(state): State<AppState>,
-    Json(body): Json<ConfigValueBody>,
+    JsonOrForm(body): JsonOrForm<ConfigValueBody>,
 ) -> (StatusCode, Json<Value>) {
     config_append(
         &state.jobs,
@@ -924,7 +970,7 @@ async fn config_keywords(
 /// `POST /api/v1/config/mask { atom, value }` → 202 (`Done`).
 async fn config_mask(
     State(state): State<AppState>,
-    Json(body): Json<ConfigValueBody>,
+    JsonOrForm(body): JsonOrForm<ConfigValueBody>,
 ) -> (StatusCode, Json<Value>) {
     config_append(
         &state.jobs,
@@ -980,7 +1026,7 @@ async fn job_cancel(
     }
 }
 
-fn status_name(status: crate::jobs::Status) -> &'static str {
+pub(crate) fn status_name(status: crate::jobs::Status) -> &'static str {
     match status {
         crate::jobs::Status::Queued => "queued",
         crate::jobs::Status::Running => "running",

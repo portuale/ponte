@@ -1,0 +1,9 @@
+{% if has_error %}
+<tr><td colspan="2" class="error">{{ error }}</td></tr>
+{% elif rows.is_empty() %}
+<tr><td colspan="2">Nessun pacchetto installato trovato.</td></tr>
+{% else %}
+{% for row in rows %}
+<tr><td>{{ row.cp }}</td><td>{{ row.version }}</td></tr>
+{% endfor %}
+{% endif %}

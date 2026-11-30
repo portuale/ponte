@@ -1,0 +1,351 @@
+//! Integration tests for the HTMX frontend (`GET /`, `/discover`,
+//! `/installed`, `/updates`, `/queue`, `/config`, `/fragments/*`).
+//!
+//! Page shells render without any CLI backend; fragment endpoints degrade
+//! to a 200 HTML error row when the eix cache is absent, so these tests
+//! only override `BANCHINA_EIX_CACHE` (never the CLI binaries).
+//!
+//! Env vars are process-global: tests that touch them hold `ENV_LOCK` for
+//! the whole body and restore previous values on drop (the `EnvGuard`
+//! pattern from `src/config.rs`).
+
+// The mutex serialises process-global env mutation across parallel tests;
+// holding it across `.await` is the whole point, so the lint is silenced
+// for this test-only file.
+#![allow(clippy::await_holding_lock)]
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+const KEYS: &[&str] = &["BANCHINA_EIX_CACHE"];
+
+struct TestApp {
+    base: String,
+    _lock: Option<MutexGuard<'static, ()>>,
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        // SAFETY: the lock is still held during drop, same as `config.rs`.
+        unsafe {
+            for (k, v) in self.saved.drain(..) {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+}
+
+/// Boot the app. `with_cache` points `BANCHINA_EIX_CACHE` at a scratch
+/// file (present) or `/nonexistent` (absent); `None` leaves the env alone
+/// (page shells never read it).
+async fn setup(cache: Option<bool>) -> TestApp {
+    let (lock, saved) = match cache {
+        Some(_) => {
+            // Recover from poisoning: a failed sibling test panics while
+            // holding the lock, but `setup` re-establishes every key
+            // below, so the state is deterministic either way.
+            let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let saved = KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
+            (Some(lock), saved)
+        }
+        None => (None, Vec::new()),
+    };
+    if let Some(with_cache) = cache {
+        let dir: std::path::PathBuf = std::env::temp_dir().join(format!(
+            "banchina-frontend-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("test dir");
+        let cache_path = dir.join("portage.eix");
+        if with_cache {
+            std::fs::write(&cache_path, "fake-eix-cache").expect("cache file");
+        }
+        // SAFETY: env is locked for the whole test body via the guard.
+        unsafe {
+            std::env::set_var(
+                "BANCHINA_EIX_CACHE",
+                cache_path.to_str().unwrap_or("/nonexistent-banchina-eix"),
+            );
+        }
+        if !with_cache {
+            // Point at a path that surely does not exist.
+            unsafe {
+                std::env::set_var(
+                    "BANCHINA_EIX_CACHE",
+                    dir.join("definitely-missing.eix").to_str().unwrap(),
+                );
+            }
+        }
+    }
+    let config = Config {
+        listen: "127.0.0.1:0".to_owned(),
+        portuale_bin: "/nonexistent-portuale-bin".to_owned(),
+        sestante_bin: "/nonexistent-sestante-bin".to_owned(),
+        max_jobs: 1,
+        job_dir: std::env::temp_dir()
+            .join("banchina-test-jobs-frontend")
+            .to_string_lossy()
+            .into_owned(),
+        world_file: std::path::PathBuf::from("/nonexistent-world"),
+        use_file: std::path::PathBuf::from("/nonexistent-package.use"),
+        keywords_file: std::path::PathBuf::from("/nonexistent-package.keywords"),
+        mask_file: std::path::PathBuf::from("/nonexistent-package.mask"),
+    };
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        axum::serve(listener, app(AppState { config, jobs }))
+            .await
+            .expect("serve test app");
+    });
+    TestApp {
+        base: format!("http://{addr}"),
+        _lock: lock,
+        saved,
+    }
+}
+
+/// Minimal HTTP/1.1 GET; returns `(status, content_type, body)`.
+async fn get_html_full(base: &str, path: &str) -> (u16, String, String) {
+    let host = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(host)
+        .await
+        .expect("connect test app");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .expect("read body");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("response has head/body");
+    let status: u16 = head
+        .lines()
+        .next()
+        .expect("status line")
+        .split_whitespace()
+        .nth(1)
+        .expect("status code")
+        .parse()
+        .expect("numeric status");
+    let content_type = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.trim().to_owned())
+        .unwrap_or_default();
+    (status, content_type, body.to_owned())
+}
+
+async fn get_html(base: &str, path: &str) -> String {
+    let (status, _, body) = get_html_full(base, path).await;
+    assert_eq!(status, 200, "GET {path} must be 200");
+    body
+}
+
+async fn post_form(base: &str, path: &str, body: &str) -> (u16, serde_json::Value) {
+    let host = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(host)
+        .await
+        .expect("connect test app");
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .expect("read body");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("response has head/body");
+    let status: u16 = head
+        .lines()
+        .next()
+        .expect("status line")
+        .split_whitespace()
+        .nth(1)
+        .expect("status code")
+        .parse()
+        .expect("numeric status");
+    let json: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
+    (status, json)
+}
+
+#[tokio::test]
+async fn write_apis_accept_plain_forms() {
+    // No-JS degradation proof: plain forms post urlencoded and get the
+    // same 202/422 contract as the JSON API (no subprocess is spawned
+    // for invalid atoms).
+    let t = setup(None).await;
+    let (status, body) = post_form(
+        &t.base,
+        "/api/v1/operations/install",
+        "atom=sys-apps%2Fhello&usepkg=true",
+    )
+    .await;
+    assert_eq!(status, 202, "form install must be async: {body}");
+    assert!(body["job_id"].as_str().is_some_and(|id| !id.is_empty()));
+    let (status, body) =
+        post_form(&t.base, "/api/v1/operations/remove", "atom=%3B+rm+-rf+%2F").await;
+    assert_eq!(status, 422, "form remove must validate: {body}");
+    assert_eq!(body["error"]["code"], "invalid_atom");
+}
+
+#[tokio::test]
+async fn discover_has_htmx_fragment() {
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/discover").await;
+    assert!(html.contains("hx-get=\"/fragments/search-rows\""));
+}
+
+#[tokio::test]
+async fn shell_has_sidebar_links() {
+    let t = setup(None).await;
+    for path in [
+        "/",
+        "/discover",
+        "/installed",
+        "/updates",
+        "/queue",
+        "/config",
+    ] {
+        let html = get_html(&t.base, path).await;
+        for link in [
+            "href=\"/discover\"",
+            "href=\"/installed\"",
+            "href=\"/updates\"",
+            "href=\"/queue\"",
+            "href=\"/config\"",
+        ] {
+            assert!(html.contains(link), "GET {path} missing sidebar {link}");
+        }
+        assert!(
+            html.contains("htmx"),
+            "GET {path} must load htmx for progressive enhancement"
+        );
+    }
+}
+
+#[tokio::test]
+async fn queue_has_polling_and_sse_hook() {
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/queue").await;
+    assert!(html.contains("hx-get=\"/fragments/jobs\""));
+    assert!(
+        html.contains("every 2s"),
+        "queue jobs list must poll every 2s"
+    );
+    // The live-log panel is per selected job: `?job=<id>` renders the SSE
+    // hook against the spec's `/api/v1/events?job=` endpoint.
+    let html = get_html(&t.base, "/queue?job=01JTESTJOB0000000000000000").await;
+    assert!(
+        html.contains("/api/v1/events?job=01JTESTJOB0000000000000000"),
+        "queue log view must hook the SSE endpoint"
+    );
+}
+
+#[tokio::test]
+async fn config_has_atomic_forms() {
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/config").await;
+    for route in [
+        "/api/v1/config/world",
+        "/api/v1/config/use",
+        "/api/v1/config/keywords",
+        "/api/v1/config/mask",
+        "/api/v1/news",
+    ] {
+        assert!(html.contains(route), "GET /config missing {route}");
+    }
+}
+
+#[tokio::test]
+async fn pages_degrade_without_js() {
+    // No-JS degradation: every state-changing control is a plain form
+    // (`method="post"` + `action=`) that works without htmx; htmx only
+    // enhances via `hx-post`. Discover searches through a plain GET form;
+    // its Installa/Rimuovi POST forms live in the detail fragment; the
+    // queue's Cancel/Retry forms render inside `/fragments/jobs` whenever
+    // a cancellable/retryable job exists.
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/discover").await;
+    assert!(
+        html.contains("<form method=\"get\" action=\"/discover\""),
+        "GET /discover must carry a plain search form for no-JS"
+    );
+    for path in ["/updates", "/config"] {
+        let html = get_html(&t.base, path).await;
+        assert!(
+            html.contains("method=\"post\""),
+            "GET {path} must carry plain POST forms for no-JS"
+        );
+    }
+    let detail = get_html(&t.base, "/fragments/package-detail?cp=app-shells/bash").await;
+    assert!(
+        detail.contains("method=\"post\""),
+        "package detail must degrade to plain POST forms"
+    );
+}
+
+#[tokio::test]
+async fn fragments_are_html_partials() {
+    let t = setup(Some(false)).await;
+    for path in [
+        "/fragments/search-rows?q=vim",
+        "/fragments/package-detail?cp=app-shells/bash",
+        "/fragments/jobs",
+        "/fragments/installed-rows",
+        "/fragments/updates-rows",
+    ] {
+        let (status, content_type, _) = get_html_full(&t.base, path).await;
+        assert_eq!(status, 200, "GET {path} must be 200 even degraded");
+        assert!(
+            content_type.contains("text/html"),
+            "GET {path} must be HTML, got {content_type:?}"
+        );
+    }
+    // Degraded search explains the missing cache (spec §2: hint eix-update).
+    let (_, _, body) = get_html_full(&t.base, "/fragments/search-rows?q=vim").await;
+    assert!(
+        body.contains("eix-update"),
+        "degraded search-rows must hint at eix-update: {body:?}"
+    );
+}
+
+#[tokio::test]
+async fn style_is_served() {
+    let t = setup(None).await;
+    let (status, content_type, body) = get_html_full(&t.base, "/static/style.css").await;
+    assert_eq!(status, 200);
+    assert!(
+        content_type.contains("text/css"),
+        "style.css must be CSS, got {content_type:?}"
+    );
+    assert!(!body.trim().is_empty());
+}
