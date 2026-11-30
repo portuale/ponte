@@ -300,3 +300,53 @@ async fn openapi_is_served() {
     assert!(body["paths"]["/api/v1/packages/search"].is_object());
     assert!(body["paths"]["/api/v1/updates"].is_object());
 }
+
+/// The stub document must list every mounted route (top-level `/health`,
+/// all `/api/v1/*`, all pages/fragments/`/static/*`).
+#[tokio::test]
+async fn openapi_lists_every_mounted_route() {
+    let t = setup(WORLD, true).await;
+    let (status, body) = get(&t.base, "/api/v1/openapi.json").await;
+    assert_eq!(status, 200);
+    let paths = body["paths"].as_object().expect("paths object");
+    for route in [
+        "/health",
+        "/api/v1/packages/search",
+        "/api/v1/packages/{cat}/{pkg}",
+        "/api/v1/installed",
+        "/api/v1/updates",
+        "/api/v1/world",
+        "/api/v1/news",
+        "/api/v1/openapi.json",
+        "/api/v1/operations/install",
+        "/api/v1/operations/remove",
+        "/api/v1/operations/update",
+        "/api/v1/operations/depclean",
+        "/api/v1/operations/sync",
+        "/api/v1/config/world",
+        "/api/v1/config/use",
+        "/api/v1/config/keywords",
+        "/api/v1/config/mask",
+        "/api/v1/jobs",
+        "/api/v1/jobs/{id}",
+        "/api/v1/jobs/{id}/cancel",
+        "/api/v1/jobs/{id}/log",
+        "/api/v1/events",
+        "/",
+        "/discover",
+        "/installed",
+        "/updates",
+        "/queue",
+        "/config",
+        "/fragments/search-rows",
+        "/fragments/package-detail",
+        "/fragments/jobs",
+        "/fragments/installed-rows",
+        "/fragments/updates-rows",
+        "/static/style.css",
+        "/static/htmx.min.js",
+        "/static/htmx-ext-sse.js",
+    ] {
+        assert!(paths.contains_key(route), "openapi missing {route}");
+    }
+}

@@ -43,9 +43,9 @@ Errori sempre: `{ "error": { "code": "<snake>", "message": "...", "cli_exit"?: 1
 ### 3.1 Read (sincrone, timeout 30s)
 
 - `GET /health` → `{ ok:true, portuale_version:"...", eix_cache_mtime:"..." }`. Fonte: `portuale --version` + stat cache.
-- `GET /packages/search?q=&installed_only=false&limit=50` → `[{ category, package, versions:[...], installed:[...], description?, homepage? }]`. Fonte: `sestante eix` su cache. Se cache assente → 409 `eix_cache_missing` con hint `run eix-update`.
+- `GET /packages/search?q=&installed_only=false&limit=50` → `{ items:[{ category, package, versions:[...], installed:[...], description?, homepage? }], count }`. Fonte: `sestante eix` su cache. Se cache assente → 409 `eix_cache_missing` con hint `run eix-update`.
 - `GET /packages/{cat}/{pkg}` → `{ cp, available_versions:[...], installed_version?, slot?, repo?, use_flags:[...], keywords:[...], license?... }`. Fonti: eix show + `portageq best_version/has_version` + vdb.
-- `GET /installed` → `[{ cp, version, slot, repo, use:[...] }]`. Fonte: vdb.
+- `GET /installed` → `[{ cp, version, slot, repo, use:[...] }]` (slot/repo restano `null`: eix `--json` non li riporta sulle voci installate, quindi la UI mostra "unknown" invece di valori inventati; `use` è `[]`). Fonte: vdb.
 - `GET /updates?deep=true` → `{ entries:[{ category, package, outcome:new|upgrade|downgrade|reinstall|already_installed, version, from_version?, merge_order, new_slot? }], count }`. Fonte: `portuale emerge -puDN @world --json` (solo pretend). Documentare argv esatto per endpoint.
 - `GET /world` → `{ atoms:[...] }` (lettura `/var/lib/portage/world`).
 - `GET /news` → lista news non lette (fonte: `eselect news` o equivalente portuale se presente, altrimenti lettura dir news; da fissare in implementazione con fallback 501).
@@ -69,7 +69,7 @@ Errori sempre: `{ "error": { "code": "<snake>", "message": "...", "cli_exit"?: 1
 - `POST /jobs/{id}/cancel` → SIGTERM poi SIGKILL, `status: cancelled`
 - `GET /jobs/{id}/log?offset=0` → `{ bytes, next_offset, done }` (polling fallback)
 - `GET /events?job={id}` → SSE `data: <chunk>` tail live
-- `GET /openapi.json` → OpenAPI generata (utoipa o scheletro manuale in MVP).
+- `GET /openapi.json` → documento OpenAPI statico scritto a mano (scelta MVP fissata: niente utoipa) che elenca tutte le route montate (`/health`, `/api/v1/*`, pagine, `/fragments/*`, `/static/*`).
 
 Validazione: atom whitelisted `^[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9+_.-]+(-[0-9][^ ]*)?$` approx + `portage-dep`-compat; `Command` senza shell, args vettorizzati.
 
@@ -89,7 +89,7 @@ Validazione: atom whitelisted `^[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9+_.-]+(-[0-9][^ 
 - Errori CLI: exit≠0 → 500 (o 409/422 quando classificabile) con `cli_exit + stderr_tail 4KB` + hint. Validazione fallita → 422 senza spawn.
 - Sicurezza: root solo nel demone; niente `sh -c`; atom e flag da allowlist (`jobs`, `load-average`, `oneshot`, `usepkg`); path config fissi; bind localhost default.
 - Testing: `cargo test` (parser pretend/eix con fixture, validazione atom, job FSM con fake CLI), `cargo clippy -- -D warnings`, `cargo fmt --check`; 5 probe live manuali: search→detail→pretend update→install --pretend job→cancel, loggate in PR.
-- Deploy: `banchina.service` root + `BANCHINA_*` env + static/ compilato dentro binario via `include_str!`/rust-embed (da decidere in plan, default include_dir).
+- Deploy: `banchina.service` root + `BANCHINA_*` env + `static/`+`templates/` compilati dentro il binario via `include_str!` (scelta fissata: niente rust-embed).
 
 ## 6. Open point per il plan (non bloccano la spec)
 

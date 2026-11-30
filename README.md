@@ -1,0 +1,101 @@
+# banchina-daemon
+
+Web UI (HTMX server-rendered + JSON API) for Gentoo package management.
+A root axum daemon wraps the read-only `portuale`/`sestante` CLIs as
+subprocesses — never linked as libraries.
+
+## Run
+
+```bash
+cargo build --release
+sudo BANCHINA_LISTEN=127.0.0.1:8080 \
+     BANCHINA_PORTUALE_BIN=/usr/lib/portuale/portuale \
+     ./target/release/banchina-daemon
+# open http://127.0.0.1:8080/
+```
+
+Env (`src/config.rs`, all `BANCHINA_*`):
+
+| var | default | meaning |
+|---|---|---|
+| `BANCHINA_LISTEN` | `127.0.0.1:8080` | TCP address to bind |
+| `BANCHINA_PORTUALE_BIN` | `target/release/portuale` (dev) / `/usr/lib/portuale/portuale` (prod) | read-only portuale CLI |
+| `BANCHINA_SESTANTE_BIN` | sibling `sestante` next to the portuale bin | eix backend |
+| `BANCHINA_MAX_JOBS` | `1` | max concurrently running write jobs |
+| `BANCHINA_JOB_DIR` | `/run/banchina/jobs` | per-job log files |
+| `BANCHINA_EIX_CACHE` | `/var/cache/eix/portage.eix` | eix cache (409 + `run eix-update` hint when absent) |
+| `BANCHINA_WORLD_FILE` | `/var/lib/portage/world` | world file |
+| `BANCHINA_USE_FILE` | `/etc/portage/package.use` | package.use file |
+| `BANCHINA_KEYWORDS_FILE` | `/etc/portage/package.keywords` | package.keywords file |
+| `BANCHINA_MASK_FILE` | `/etc/portage/package.mask` | package.mask file |
+
+## systemd
+
+```bash
+sudo cp systemd/banchina.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now banchina.service
+systemctl status banchina.service
+```
+
+The unit runs `/usr/sbin/banchina-daemon` as root with
+`BANCHINA_LISTEN=127.0.0.1:8080` and `BANCHINA_PORTUALE_BIN=/usr/lib/portuale/portuale`.
+`eix-update` stays on its external timer; the UI shows `eix_cache_mtime`
+and answers 409 `eix_cache_missing` when the cache is absent.
+
+Frontend assets (`static/` JS/CSS) and askama `templates/` are embedded in
+the binary via `include_str!` — no files to install, no CDN.
+
+## 5 live probes (manual, needs root + real Portage)
+
+Run in order; each is one checkable command + expected output.
+
+```bash
+B=http://127.0.0.1:8080
+```
+
+1. search — eix-backed search returns the `{ items, count }` envelope:
+
+```bash
+curl -s "$B/api/v1/packages/search?q=bash&limit=5" | head -c 400; echo
+# {"items":[{"category":"app-shells","package":"bash",...}],"count":1}
+```
+
+2. detail — exact package detail:
+
+```bash
+curl -s "$B/api/v1/packages/app-shells/bash" | head -c 400; echo
+# {"cp":"app-shells/bash","available_versions":[...],"installed_version":"..."}
+```
+
+3. updates pretend — inline pretend over `@world` (no job):
+
+```bash
+curl -s "$B/api/v1/updates?deep=true" | head -c 400; echo
+# {"entries":[{"category":"...","outcome":"upgrade",...}],"count":N}
+```
+
+4. install `--pretend` job — enqueue, then read the log (no system change):
+
+```bash
+JOB=$(curl -s -X POST "$B/api/v1/operations/install" \
+  -H 'Content-Type: application/json' \
+  -d '{"atom":"app-shells/bash"}' | python3 -c 'import sys,json; print(json.load(sys.stdin)["job_id"])')
+echo "job=$JOB"
+curl -s "$B/api/v1/jobs/$JOB" | head -c 300; echo
+curl -s "$B/api/v1/jobs/$JOB/log?offset=0" | head -c 400; echo
+# {"bytes":"...","next_offset":N,"done":true|false}
+```
+
+5. cancel — cancelling a queued/running job flips it to `cancelled`:
+
+```bash
+curl -s -X POST "$B/api/v1/jobs/$JOB/cancel"; echo
+# {"id":"<ulid>","status":"cancelled"}
+curl -s "$B/api/v1/jobs/$JOB" | python3 -c 'import sys,json; print(json.load(sys.stdin)["status"])'
+# cancelled
+```
+
+Pages mirror the API: `/discover`, `/installed`, `/updates`, `/queue`,
+`/config`; the full route list is `GET /api/v1/openapi.json`.
+Log results in the PR (spec §5).
