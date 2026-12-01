@@ -1,0 +1,243 @@
+# Ponte — Architettura
+
+- Data: 2026-12-01
+- Stato: **bozza**. Decisioni prese (2026-12-01):
+  - server web unico `ponte`, **non-root** (ex `banchina-daemon`);
+  - frontend HTMX + isole JS;
+  - **`portuale-agent`**: demone root avviato da systemd via socket, lancia un processo nuovo per ogni comando, **possiede PTY, log ed emulatore di terminale**; ponte chiede solo la *finestra* di righe che gli serve, alla frequenza che gli serve;
+  - eventi strutturati da portuale/sestante verso l'agent;
+  - shell root nel browser dietro flag;
+  - sestante: si parte dagli applet in sola lettura, poi si aprono quelli che scrivono (`/etc/portage`, catalyst, …).
+- Precedente: [`superpowers/specs/2026-11-30-banchina-design.md`](superpowers/specs/2026-11-30-banchina-design.md) (MVP `banchina-daemon`). API REST, validazione atom e template restano.
+- Wireframe delle pagine: [`wireframe/`](wireframe/README.md).
+
+## 0. Cosa cambia rispetto all'MVP
+
+| Tema | MVP (30/11) | Ponte |
+|---|---|---|
+| Processi | 1 demone root | `ponte` (non-root) + `portuale-agent` (root, socket-activated) |
+| Esecuzione comandi | pipe dal demone | l'agent lancia un processo **nuovo** per comando, in una PTY sua |
+| Output | file → SSE testo | l'agent emula il terminale e indicizza le righe; ponte chiede **finestre** e riceve **diff** |
+| Interattività | nessuna | input, prompt `--ask` con bottoni, modalità attach raw per shell/editor |
+| Progresso | nessuno | eventi strutturati (NDJSON) da portuale/sestante all'agent |
+| Job | in memoria | gestiti dall'agent, su disco, sopravvivono al riavvio di ponte |
+| Config | ponte scrive i file | li scrivono portuale/sestante, lanciati dall'agent |
+
+## 1. Topologia
+
+```
+ browser                 ponte (utente `ponte`)              portuale-agent (root)                 processi per comando
+┌────────────┐ HTTP  ┌──────────────────────────┐ unix  ┌──────────────────────────────┐ fork/exec ┌───────────────────────┐
+│ HTMX       │◀─────▶│ pagine, frammenti, REST  │◀─────▶│ allowlist argv, coda job     │──────────▶│ portuale emerge …      │
+│ viewer     │  WS   │ hub WS, cache letture    │       │ PTY master + log grezzo      │  PTY      │ sestante euse/catalyst │
+│ terminale  │◀─────▶│ adattatore finestre→WS   │       │ emulatore + indice righe     │◀──────────│  └ eventi NDJSON       │
+└────────────┘       └────────────┬─────────────┘       │ eventi, stato job            │           └───────────────────────┘
+                                  │ letture non-root    └──────────────────────────────┘
+                                  ▼
+                     portuale emerge -p --json, portageq,
+                     sestante (applet di sola lettura)
+```
+
+- **ponte**: unico server verso il browser (HTML, REST, WebSocket stessa origine). Non-root. Non tocca mai direttamente VDB, `/etc/portage`, world.
+- **portuale-agent**: unico pezzo root. Riceve richieste su `/run/portuale/agent.sock`, controlla l'argv contro un'allowlist, lancia `portuale`/`sestante` come **processi nuovi** (nessuna cache globale condivisa, nessuno stato tra comandi: portuale resta un programma per-invocazione, come è scritto). Tiene PTY, log, emulatore, eventi.
+- Nessuna crittografia né autenticazione (brief). Socket unix con permessi `root:ponte 0660`; HTTP su `127.0.0.1` di default.
+
+### 1.1 Dove vive l'agent
+
+Crate **separato** nel workspace di portuale (`crates/portuale-agent`, binario proprio), non un applet del multicall `portuale`:
+
+- le dipendenze dell'agent (emulatore di terminale, gestione PTY) non entrano nel binario `portuale`;
+- `portuale` e `sestante` non cambiano architettura: l'agent li esegue con `exec`, come farebbe un utente da terminale;
+- versione allineata a portuale (stesso workspace, stessa release): l'allowlist conosce le opzioni reali.
+
+Modifiche a portuale/sestante richieste: **solo** il canale eventi opt-in (§5).
+
+### 1.2 Perché non rendere portuale/sestante demoni residenti
+
+Valutato e scartato per ora: portuale ha ~100 cache globali (`OnceLock`/`LazyLock`, soprattutto in `portage-repo`) che resterebbero vecchie dopo sync/merge, 858 `println!`/`eprintln!` verso stdout, `env::set_var`/`set_current_dir` e handler di segnale che modificano tutto il processo; il backend VDB redb ammette un solo processo alla volta (motivo di `vdb_ipc.rs`), quindi un demone che lo tiene aperto bloccherebbe l'`emerge` da terminale. L'agent con un processo per comando dà gli stessi vantaggi (niente sudo, job persistenti, API strutturata) senza toccare il resolver. Una cache di metadati residente si valuterà solo dopo aver misurato dove va il tempo di `emerge -puDN @world`.
+
+## 2. Classi di comando
+
+| Classe | Esempi | Chi lo lancia | Fase |
+|---|---|---|---|
+| **Lettura breve** | `portuale emerge -p --json`, `portageq`, `sestante eix --json`, `qlist`, `equery`, `eread` | ponte direttamente, non-root, pipe + timeout, risultato in cache | 1 |
+| **Modifica portuale** | `emerge <atom>`, `--unmerge`, `--depclean`, `--sync`, `--select`/`--deselect` (world) | agent, job in PTY | 2 |
+| **Applet sestante in sola lettura e lunghi** | `revdep-rebuild -p`, `qcheck`, `qtegrity`, `enalyze` | agent o ponte, a seconda della durata | 2 |
+| **Applet sestante che scrivono** | `euse -E/-D -p` (`package.use`), `dispatch-conf`, `etc-update`, `eclean`, `emaint`, `eix-update`, `env-update`, `crossdev`, `catalyst *` | agent, job in PTY | 4+ (in ordine: `euse`, `eix-update`, `eclean`, `dispatch-conf`/`etc-update`, `catalyst`) |
+| **Shell root** | `bash -l` | agent, modalità attach | ultima, solo con `allow_root_shell` nella config dell'agent |
+
+Verificato: `--pretend` gira da non-root (`privileges.rs` nega solo il merge); `/var/db/pkg` e `world` sono leggibili da tutti.
+
+L'allowlist dell'agent è **per applet e per opzione** (tabella in un file di config dell'agent, non in ponte): un applet sestante nuovo diventa disponibile aggiungendo una riga, senza ricompilare ponte.
+
+### 2.1 Argomenti liberi dell'utente
+
+Alcune pagine (prima: Aggiornamenti, campo "Argomenti extra" accanto alle opzioni) permettono di aggiungere testo libero alla riga di comando. Da qui in poi ponte **non può più fidarsi dell'argv che costruisce**: il testo arriva dal browser.
+
+- **Divisione in token senza shell.** Il testo viene diviso con regole tipo shell-words (spazi, apici singoli e doppi, backslash) e **nient'altro**: nessuna espansione di `$VAR`, `~`, glob, `` ` ``, `$( )`; `;`, `|`, `&`, `>` restano caratteri letterali e quindi falliscono la validazione. L'argv finale è un vettore passato a `execve`, mai a `sh -c`.
+- **Un solo validatore, condiviso.** La funzione `validate_argv(applet, argv)` vive nel crate `portuale-agent-proto` e la usano **sia ponte** (per il ricalcolo `--pretend`, che gira senza agent) **sia l'agent** (prima di ogni `run`). Così l'anteprima e l'esecuzione reale accettano esattamente gli stessi argomenti. L'agent rivalida sempre: non si fida di ponte.
+- **Cosa controlla**, per ogni token, con la tabella dell'allowlist (opzione, forme corta/lunga, `--opt=valore`, arità, tipo del valore: intero, enum, atomo, set):
+  - opzione sconosciuta all'applet ⇒ rifiutata;
+  - opzione che **cambia la classe del comando** (es. `--sync`, `--unmerge`, `--depclean`, `--config` dentro un job di aggiornamento) ⇒ rifiutata: per quelle esistono azioni dedicate;
+  - opzioni che l'agent governa da sé (`--ask`, `--color`, `--jobs` oltre un massimo configurato) ⇒ rifiutate o limitate;
+  - opzioni che spostano il sistema bersaglio (`--root`, `--config-root`, `--sysroot`, `--prefix`) ⇒ rifiutate in v1;
+  - token posizionali ⇒ devono essere atomi o set validi (parser di `portage-dep`, nessuna esecuzione);
+  - assegnazioni d'ambiente (`MAKEOPTS=…`, `FEATURES=…`) ⇒ non accettate nel campo; un eventuale ambiente consentito passa da `env_allow` con la sua lista.
+- **Errore leggibile.** Il rifiuto restituisce `{error: invalid_arg, index, token, reason}`; la UI lo mostra sotto il campo, evidenziando il token, prima ancora di avviare il job (validazione anche al ricalcolo dell'anteprima).
+- **Tracciabilità.** `meta.json` del job registra l'argv completo e quali token vengono dal testo libero (`user_extra: [i, j, …]`), visibili nella pagina del job.
+- **Ricordo.** L'ultimo testo usato resta nel browser (per pagina); preset salvati lato server si valuteranno dopo.
+
+## 3. Protocollo ponte ⇄ agent
+
+Socket unix, messaggi con lunghezza in testa (`u32` + payload). Controllo in JSON; i frame del terminale in un formato binario compatto (righe + stili, §4.3).
+
+### 3.1 Job
+
+| Richiesta | Risposta / effetto |
+|---|---|
+| `run {argv, user_extra?, cols, rows, env_allow?}` | `{job}` oppure `{error: not_allowed \| invalid \| invalid_arg {index, token, reason}}` (§2.1); il job entra in coda |
+| `list` / `get {job}` | stato, argv, tempi, exit, `total_lines`, ultimo evento |
+| `cancel {job}` | `^C` nella PTY → SIGTERM → SIGKILL al process group dopo timeout |
+| `input {job, bytes}` | scritto nella PTY |
+| `answer {job, prompt_id, choice}` | l'agent scrive la risposta nella PTY (`Yes\n`) |
+| `resize {job, cols, rows}` | solo dal client che ha lanciato il job |
+| `subscribe_events {job? }` | stream di eventi strutturati + cambi di stato |
+
+### 3.2 Finestre di terminale
+
+| Richiesta | Effetto |
+|---|---|
+| `view {job, anchor: tail \| line N, rows, max_fps}` | apre una vista con id; l'agent manda un frame completo, poi **solo le righe cambiate**, al massimo `max_fps` volte al secondo e **solo se qualcosa è cambiato** |
+| `view_move {view, anchor, rows}` | sposta la finestra (scroll nello storico) |
+| `view_rate {view, max_fps}` | cambia frequenza (es. scheda in background: 1 fps; vista nascosta: 0 = solo su richiesta) |
+| `view_close {view}` | |
+| `attach {job}` | modalità raw: byte PTY grezzi in entrambe le direzioni (per shell, `vim` in `dispatch-conf`, `less`) |
+| `log {job, from_byte, len}` | log grezzo, per download |
+
+Frame: `{view, seq, total_lines, first_line, lines: [(n, riga_codificata)], cursor?, mode: tail|fixed}`.
+
+Effetto sul traffico: un `emerge` che produce 5 MB di output, seguito da un browser a 10 fps con 40 righe visibili, costa al massimo ~40 righe × 10 al secondo, e solo quando cambia qualcosa. Il resto rimane nell'agent.
+
+## 4. Terminale nell'agent
+
+### 4.1 Per ogni job
+
+```
+/var/lib/portuale-agent/jobs/<ulid>/
+  meta.json        argv, stato, exit, tempi, pty size, chi l'ha lanciato
+  pty.raw          byte grezzi della PTY (completo, per download e ricostruzione)
+  lines.dat        righe già uscite dallo schermo, codificate (testo + stili)
+  lines.idx        indice: numero riga → offset in lines.dat (u64 per riga)
+  events.ndjson    eventi strutturati
+```
+
+- **Emulatore** (crate `vt100`, D6: almeno 16 colori ANSI): mantiene solo lo **schermo attivo** in memoria (es. 160×48).
+- Quando una riga esce dall'alto dello schermo viene **congelata**: codificata e aggiunta a `lines.dat`, con offset in `lines.idx`. Lo storico quindi non occupa memoria e l'accesso a una riga qualsiasi è una lettura posizionata, a prescindere dalla dimensione del log.
+- Una `view` in coda (`tail`) legge dallo schermo attivo + le ultime righe congelate; una `view` ferma nello storico legge solo da file (le pagine calde restano nella page cache del kernel).
+- Programmi a schermo intero (alternate screen: `less`, `vim`) non producono storico: per loro si usa `attach`.
+
+### 4.2 Fan-out e frequenza
+
+- L'agent elabora l'output della PTY appena arriva (l'emulatore è veloce), ma **produce frame per le viste** solo al tick della vista (`1/max_fps`) e solo per le righe segnate come cambiate dal tick precedente.
+- Più viste sullo stesso job (più schede, più browser) non costano lettura PTY in più: un solo emulatore, N calcoli di diff.
+- Backpressure: se ponte non svuota il socket, l'agent salta i tick intermedi (la vista riceve direttamente lo stato più recente). Mai code illimitate, mai rallentare il processo nella PTY.
+
+### 4.3 Codifica delle righe
+
+Testo UTF-8 + sequenza di intervalli di stile `(inizio, lunghezza, fg, bg, attributi)`; righe senza stile = solo testo. Compatto, facile da trasformare in HTML (`<span>`) lato browser o in ANSI per xterm.js.
+
+## 5. Eventi strutturati (modifica leggera a portuale e sestante)
+
+- Opt-in: l'agent passa `PORTUALE_EVENT_FD=3` (lo lancia lui, nessun `sudo` in mezzo, quindi il fd arriva intatto). Assente ⇒ zero costo e comportamento invariato.
+- Una riga JSON per evento:
+  - `plan {entries:[…]}` — riuso di `pretend/json.rs::entry_to_json`
+  - `pkg_start {n, of, cpv, kind}` — dove si stampa `>>> Emerging (N of M)`
+  - `phase {cpv, phase}`, `fetch {cpv, file, bytes, total}` (throttled), `pkg_done {cpv, ok, duration_ms}`
+  - `prompt {id, question, choices}` — in `pretend/prompt.rs::ask_yes_no`, prima di leggere stdin
+  - `elog {cpv, level, msg}`, `news {unread}`, `file_changed {path}` (sestante, quando modifica `/etc/portage/…`)
+- Modulo piccolo condiviso (in `portage-util` o crate minimo), JSON a mano come `pretend/json.rs`. Output testuale invariato ⇒ contract suite pmtest intatto.
+- Fallback senza eventi: l'agent riconosce `>>> Emerging (N of M)` nelle righe congelate (best effort).
+
+## 6. ponte
+
+### 6.1 Protocolli verso il browser — REST + WebSocket, niente GraphQL
+
+| Opzione | Verdetto | Motivo |
+|---|---|---|
+| **REST/JSON** | ✅ query e comandi | Già implementato; curl-abile; ETag; un solo client. |
+| **WebSocket** | ✅ live | Terminale bidirezionale (input, prompt, scroll della finestra). Un WS multiplexato per scheda. |
+| SSE | ⚠️ solo compat MVP | Unidirezionale; max 6 connessioni/origine su HTTP/1.1 in chiaro. |
+| GraphQL | ❌ | Poche forme di dati fisse, un consumer, subscription comunque su WS. |
+
+Sul WS ponte fa da **adattatore sottile**: inoltra `view`/`view_move`/`view_rate`/`input`/`answer` all'agent e i frame al browser (stesso formato, nessuna ri-codifica). Aggiunge eventi propri: `invalidate {keys}` per la cache delle letture.
+
+La frequenza la decide il browser: scheda visibile e in coda 10–15 fps; scrolling attivo 30 fps; scheda nascosta (`visibilitychange`) 0–1 fps.
+
+### 6.2 Letture e cache
+
+- Sottoprocessi non-root, non crate linkate (stesso motivo di §1.2).
+- Cache con chiave = argv normalizzato; invalidazione a eventi: inotify su VDB, `/etc/portage/`, `world`, cache eix, `metadata/timestamp.chk`; fine di un job dell'agent; eventi `file_changed`.
+- `emerge -puDN @world --json` (secondi) ricalcolato in background dopo ogni invalidazione, servito `stale-while-revalidate`.
+
+### 6.3 Frontend
+
+- HTMX + askama come oggi (`/discover`, `/installed`, `/updates`, `/queue`, `/config`), stile UniGetUI.
+- **Viewer di log** (modalità predefinita): elemento `<ponte-log job="…">` che mostra righe già decodificate come HTML con scroll virtuale — l'altezza dello scroll viene da `total_lines`, il contenuto visibile viene chiesto con `view_move`. Copia/cerca sul testo funzionano nativamente.
+- **Terminale interattivo** (attach: shell, `dispatch-conf`, `etc-update`): **xterm.js** + `addon-webgl` + `addon-fit`, vendorizzati same-origin.
+- Prompt `--ask` come bottoni sopra il viewer (evento `prompt` → `answer`).
+- Drawer coda sempre visibile con progresso da eventi.
+- Un ES module vendorizzato (`ponte.js`) gestisce il WS e traduce `invalidate`/`event` in `htmx.trigger`.
+
+## 7. Struttura del codice
+
+Repo `ponte` (crate singolo):
+
+```
+src/
+  main.rs config.rs                 PONTE_* env
+  http/    pages.rs api.rs ws.rs openapi.rs
+  agent/   client.rs proto.rs        client del socket dell'agent (proto condiviso, vedi sotto)
+  backend/ portuale.rs sestante.rs cache.rs watch.rs   letture non-root
+  validate.rs
+templates/ static/ (htmx, xterm.js, ponte.js, ponte-log)
+```
+
+Repo `portuale`:
+
+```
+crates/portuale-agent/      binario root: socket, allowlist, jobs, PTY, emulatore, linee, eventi
+crates/portuale-agent-proto/ tipi del protocollo (serde) — dipendenza anche di ponte
+crates/portage-util/ (o crate minimo)  writer eventi PORTUALE_EVENT_FD
+systemd: portuale-agent.socket + portuale-agent.service
+```
+
+Rinomine in ponte: `banchina-daemon` → `ponte`, `BANCHINA_*` → `PONTE_*`, `banchina.service` → `ponte.service` (`User=ponte`).
+
+## 8. Roadmap a fette
+
+1. **ponte rinominato e non-root**: letture invariate, scritture disattivate (UI in sola lettura). Base pulita.
+2. **portuale-agent v0** (repo portuale): socket, allowlist, `run`/`list`/`get`/`cancel`, PTY, `pty.raw`, emulatore + `lines.dat/idx`, `view` con diff e `max_fps`. Probe: `emerge` reale; aprire una vista a metà di un log da 5 MB in < 50 ms.
+3. **ponte ⇄ agent**: install/remove/update/depclean/sync/world via agent; `<ponte-log>` con scroll virtuale; frequenza legata alla visibilità della scheda; campo "Argomenti extra" con `validate_argv` condiviso (§2.1) e test sui casi di rifiuto (metacaratteri, opzioni di altra classe, `--root`, assegnazioni d'ambiente).
+4. **Eventi** `PORTUALE_EVENT_FD` in portuale + progresso nel drawer + prompt `--ask` con bottoni.
+5. **Cache letture + inotify + `invalidate`**; updates precalcolati.
+6. **Applet sestante che scrivono**, uno alla volta: `euse -p` (USE per pacchetto), `eix-update`, `eclean`; poi `attach` + xterm.js per `dispatch-conf`/`etc-update`.
+7. **Shell root** (attach) dietro `allow_root_shell`.
+8. **catalyst** (job lunghi, multi-fase: eventi per fase).
+9. (da misurare) cache di metadati residente per accelerare il pretend.
+
+## 9. Decisioni
+
+| # | Tema | Esito |
+|---|---|---|
+| D1 | Ruolo banchina | ✅ eliminato: `ponte` unico server web, non-root |
+| D2 | Frontend | ✅ HTMX + isole JS (viewer righe + xterm.js solo per attach) |
+| D3 | Eventi da portuale/sestante | ✅ canale opt-in su fd |
+| D4 | Shell root nel browser | ✅ sì, dietro flag dell'agent |
+| D5 | Elevazione | ✅ `portuale-agent` root socket-activated, processo nuovo per comando |
+| D5b | Chi tiene il terminale | ✅ l'agent (PTY, log, emulatore, indice righe); ponte chiede finestre |
+| D5c | sestante | ✅ prima applet in sola lettura, poi quelle che scrivono |
+| D6 | Emulatore nell'agent | ✅ `vt100` (o equivalente xterm): requisito minimo 16 colori ANSI + attributi base (bold, underline, reverse); 256/truecolor non richiesti |
+| D7 | Concorrenza job | ✅ per ora un job alla volta nell'agent (coda unica FIFO). Code per classe scartate: non coprono casi reali come due `eix` insieme; si rivaluterà un modello di lock per risorsa |
+| D8 | Argomenti liberi | ✅ ammessi, divisi in token senza shell e validati per applet e opzione da `validate_argv` condiviso tra ponte e agent; l'agent rivalida sempre |
+
+Minori aperti: retention dei job; formato esatto di `lines.dat`; fps predefiniti; `dispatch-conf` via attach o UI diff dedicata.

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Installati</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-weight:600;color:#565d6b;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:10px 12px;border-bottom:1px solid #e3e4e8;white-space:nowrap}
+.tbl td{padding:8px 12px;border-bottom:1px solid #eef0f3;vertical-align:middle}
+.tbl tr.sel td{background:#eef4ff}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 16px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn.danger{color:#b91c1c;border-color:#e5b4b4}
+.chip{font:inherit;font-size:13px;border-radius:999px;padding:0 14px;min-height:36px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.chip.on{background:#1c1c1e;border-color:#1c1c1e;color:#fff}
+.w{font-size:12px;font-weight:600;color:#1e40af;background:#e8efff;border-radius:6px;padding:2px 8px}
+.d{font-size:12px;color:#565d6b}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="installati" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-direction: column; gap: 20px">
+
+      <header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h1 style="margin: 0; font-size: 28px; font-weight: 700">Installati</h1>
+          <p style="margin: 0; font-size: 14px; color: #565d6b">Dal database dei pacchetti installati · si aggiorna da solo dopo ogni operazione</p>
+        </div>
+        <button class="btn" type="button">Pulizia dipendenze inutili (depclean)…</button>
+      </header>
+
+      <section style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+        <label for="flt" style="position: absolute; left: -9999px">Filtra installati</label>
+        <input id="flt" type="search" placeholder="Filtra per nome o categoria" style="flex: 1 1 300px; min-height: 44px; border: 1px solid #d4d6dc; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; background: #fff">
+        <div role="group" aria-label="Mostra" style="display: flex; flex-wrap: wrap; gap: 8px">
+          <button class="chip on" type="button" aria-pressed="true">Tutti</button>
+          <button class="chip" type="button" aria-pressed="false">Solo world</button>
+          <button class="chip" type="button" aria-pressed="false">Solo dipendenze</button>
+          <button class="chip" type="button" aria-pressed="false">Installati di recente</button>
+        </div>
+        <label for="cat" style="font-size: 14px; color: #565d6b">Categoria</label>
+        <select id="cat" style="min-height: 44px; border: 1px solid #d4d6dc; border-radius: 10px; padding: 0 10px; font: inherit; background: #fff"><option>tutte</option><option>app-shells</option><option>dev-lang</option><option>sys-apps</option></select>
+      </section>
+
+      <sc-if value="{{ hasSel }}" hint-placeholder-val="{{ true }}">
+        <div role="region" aria-label="Azioni sui selezionati" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #1c1c1e; color: #fff; border-radius: 10px; padding: 10px 14px">
+          <span style="font-size: 14px; font-weight: 600; margin-right: 8px">{{ selCount }} selezionati</span>
+          <button class="btn" type="button">Ricompila</button>
+          <button class="btn" type="button">Aggiungi al world</button>
+          <button class="btn" type="button">Togli dal world</button>
+          <button class="btn danger" type="button">Rimuovi</button>
+          <button type="button" onClick="{{ clear }}" style="margin-left: auto; background: none; border: 0; color: #c7cad1; font: inherit; font-size: 14px; min-height: 40px; cursor: pointer">Deseleziona</button>
+        </div>
+      </sc-if>
+
+      <section aria-label="Pacchetti installati" style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; overflow-x: auto">
+        <table class="tbl">
+          <thead><tr><th style="width: 40px"><input type="checkbox" aria-label="Seleziona o deseleziona tutti" checked="{{ allOn }}" onChange="{{ toggleAll }}" style="width: 18px; height: 18px"></th><th>Pacchetto</th><th>Versione</th><th>Slot</th><th>Repo</th><th>Motivo</th><th>Installato</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
+              <tr class="{{ r.cls }}">
+                <td><input type="checkbox" aria-label="{{ r.label }}" checked="{{ r.on }}" onChange="{{ r.toggle }}" style="width: 18px; height: 18px"></td>
+                <td><a href="Package.dc.html" style="color: #1c1c1e; font-weight: 600; text-decoration: none">{{ r.cp }}</a></td>
+                <td class="mono" style="font-size: 13px">{{ r.ver }}</td>
+                <td class="mono" style="font-size: 13px">{{ r.slot }}</td>
+                <td style="font-size: 13px">{{ r.repo }}</td>
+                <td>
+                  <sc-if value="{{ r.world }}" hint-placeholder-val="{{ true }}"><span class="w">world</span></sc-if>
+                  <sc-if value="{{ r.dep }}" hint-placeholder-val="{{ false }}"><span class="d">dipendenza</span></sc-if>
+                </td>
+                <td style="font-size: 13px; color: #3f4552">{{ r.when }}</td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; font-size: 14px; color: #565d6b">
+          <span>1–10 di [N] · paginazione lato server</span>
+          <div style="display: flex; gap: 8px">
+            <button class="btn" type="button" disabled>Precedenti</button>
+            <button class="btn" type="button">Successivi</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sel: { 2: true, 5: true } }; }
+  renderVals() {
+    const data = [
+      ['app-admin/sudo', '1.9.17_p2', '0', 'gentoo', true, '3 nov'],
+      ['app-editors/vim', '9.1.1652', '0', 'gentoo', true, '28 ott'],
+      ['app-shells/bash', '5.2_p37', '0', 'gentoo', true, '12 ott'],
+      ['app-shells/bash-completion', '2.16.0', '0', 'gentoo', true, '12 ott'],
+      ['dev-lang/python', '3.13.9', '3.13', 'gentoo', false, '20 nov'],
+      ['dev-lang/rust-bin', '1.90.0', '1.90.0', 'gentoo', false, '14 nov'],
+      ['dev-libs/openssl', '3.5.4', '0/3', 'gentoo', false, '2 nov'],
+      ['sys-apps/portage', '3.0.69.3', '0', 'gentoo', true, '30 nov'],
+      ['sys-apps/systemd', '258.2', '0/2', 'gentoo', false, '25 nov'],
+      ['www-client/firefox', '140.4.0', 'esr', 'gentoo', true, '19 nov']
+    ];
+    const sel = this.state.sel;
+    const rows = data.map(([cp, ver, slot, repo, world, when], i) => ({
+      cp, ver, slot, repo, world, dep: !world, when,
+      label: 'Seleziona ' + cp,
+      on: !!sel[i], cls: sel[i] ? 'sel' : '',
+      toggle: () => this.setState({ sel: { ...sel, [i]: !sel[i] } })
+    }));
+    const selCount = Object.values(sel).filter(Boolean).length;
+    const allOn = selCount === data.length;
+    const toggleAll = () => {
+      if (allOn) { this.setState({ sel: {} }); return; }
+      const all = {};
+      data.forEach((_, i) => { all[i] = true; });
+      this.setState({ sel: all });
+    };
+    return { rows, selCount, hasSel: selCount > 0, allOn, toggleAll, clear: () => this.setState({ sel: {} }) };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Strumenti</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 14px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn:disabled{color:#6b7280;background:#f1f2f4;cursor:not-allowed}
+.card{background:#fff;border:1px solid #e3e4e8;border-radius:12px}
+.tool{background:#fff;border:1px solid #e3e4e8;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.tool h3{margin:0;font-size:15px;font-family:"JetBrains Mono",ui-monospace,monospace}
+.tool p{margin:0;font-size:13px;color:#3f4552;line-height:1.45;flex:1}
+.tg{display:inline-block;font-size:11px;font-weight:600;border-radius:5px;padding:2px 7px;white-space:nowrap}
+.tg-ro{background:#e8f6ec;color:#166534}
+.tg-root{background:#fdecec;color:#a11d1d}
+.tg-tty{background:#f3e8ff;color:#6b21a8}
+.tg-soon{background:#eef0f3;color:#3f4552}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){.grid{grid-template-columns:repeat(1,minmax(0,1fr))}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="strumenti" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-direction: column; gap: 22px">
+
+      <header style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font-size: 28px; font-weight: 700">Strumenti</h1>
+        <p style="margin: 0; font-size: 14px; color: #565d6b">Gli applet di sestante. Quelli in sola lettura li esegue ponte; gli altri passano dall'agent come job.</p>
+      </header>
+
+      <section class="card" aria-labelledby="h-q" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <h2 id="h-q" style="margin: 0; font-size: 16px">A quale pacchetto appartiene un file?</h2>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px">
+          <label for="qf" style="position: absolute; left: -9999px">Percorso del file</label>
+          <input id="qf" class="mono" value="/usr/bin/ssh" style="flex: 1 1 300px; min-height: 44px; border: 1px solid #d4d6dc; border-radius: 8px; padding: 0 12px; font-size: 14px">
+          <button class="btn primary" type="button">Cerca (qfile)</button>
+        </div>
+        <div class="mono" style="background: #f7f8fa; border: 1px solid #e3e4e8; border-radius: 8px; padding: 10px 12px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+          <a href="Package.dc.html" style="font-weight: 600">net-misc/openssh</a><span style="color: #565d6b">10.2_p1 · /usr/bin/ssh</span>
+        </div>
+      </section>
+
+      <section aria-labelledby="h-r" style="display: flex; flex-direction: column; gap: 10px">
+        <h2 id="h-r" style="margin: 0; font-size: 18px">Interrogare il sistema</h2>
+        <div class="grid">
+          <article class="tool"><h3>qlist</h3><p>File installati da un pacchetto.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+          <article class="tool"><h3>equery depends</h3><p>Chi dipende da un pacchetto.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+          <article class="tool"><h3>eshowkw</h3><p>Keyword per architettura di tutte le versioni.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+          <article class="tool"><h3>qsize</h3><p>Spazio occupato dai pacchetti installati.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+          <article class="tool"><h3>qlop / genlop</h3><p>Storico e durata delle compilazioni, stima del tempo.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+          <article class="tool"><h3>elogv</h3><p>Messaggi elog di tutte le installazioni.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+          <article class="tool"><h3>qcheck</h3><p>Verifica che i file installati non siano cambiati.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura · lungo</span><button class="btn" type="button">Esegui</button></div></article>
+          <article class="tool"><h3>revdep-rebuild -p</h3><p>Trova pacchetti con librerie rotte (anteprima).</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-ro">sola lettura · lungo</span><button class="btn" type="button">Esegui</button></div></article>
+        </div>
+      </section>
+
+      <section aria-labelledby="h-m" style="display: flex; flex-direction: column; gap: 10px">
+        <h2 id="h-m" style="margin: 0; font-size: 18px">Manutenzione e configurazione</h2>
+        <div class="grid">
+          <article class="tool"><h3>eix-update</h3><p>Ricostruisce l'indice di ricerca.</p><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap"><span class="tg tg-root">root · job</span><button class="btn primary" type="button">Esegui</button></div></article>
+          <article class="tool"><h3>eclean</h3><p>Pulisce distfiles e pacchetti binari vecchi. Mostra prima cosa verrebbe cancellato.</p><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap"><span class="tg tg-root">root · job</span><button class="btn" type="button">Anteprima</button></div></article>
+          <article class="tool"><h3>dispatch-conf</h3><p>Unisce i file di configurazione aggiornati.</p><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap"><span style="display: flex; gap: 4px"><span class="tg tg-root">root</span><span class="tg tg-tty">terminale</span></span><a class="btn" href="Shell.dc.html" style="display: inline-flex; align-items: center; text-decoration: none">Apri</a></div></article>
+          <article class="tool"><h3>emaint</h3><p>Controlla e ripara world, binhost, file di lock.</p><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap"><span class="tg tg-root">root · job</span><button class="btn" type="button">Esegui</button></div></article>
+        </div>
+      </section>
+
+      <section aria-labelledby="h-b" style="display: flex; flex-direction: column; gap: 10px">
+        <h2 id="h-b" style="margin: 0; font-size: 18px">Costruzione</h2>
+        <div class="grid">
+          <article class="tool"><h3>catalyst</h3><p>Stage e immagini di sistema. Job lunghi a più fasi.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-soon">in arrivo</span><button class="btn" type="button" disabled>Esegui</button></div></article>
+          <article class="tool"><h3>crossdev</h3><p>Toolchain per altre architetture.</p><div style="display: flex; justify-content: space-between; align-items: center"><span class="tg tg-soon">in arrivo</span><button class="btn" type="button" disabled>Esegui</button></div></article>
+        </div>
+      </section>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

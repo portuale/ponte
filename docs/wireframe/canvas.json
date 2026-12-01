@@ -1,0 +1,142 @@
+{
+    "v": 3,
+    "attachments": {},
+    "boards": {
+        "Config.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Configurazione",
+            "w": 1440,
+            "x": 1520,
+            "y": 1400
+        },
+        "Installed.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Installati",
+            "w": 1440,
+            "x": 3040,
+            "y": 0
+        },
+        "Main.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Scopri (ricerca)",
+            "w": 1440,
+            "x": 0,
+            "y": 0
+        },
+        "Package.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Dettaglio pacchetto",
+            "w": 1440,
+            "x": 1520,
+            "y": 0
+        },
+        "Queue.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Coda e job (log)",
+            "w": 1440,
+            "x": 0,
+            "y": 1400
+        },
+        "QueueDock.dc.html": {
+            "h": 64,
+            "is_interactive": true,
+            "title": "Componente: barra coda",
+            "w": 1208,
+            "x": 312,
+            "y": 2800
+        },
+        "Shell.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Terminale (attach / shell root)",
+            "w": 1440,
+            "x": 4560,
+            "y": 1400
+        },
+        "Sidebar.dc.html": {
+            "h": 960,
+            "is_interactive": true,
+            "title": "Componente: Sidebar",
+            "w": 232,
+            "x": 0,
+            "y": 2800
+        },
+        "Tools.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Strumenti (sestante)",
+            "w": 1440,
+            "x": 3040,
+            "y": 1400
+        },
+        "Updates.dc.html": {
+            "expand": "fill",
+            "h": 960,
+            "is_interactive": true,
+            "title": "Aggiornamenti",
+            "w": 1440,
+            "x": 4560,
+            "y": 0
+        }
+    },
+    "createdOnFiles": {
+        "at": "2026-12-01T17:07:23Z",
+        "v": 1
+    },
+    "designSystems": [],
+    "launch": {
+        "view": "canvas"
+    },
+    "notes": {
+        "row1": {
+            "kind": "title1",
+            "maxW": 6000,
+            "text": "Pacchetti: cerca, dettaglio, installati, aggiornamenti",
+            "w": 240,
+            "x": 0,
+            "y": -300
+        },
+        "row2": {
+            "kind": "title1",
+            "maxW": 6000,
+            "text": "Operazioni e sistema: coda, config, strumenti, terminale",
+            "w": 240,
+            "x": 0,
+            "y": 1100
+        },
+        "row3": {
+            "kind": "title1",
+            "maxW": 6000,
+            "text": "Componenti condivisi",
+            "w": 240,
+            "x": 0,
+            "y": 2500
+        }
+    },
+    "order": [
+        "Main.dc.html",
+        "Package.dc.html",
+        "Installed.dc.html",
+        "Updates.dc.html",
+        "Queue.dc.html",
+        "Config.dc.html",
+        "Tools.dc.html",
+        "Shell.dc.html",
+        "Sidebar.dc.html",
+        "QueueDock.dc.html"
+    ],
+    "pages": [],
+    "title": "Ponte \u2014 wireframe pagine"
+}

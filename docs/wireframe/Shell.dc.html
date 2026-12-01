@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Terminale</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 14px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.dark{background:#22252c;border-color:#3a3d46;color:#e5e7eb}
+.btn.danger{color:#b91c1c;border-color:#e5b4b4}
+.stab{display:flex;align-items:center;gap:8px;font:inherit;font-size:14px;padding:0 14px;min-height:44px;border-radius:8px 8px 0 0;border:1px solid transparent;border-bottom:0;background:none;color:#3f4552;cursor:pointer}
+.stab.on{background:#0f1115;color:#f3f4f6;border-color:#0f1115}
+.t-g{color:#4ade80}.t-y{color:#facc15}.t-r{color:#f87171}.t-b{color:#60a5fa}.t-c{color:#22d3ee}.t-m{color:#e879f9}.t-w{color:#f9fafb;font-weight:600}.t-n{color:#d1d5db}.t-inv{background:#d1d5db;color:#0f1115}
+.ln{white-space:pre;line-height:20px;min-height:20px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="terminale" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-direction: column; gap: 16px">
+
+      <header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h1 style="margin: 0; font-size: 28px; font-weight: 700">Terminale</h1>
+          <p style="margin: 0; font-size: 14px; color: #565d6b">Collegamento diretto al terminale di un job: per programmi interattivi e a schermo intero.</p>
+        </div>
+        <sc-if value="{{ enabled }}" hint-placeholder-val="{{ true }}"><button class="btn" type="button">Nuova shell root</button></sc-if>
+      </header>
+
+      <sc-if value="{{ disabled }}" hint-placeholder-val="{{ false }}">
+        <section style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px">
+          <h2 style="margin: 0; font-size: 18px">La shell root è disattivata</h2>
+          <p style="margin: 0; font-size: 15px; line-height: 1.6; color: #2b303b">Qui puoi comunque collegarti ai job interattivi (dispatch-conf, etc-update). Per aprire una shell root libera, attiva <span class="mono">allow_root_shell</span> nella configurazione di portuale-agent e riavvia il servizio.</p>
+          <p style="margin: 0; font-size: 14px; color: #7a3a05">Chi apre questa pagina avrà accesso root completo all'host.</p>
+        </section>
+      </sc-if>
+
+      <div style="display: flex; flex-direction: column">
+          <div role="tablist" aria-label="Sessioni" style="display: flex; flex-wrap: wrap; gap: 4px">
+            <button class="{{ tabA }}" role="tab" type="button" onClick="{{ goA }}">
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="#4ade80"></circle></svg>
+              dispatch-conf
+            </button>
+<sc-if value="{{ enabled }}" hint-placeholder-val="{{ true }}">
+            <button class="{{ tabB }}" role="tab" type="button" onClick="{{ goB }}">
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="#f87171"></circle></svg>
+              shell root
+            </button>
+            </sc-if>
+          </div>
+          <div style="background: #0f1115; border-radius: 0 12px 12px 12px; display: flex; flex-direction: column">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #23262d">
+              <span class="mono" style="font-size: 13px; color: #c7cad1">{{ title }}</span>
+              <span style="font-size: 12px; color: #a3a8b3">160×40 · tu sei il proprietario: tastiera e dimensione</span>
+              <span style="flex: 1"></span>
+              <button class="btn dark" type="button">Invia Ctrl+C</button>
+              <button class="btn dark" type="button">Copia selezione</button>
+              <button class="btn dark" type="button">Stacca (il processo continua)</button>
+            </div>
+            <div class="mono" role="application" aria-label="Terminale" tabindex="0" style="padding: 12px 16px; font-size: 13px; height: 560px; box-sizing: border-box; overflow: auto">
+              <sc-for list="{{ lines }}" as="l" hint-placeholder-count="24">
+                <div class="ln"><sc-for list="{{ l }}" as="s"><span class="{{ s.c }}">{{ s.t }}</span></sc-for></div>
+              </sc-for>
+            </div>
+          </div>
+          <p style="margin: 10px 0 0; font-size: 13px; color: #565d6b">Altre schede collegate allo stesso job vedono lo schermo ma non scrivono finché non chiedono il controllo.</p>
+        </div>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"shellRoot":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { t: 'a' }; }
+  renderVals() {
+    const enabled = this.props.shellRoot ?? true;
+    const t = enabled ? this.state.t : 'a';
+    const L = (...segs) => segs.map(([s, c]) => ({ t: s, c: 't-' + (c || 'n') }));
+    const dc = [
+      L(['--- /etc/ssh/sshd_config', 'r']),
+      L(['+++ /etc/ssh/._cfg0000_sshd_config', 'g']),
+      L(['@@ -31,7 +31,8 @@', 'c']),
+      L([' #LoginGraceTime 2m']),
+      L(['-PermitRootLogin no', 'r']),
+      L(['+#PermitRootLogin prohibit-password', 'g']),
+      L([' #StrictModes yes']),
+      L(['+#PerSourcePenalties yes', 'g']),
+      L([' #MaxAuthTries 6']),
+      L([' #MaxSessions 10']),
+      L(['']),
+      L(['>> (1 of 1) -- /etc/ssh/sshd_config', 'w']),
+      L(['>> q quit, h help, n next, e edit-new, z zap-new, u use-new']),
+      L(['   m merge, t toggle-merge, l look-merge: '], [' ', 'inv'])
+    ];
+    const sh = [
+      L(['localhost', 'r'], [' ~ # ', 'b'], ['uptime']),
+      L([' 17:14:02 up 6 days,  3:11,  1 user,  load average: 3.12, 2.87, 2.40']),
+      L(['localhost', 'r'], [' ~ # ', 'b'], ['df -h /']),
+      L(['Filesystem      Size  Used Avail Use% Mounted on']),
+      L(['/dev/nvme0n1p3  466G  201G  242G  46% /']),
+      L(['localhost', 'r'], [' ~ # ', 'b'], ['portuale emerge --info | head -3']),
+      L(['Portage 3.0.69.3 (python 3.13.9-final-0, default/linux/amd64/23.0/systemd, gcc-15, glibc-2.42-r2, 6.17.9-gentoo-dist x86_64)']),
+      L(['=================================================================']),
+      L(['System uname: Linux-6.17.9-gentoo-dist-x86_64-with-glibc2.42']),
+      L(['localhost', 'r'], [' ~ # '], [' ', 'inv'])
+    ];
+    return {
+      enabled, disabled: !enabled,
+      tabA: 'stab' + (t === 'a' ? ' on' : ''), tabB: 'stab' + (t === 'b' ? ' on' : ''),
+      goA: () => this.setState({ t: 'a' }), goB: () => this.setState({ t: 'b' }),
+      title: t === 'a' ? 'sestante dispatch-conf · job 01JDX5…2M' : 'bash -l (root) · job 01JDX5…9K',
+      lines: t === 'a' ? dc : sh
+    };
+  }
+}
+</script>
+</body>
+</html>

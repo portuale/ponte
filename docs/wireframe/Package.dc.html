@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Dettaglio pacchetto</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-weight:600;color:#565d6b;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:10px 12px;border-bottom:1px solid #e3e4e8;white-space:nowrap}
+.tbl td{padding:10px 12px;border-bottom:1px solid #eef0f3;vertical-align:middle}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 16px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn.danger{color:#b91c1c;border-color:#e5b4b4}
+.btn:disabled{color:#6b7280;background:#f1f2f4;cursor:not-allowed}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.k-st{background:#e8f6ec;color:#166534}
+.k-te{background:#fff4e5;color:#9a4a07}
+.k-ma{background:#fdecec;color:#a11d1d}
+.card{background:#fff;border:1px solid #e3e4e8;border-radius:12px}
+.flag{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid #eef0f3}
+.src{font-size:11px;color:#565d6b;border:1px solid #d4d6dc;border-radius:4px;padding:1px 6px;white-space:nowrap}
+.chg{font-size:11px;font-weight:600;color:#9a4a07;background:#fff4e5;border-radius:4px;padding:1px 6px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="scopri" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-direction: column; gap: 20px">
+
+      <nav aria-label="Percorso" style="font-size: 14px; color: #565d6b; display: flex; gap: 8px">
+        <a href="Main.dc.html">Scopri</a><span aria-hidden="true">/</span><span>app-shells</span><span aria-hidden="true">/</span><span style="color: #1c1c1e">bash</span>
+      </nav>
+
+      <header style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: flex-start">
+        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+          <h1 style="margin: 0; font-size: 28px; font-weight: 700">app-shells/bash</h1>
+          <p style="margin: 0; font-size: 15px; color: #3f4552">The standard GNU Bourne again shell</p>
+          <p style="margin: 0; font-size: 13px; color: #565d6b">Licenza GPL-3+ · <a href="https://tiswww.case.edu/php/chet/bash/bashtop.html">homepage</a> · nel world · installato 5.2_p37 (slot 0, repo gentoo)</p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px">
+          <button class="btn primary" type="button">Aggiorna a 5.3_p3</button>
+          <button class="btn" type="button">Reinstalla</button>
+          <button class="btn" type="button">Togli dal world</button>
+          <button class="btn danger" type="button">Rimuovi</button>
+        </div>
+      </header>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+        <div style="flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+          <section class="card" aria-labelledby="h-ver" style="overflow-x: auto">
+            <div style="padding: 16px 16px 4px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap">
+              <h2 id="h-ver" style="margin: 0; font-size: 16px">Versioni</h2>
+              <span style="font-size: 13px; color: #565d6b">keyword per amd64 · fonte: eix + portageq</span>
+            </div>
+            <table class="tbl">
+              <thead><tr><th>Versione</th><th>Slot</th><th>Repo</th><th>Keyword</th><th></th></tr></thead>
+              <tbody>
+                <sc-for list="{{ versions }}" as="v" hint-placeholder-count="4">
+                  <tr>
+                    <td class="mono">{{ v.ver }}</td>
+                    <td class="mono">{{ v.slot }}</td>
+                    <td>{{ v.repo }}</td>
+                    <td><span class="{{ v.kcls }}">{{ v.kw }}</span></td>
+                    <td style="text-align: right; font-size: 13px; color: #565d6b">{{ v.note }}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+            <div style="padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-top: 1px solid #eef0f3">
+              <button class="btn" type="button" disabled>Accetta ~amd64 per questo pacchetto</button>
+              <span style="font-size: 13px; color: #565d6b">disponibile quando sestante saprà modificare package.accept_keywords</span>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="h-info" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+            <h2 id="h-info" style="margin: 0; font-size: 16px">Installazione</h2>
+            <dl style="margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; font-size: 14px">
+              <div><dt style="font-size: 12px; color: #565d6b">Installato il</dt><dd style="margin: 0">12 ott, 09:41</dd></div>
+              <div><dt style="font-size: 12px; color: #565d6b">Dimensione</dt><dd style="margin: 0">qsize</dd></div>
+              <div><dt style="font-size: 12px; color: #565d6b">Ultima compilazione</dt><dd style="margin: 0">qlop</dd></div>
+            </dl>
+            <div style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px">
+              <a href="Tools.dc.html">File installati (qlist)</a>
+              <a href="Tools.dc.html">Chi dipende da bash (equery depends)</a>
+              <a href="Queue.dc.html">Storico job su questo pacchetto</a>
+            </div>
+          </section>
+        </div>
+
+        <section class="card" aria-labelledby="h-use" style="flex: 2 1 360px; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px">
+            <h2 id="h-use" style="margin: 0; font-size: 16px">USE flag</h2>
+            <span style="font-size: 12px; color: #565d6b">da dove viene il valore</span>
+          </div>
+          <sc-for list="{{ flags }}" as="f" hint-placeholder-count="8">
+            <div class="flag">
+              <input type="checkbox" id="{{ f.id }}" checked="{{ f.on }}" onChange="{{ f.toggle }}" style="width: 20px; height: 20px; margin-top: 2px">
+              <label for="{{ f.id }}" style="flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0">
+                <span class="mono" style="font-size: 14px; font-weight: 600">{{ f.name }}</span>
+                <span style="font-size: 13px; color: #565d6b">{{ f.desc }}</span>
+              </label>
+              <sc-if value="{{ f.changed }}" hint-placeholder-val="{{ false }}"><span class="chg">modificato</span></sc-if>
+              <span class="src">{{ f.src }}</span>
+            </div>
+          </sc-for>
+          <div style="margin-top: 12px; background: #f7f8fa; border: 1px solid #e3e4e8; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+            <span style="font-size: 12px; color: #565d6b">Comando che verrà eseguito dall'agent</span>
+            <span class="mono" style="font-size: 13px; overflow-wrap: anywhere">{{ cmd }}</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 10px">
+              <button class="btn primary" type="button" disabled="{{ noChanges }}">Salva in package.use</button>
+              <button class="btn" type="button" disabled="{{ noChanges }}">Salva e ricompila</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { flags: { afs: false, bashlogger: false, examples: false, 'mem-scramble': false, net: true, nls: true, plugins: false, pgo: false, readline: true } };
+  }
+  renderVals() {
+    const base = { afs: false, bashlogger: false, examples: false, 'mem-scramble': false, net: true, nls: true, plugins: false, pgo: false, readline: true };
+    const meta = [
+      ['afs', 'Supporto per Andrew File System', 'IUSE'],
+      ['bashlogger', 'Registra tutti i comandi in syslog', 'IUSE'],
+      ['examples', 'Installa script di esempio', 'IUSE'],
+      ['mem-scramble', 'Riempie la memoria liberata (debug)', 'IUSE'],
+      ['net', 'Ridirezione /dev/tcp e /dev/udp', 'IUSE +'],
+      ['nls', 'Messaggi tradotti', 'profilo'],
+      ['plugins', 'Builtin caricabili', 'IUSE'],
+      ['pgo', 'Ottimizzazione guidata dal profilo', 'IUSE'],
+      ['readline', 'Editing della riga di comando', 'IUSE +']
+    ];
+    const st = this.state.flags;
+    const flags = meta.map(([name, desc, src]) => ({
+      id: 'f-' + name, name, desc, src,
+      on: !!st[name], changed: st[name] !== base[name],
+      toggle: () => this.setState({ flags: { ...st, [name]: !st[name] } })
+    }));
+    const diff = meta.map(([n]) => n).filter((n) => st[n] !== base[n]);
+    const en = diff.filter((n) => st[n]);
+    const dis = diff.filter((n) => !st[n]);
+    const parts = [];
+    if (en.length) parts.push('sestante euse -E ' + en.join(' ') + ' -p app-shells/bash');
+    if (dis.length) parts.push('sestante euse -D ' + dis.join(' ') + ' -p app-shells/bash');
+    return {
+      flags,
+      cmd: parts.length ? parts.join(' && ') : 'nessuna modifica',
+      noChanges: parts.length === 0,
+      versions: [
+        { ver: '5.3_p3', slot: '0', repo: 'gentoo', kw: '~amd64', kcls: 'badge k-te', note: 'più recente' },
+        { ver: '5.2_p37', slot: '0', repo: 'gentoo', kw: 'amd64', kcls: 'badge k-st', note: 'installato · migliore accettato' },
+        { ver: '5.2_p32', slot: '0', repo: 'gentoo', kw: 'amd64', kcls: 'badge k-st', note: '' },
+        { ver: '9999', slot: '0', repo: 'gentoo', kw: 'mascherato', kcls: 'badge k-ma', note: 'live' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

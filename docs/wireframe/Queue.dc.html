@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Coda e job</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 14px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn.danger{color:#b91c1c;border-color:#e5b4b4}
+.job{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:10px;border:1px solid transparent;text-decoration:none;color:#1c1c1e}
+.job:hover{background:#f7f8fa}
+.job.on{background:#eef4ff;border-color:#c7d7fb}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.st-run{background:#e8efff;color:#1e40af}
+.st-ask{background:#fff4e5;color:#9a4a07}
+.st-q{background:#eef0f3;color:#3f4552}
+.st-ok{background:#e8f6ec;color:#166534}
+.st-ko{background:#fdecec;color:#a11d1d}
+.tab{font:inherit;font-size:14px;font-weight:500;background:none;border:0;border-bottom:2px solid transparent;padding:0 4px;min-height:44px;color:#565d6b;cursor:pointer}
+.tab.on{color:#1c1c1e;border-bottom-color:#2563eb}
+.ph{font-size:12px;border-radius:6px;padding:3px 8px;background:#eef0f3;color:#565d6b}
+.ph.done{background:#e8f6ec;color:#166534}
+.ph.cur{background:#2563eb;color:#fff}
+.t-g{color:#4ade80}.t-y{color:#facc15}.t-r{color:#f87171}.t-b{color:#60a5fa}.t-c{color:#22d3ee}.t-m{color:#e879f9}.t-w{color:#f9fafb;font-weight:600}.t-d{color:#9ca3af}.t-n{color:#d1d5db}
+.ln{display:flex;gap:16px;white-space:pre;line-height:20px}
+.ln .num{width:56px;flex-shrink:0;text-align:right;color:#6b7280;user-select:none}
+.pk{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #eef0f3;font-size:14px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="coda" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 20px; padding: 28px 32px">
+
+    <aside aria-label="Job" style="flex: 1 1 280px; min-width: 0; max-width: 360px; display: flex; flex-direction: column; gap: 16px">
+      <h1 style="margin: 0; font-size: 28px; font-weight: 700">Coda</h1>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h2 style="margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #565d6b">Attivo</h2>
+        <a class="job on" href="#job">
+          <span class="mono" style="font-size: 13px; font-weight: 600">emerge -uDN @world</span>
+          <span style="display: flex; gap: 8px; align-items: center"><span class="{{ stCls }}">{{ stLabel }}</span><span style="font-size: 12px; color: #565d6b">avviato 14:02 da questa scheda</span></span>
+        </a>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h2 style="margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #565d6b">In coda (uno alla volta)</h2>
+        <a class="job" href="#job"><span class="mono" style="font-size: 13px">sestante eix-update</span><span><span class="st st-q">in attesa</span></span></a>
+        <a class="job" href="#job"><span class="mono" style="font-size: 13px">emerge --depclean</span><span><span class="st st-q">in attesa</span></span></a>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h2 style="margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #565d6b">Storico</h2>
+        <a class="job" href="#job"><span class="mono" style="font-size: 13px">emerge --sync</span><span style="display: flex; gap: 8px"><span class="st st-ok">completato</span><span style="font-size: 12px; color: #565d6b">oggi 13:58 · 1 min</span></span></a>
+        <a class="job" href="#job"><span class="mono" style="font-size: 13px">sestante euse -E pgo -p app-shells/bash</span><span style="display: flex; gap: 8px"><span class="st st-ok">completato</span><span style="font-size: 12px; color: #565d6b">ieri</span></span></a>
+        <a class="job" href="#job"><span class="mono" style="font-size: 13px">emerge www-client/firefox</span><span style="display: flex; gap: 8px"><span class="st st-ko">fallito</span><span style="font-size: 12px; color: #565d6b">ieri · exit 1</span></span></a>
+      </div>
+    </aside>
+
+    <section id="job" aria-label="Dettaglio job" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+      <header style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start">
+          <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+            <span class="mono" style="font-size: 16px; font-weight: 600; overflow-wrap: anywhere">portuale emerge --update --deep --newuse --usepkg @world</span>
+            <span style="font-size: 13px; color: #565d6b">job 01JDX4…Q7 · avviato 14:02 · {{ elapsed }}</span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px">
+            <sc-if value="{{ isActive }}" hint-placeholder-val="{{ true }}"><button class="btn danger" type="button">Annulla</button></sc-if>
+            <sc-if value="{{ isEnded }}" hint-placeholder-val="{{ false }}"><button class="btn" type="button">Ripeti</button></sc-if>
+            <a class="btn" href="Shell.dc.html" style="display: inline-flex; align-items: center; text-decoration: none">Apri come terminale</a>
+            <button class="btn" type="button">Scarica log</button>
+          </div>
+        </div>
+
+        <sc-if value="{{ isRun }}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; align-items: center; gap: 12px">
+              <div role="progressbar" aria-label="Pacchetti completati" aria-valuemin="0" aria-valuemax="12" aria-valuenow="6" style="flex: 1; height: 10px; background: #e6e8ee; border-radius: 999px; overflow: hidden"><div style="width: 54%; height: 100%; background: #2563eb"></div></div>
+              <span style="font-size: 14px; font-weight: 600; white-space: nowrap">7 di 12</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+              <span class="mono" style="font-size: 14px; font-weight: 600; margin-right: 8px">dev-lang/rust-1.91.1</span>
+              <span class="ph done">fetch</span><span class="ph done">unpack</span><span class="ph done">prepare</span><span class="ph done">configure</span><span class="ph cur">compile · 18 min</span><span class="ph">test</span><span class="ph">install</span><span class="ph">merge</span>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ isAsk }}" hint-placeholder-val="{{ false }}">
+          <div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #fff4e5; border: 1px solid #f3c98b; border-radius: 10px; padding: 12px 14px">
+            <div style="display: flex; flex-direction: column; gap: 2px; flex: 1 1 280px">
+              <span style="font-size: 14px; font-weight: 600; color: #7a3a05">portuale chiede conferma</span>
+              <span class="mono" style="font-size: 13px">Would you like to merge these packages? [Yes/No]</span>
+            </div>
+            <button class="btn primary" type="button">Sì, procedi</button>
+            <button class="btn" type="button">No</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+          <div role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #e8f6ec; border-radius: 10px; padding: 12px 14px; color: #14532d; font-size: 14px">
+            <span style="font-weight: 600">Completato in 47 min</span><span>12 pacchetti · 2 messaggi elog da leggere · 1 file di configurazione da aggiornare</span>
+            <a href="Config.dc.html" style="margin-left: auto">Aggiorna configurazione</a>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ isFail }}" hint-placeholder-val="{{ false }}">
+          <div role="alert" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #fdecec; border-radius: 10px; padding: 12px 14px; color: #7f1d1d; font-size: 14px">
+            <span style="font-weight: 600">dev-lang/rust-1.91.1 fallito nella fase compile · exit 1</span><span>6 di 12 installati, 5 non eseguiti</span>
+            <button class="btn" type="button" style="margin-left: auto">Vai all'errore (riga 18.188)</button>
+          </div>
+        </sc-if>
+      </header>
+
+      <div role="tablist" aria-label="Viste del job" style="display: flex; gap: 20px; border-bottom: 1px solid #e3e4e8">
+        <button class="{{ tabs.log }}" role="tab" type="button" onClick="{{ goLog }}">Log</button>
+        <button class="{{ tabs.pk }}" role="tab" type="button" onClick="{{ goPk }}">Pacchetti (12)</button>
+        <button class="{{ tabs.el }}" role="tab" type="button" onClick="{{ goEl }}">Messaggi elog (2)</button>
+      </div>
+
+      <sc-if value="{{ showLog }}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+            <label for="find" style="position: absolute; left: -9999px">Cerca nel log</label>
+            <input id="find" type="search" placeholder="Cerca nel log (anche nelle righe non caricate)" style="flex: 1 1 260px; min-height: 40px; border: 1px solid #d4d6dc; border-radius: 8px; padding: 0 12px; font: inherit; font-size: 14px; background: #fff">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 40px"><input type="checkbox" checked> Segui la fine</label>
+            <span style="font-size: 13px; color: #565d6b">{{ window }}</span>
+          </div>
+          <div style="display: flex; background: #0f1115; border-radius: 12px; overflow: hidden">
+            <div class="mono" role="log" aria-label="Output del job" style="flex: 1; min-width: 0; overflow-x: auto; padding: 12px 0 12px; font-size: 13px; height: 420px; box-sizing: border-box">
+              <sc-for list="{{ lines }}" as="l" hint-placeholder-count="20">
+                <div class="ln"><span class="num">{{ l.n }}</span><span><sc-for list="{{ l.s }}" as="s"><span class="{{ s.c }}">{{ s.t }}</span></sc-for></span></div>
+              </sc-for>
+            </div>
+            <div aria-hidden="true" style="width: 12px; background: #1a1d23; position: relative">
+              <div style="position: absolute; left: 3px; right: 3px; bottom: 4px; height: 18px; border-radius: 4px; background: #4b5563"></div>
+              <div style="position: absolute; left: 0; right: 0; top: 46%; height: 2px; background: #f87171"></div>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showPk }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; padding: 4px 16px">
+          <sc-for list="{{ pkgs }}" as="p" hint-placeholder-count="12">
+            <div class="pk"><span style="width: 24px; color: #565d6b">{{ p.n }}</span><span class="mono" style="flex: 1; min-width: 0">{{ p.cpv }}</span><span style="font-size: 13px; color: #565d6b">{{ p.how }}</span><span class="{{ p.cls }}">{{ p.st }}</span></div>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ showEl }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <div style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+            <span style="font-size: 13px; font-weight: 600">sys-libs/glibc-2.42-r3 · INFO</span>
+            <span class="mono" style="font-size: 13px; color: #3f4552">Generating all locales; edit /etc/locale.gen to save time/space</span>
+          </div>
+          <div style="background: #fff; border: 1px solid #f3c98b; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+            <span style="font-size: 13px; font-weight: 600; color: #7a3a05">sys-apps/systemd-258.3 · WARN</span>
+            <span class="mono" style="font-size: 13px; color: #3f4552">Please run 'systemctl daemon-reexec' after the upgrade.</span>
+          </div>
+        </div>
+      </sc-if>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"stato":{"editor":"enum","options":["in esecuzione","attende risposta","completato","fallito"],"default":"in esecuzione"},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'log' }; }
+  renderVals() {
+    const st = this.props.stato ?? 'in esecuzione';
+    const isRun = st === 'in esecuzione', isAsk = st === 'attende risposta', isDone = st === 'completato', isFail = st === 'fallito';
+    const L = (n, ...segs) => ({ n, s: segs.map(([t, c]) => ({ t, c: 't-' + (c || 'n') })) });
+    let lines, window;
+    if (isAsk) {
+      window = 'righe 1–20 di 20';
+      lines = [
+        L('1', ['These are the packages that would be merged, in order:']),
+        L('2', ['']),
+        L('3', ['Calculating dependencies... done!']),
+        L('4', ['[', 'n'], ['ebuild', 'g'], ['     U  ', 'c'], ['] '], ['dev-libs/openssl-3.5.5', 'g'], ['::gentoo '], ['[3.5.4::gentoo]', 'b']),
+        L('5', ['['], ['binary', 'm'], ['     U  ', 'c'], ['] '], ['sys-libs/glibc-2.42-r3', 'g'], ['::gentoo '], ['[2.42-r2::gentoo]', 'b']),
+        L('6', ['['], ['ebuild', 'g'], ['  N     ', 'g'], ['] '], ['dev-libs/libunistring-1.3', 'g'], ['::gentoo']),
+        L('7', ['['], ['binary', 'm'], ['  NS    ', 'g'], ['] '], ['dev-lang/rust-bin-1.91.1', 'g'], ['::gentoo '], ['[1.90.0::gentoo]', 'b']),
+        L('8', ['['], ['ebuild', 'g'], ['     U  ', 'c'], ['] '], ['app-shells/bash-5.2_p38', 'g'], ['::gentoo '], ['[5.2_p37::gentoo]', 'b']),
+        L('9', ['['], ['ebuild', 'g'], ['   R    ', 'y'], ['] '], ['media-video/ffmpeg-8.0', 'g'], ['::gentoo  USE="'], ['vaapi*', 'g'], [' '], ['-vdpau*', 'b'], ['"']),
+        L('10', ['['], ['binary', 'm'], ['     U  ', 'c'], ['] '], ['sys-apps/systemd-258.3', 'g'], ['::gentoo '], ['[258.2::gentoo]', 'b']),
+        L('11', ['['], ['ebuild', 'g'], ['     U  ', 'c'], ['] '], ['net-misc/wget-1.25.0-r1', 'g'], ['::gentoo '], ['[1.25.0::gentoo]', 'b']),
+        L('12', ['['], ['ebuild', 'g'], ['  N     ', 'g'], ['] '], ['dev-python/trove-classifiers-2025.11.14', 'g'], ['::gentoo']),
+        L('13', ['['], ['binary', 'm'], ['     U  ', 'c'], ['] '], ['www-client/firefox-140.5.0', 'g'], ['::gentoo '], ['[140.4.0::gentoo]', 'b']),
+        L('14', ['['], ['ebuild', 'g'], ['     U  ', 'c'], ['] '], ['app-editors/vim-9.1.1700', 'g'], ['::gentoo '], ['[9.1.1652::gentoo]', 'b']),
+        L('15', ['['], ['binary', 'm'], ['     U  ', 'c'], ['] '], ['sys-kernel/linux-firmware-20251111', 'g'], ['::gentoo '], ['[20251031::gentoo]', 'b']),
+        L('16', ['['], ['ebuild', 'g'], ['     U  ', 'c'], ['] '], ['dev-lang/rust-1.91.1', 'g'], ['::gentoo '], ['[1.90.0::gentoo]', 'b']),
+        L('17', ['']),
+        L('18', ['Total: 12 packages (8 upgrades, 2 new, 1 in new slot, 1 reinstall), Size of downloads: 412,330 KiB', 'w']),
+        L('19', ['']),
+        L('20', ['Would you like to merge these packages? ', 'w'], ['[', 'n'], ['Yes', 'g'], ['/', 'n'], ['No', 'r'], [']', 'n'])
+      ];
+    } else if (isFail) {
+      window = 'righe 18.176–18.195 di 18.214 · fermo sull\'errore';
+      lines = [
+        L('18.176', ['   Compiling rustc_codegen_llvm v0.0.0', 'g']),
+        L('18.177', ['   Compiling rustc_interface v0.0.0', 'g']),
+        L('18.178', ['LLVM ERROR: out of memory', 'r']),
+        L('18.179', ['Allocation failed', 'r']),
+        L('18.180', ['error: could not compile `rustc_codegen_llvm` (lib)', 'r']),
+        L('18.181', ['']),
+        L('18.182', ['Caused by:']),
+        L('18.183', ['  process didn\'t exit successfully: (signal: 6, SIGABRT)']),
+        L('18.184', ['Build completed unsuccessfully in 0:18:02', 'w']),
+        L('18.185', [' * ', 'r'], ['ERROR: dev-lang/rust-1.91.1::gentoo failed (compile phase):']),
+        L('18.186', [' * ', 'r'], ['  (no error message)']),
+        L('18.187', [' * ', 'r']),
+        L('18.188', [' * ', 'r'], ['Call stack:']),
+        L('18.189', [' * ', 'r'], ['    ebuild.sh, line  136:  Called src_compile']),
+        L('18.190', [' * ', 'r'], ['  environment, line 4211:  Called die']),
+        L('18.191', [' * ', 'r']),
+        L('18.192', [' * ', 'r'], ['The complete build log is located at \'/var/tmp/portage/dev-lang/rust-1.91.1/temp/build.log\'.']),
+        L('18.193', ['']),
+        L('18.194', [' * ', 'r'], ['Messages for package ', 'n'], ['dev-lang/rust-1.91.1', 'g'], [':']),
+        L('18.195', [' * ', 'r'], ['ERROR: dev-lang/rust-1.91.1::gentoo failed (compile phase):'])
+      ];
+    } else if (isDone) {
+      window = 'righe 52.301–52.320 di 52.320';
+      lines = [
+        L('52.301', ['>>> ', 'g'], ['Emerging binary (12 of 12) ', 'n'], ['sys-kernel/linux-firmware-20251111', 'g'], ['::gentoo']),
+        L('52.302', ['>>> ', 'g'], ['Extracting info']),
+        L('52.303', ['>>> ', 'g'], ['Extracting sys-kernel/linux-firmware-20251111']),
+        L('52.304', ['>>> ', 'g'], ['Installing (12 of 12) ', 'n'], ['sys-kernel/linux-firmware-20251111', 'g'], ['::gentoo']),
+        L('52.305', [' * ', 'g'], ['Removing unused firmware files ...']),
+        L('52.306', ['>>> ', 'g'], ['Completed (12 of 12) ', 'n'], ['sys-kernel/linux-firmware-20251111', 'g'], ['::gentoo']),
+        L('52.307', ['']),
+        L('52.308', [' * ', 'g'], ['Messages for package ', 'n'], ['sys-libs/glibc-2.42-r3', 'g'], [':']),
+        L('52.309', [' * ', 'g'], ['Generating all locales; edit /etc/locale.gen to save time/space']),
+        L('52.310', [' * ', 'y'], ['Messages for package ', 'n'], ['sys-apps/systemd-258.3', 'g'], [':']),
+        L('52.311', [' * ', 'y'], ['Please run \'systemctl daemon-reexec\' after the upgrade.']),
+        L('52.312', ['']),
+        L('52.313', [' * ', 'g'], ['Regenerating GNU info directory index...']),
+        L('52.314', [' * ', 'g'], ['Processed 213 info files.']),
+        L('52.315', ['']),
+        L('52.316', [' * ', 'y'], ['IMPORTANT: ', 'y'], ['1 config files in \'/etc\' need updating.']),
+        L('52.317', [' * ', 'y'], ['See the CONFIGURATION FILES and CONFIGURATION FILES UPDATE TOOLS']),
+        L('52.318', [' * ', 'y'], ['sections of the emerge man page to learn how to update config files.']),
+        L('52.319', ['']),
+        L('52.320', ['>>> ', 'g'], ['Auto-cleaning packages...'])
+      ];
+    } else {
+      window = 'righe 18.201–18.220 di 18.220 · 10 agg./s';
+      lines = [
+        L('18.201', ['   Compiling ', 'g'], ['rustc_trait_selection v0.0.0 (/var/tmp/portage/dev-lang/rust-1.91.1/work/rustc-1.91.1-src/compiler/rustc_trait_selection)']),
+        L('18.202', ['   Compiling ', 'g'], ['rustc_hir_typeck v0.0.0']),
+        L('18.203', ['   Compiling ', 'g'], ['rustc_lint v0.0.0']),
+        L('18.204', ['   Compiling ', 'g'], ['rustc_const_eval v0.0.0']),
+        L('18.205', ['   Compiling ', 'g'], ['rustc_mir_transform v0.0.0']),
+        L('18.206', ['   Compiling ', 'g'], ['rustc_borrowck v0.0.0']),
+        L('18.207', ['   Compiling ', 'g'], ['rustc_monomorphize v0.0.0']),
+        L('18.208', ['   Compiling ', 'g'], ['rustc_codegen_ssa v0.0.0']),
+        L('18.209', ['warning', 'y'], [': unused import: `rustc_middle::ty::Instance`', 'w']),
+        L('18.210', ['  --> ', 'b'], ['compiler/rustc_codegen_ssa/src/mir/block.rs:14:5']),
+        L('18.211', ['   |', 'b']),
+        L('18.212', ['14', 'b'], [' |', 'b'], [' use rustc_middle::ty::Instance;']),
+        L('18.213', ['   |', 'b'], ['     ^^^^^^^^^^^^^^^^^^^^^^^^^^^', 'y']),
+        L('18.214', ['']),
+        L('18.215', ['   Compiling ', 'g'], ['rustc_codegen_llvm v0.0.0']),
+        L('18.216', ['   Compiling ', 'g'], ['rustc_interface v0.0.0']),
+        L('18.217', ['   Compiling ', 'g'], ['rustc_driver_impl v0.0.0']),
+        L('18.218', ['   Compiling ', 'g'], ['rustc_driver v0.0.0']),
+        L('18.219', ['   Compiling ', 'g'], ['rustc-main v0.0.0']),
+        L('18.220', ['    Building ', 'c'], ['[=======================>   ] 412/468: rustc_driver(build)'])
+      ];
+    }
+    const pk = (n, cpv, how, s) => ({ n, cpv, how, st: s, cls: 'st ' + ({ fatto: 'st-ok', 'in corso': 'st-run', 'fallito': 'st-ko' }[s] || 'st-q') });
+    const sAt = (i) => isDone ? 'fatto' : isAsk ? 'in attesa' : i < 6 ? 'fatto' : i === 6 ? (isFail ? 'fallito' : 'in corso') : (isFail ? 'saltato' : 'in attesa');
+    const plan = [
+      ['dev-libs/openssl-3.5.5', 'sorgente'], ['sys-libs/glibc-2.42-r3', 'binario'], ['dev-libs/libunistring-1.3', 'sorgente'],
+      ['dev-lang/rust-bin-1.91.1', 'binario'], ['app-shells/bash-5.2_p38', 'sorgente'], ['media-video/ffmpeg-8.0', 'sorgente'],
+      ['dev-lang/rust-1.91.1', 'sorgente'], ['sys-apps/systemd-258.3', 'binario'], ['net-misc/wget-1.25.0-r1', 'sorgente'],
+      ['www-client/firefox-140.5.0', 'binario'], ['app-editors/vim-9.1.1700', 'sorgente'], ['sys-kernel/linux-firmware-20251111', 'binario']
+    ];
+    const pkgs = plan.map(([cpv, how], i) => pk(i + 1, cpv, how, sAt(i)));
+    const t = this.state.tab;
+    return {
+      isRun, isAsk, isDone, isFail, isActive: isRun || isAsk, isEnded: isDone || isFail,
+      stLabel: st, stCls: 'st ' + (isRun ? 'st-run' : isAsk ? 'st-ask' : isDone ? 'st-ok' : 'st-ko'),
+      elapsed: isAsk ? 'in attesa di conferma' : isDone ? 'durata 47 min' : isFail ? 'terminato dopo 31 min' : 'in corso da 31 min',
+      lines, window, pkgs,
+      tabs: { log: 'tab' + (t === 'log' ? ' on' : ''), pk: 'tab' + (t === 'pk' ? ' on' : ''), el: 'tab' + (t === 'el' ? ' on' : '') },
+      showLog: t === 'log', showPk: t === 'pk', showEl: t === 'el',
+      goLog: () => this.setState({ tab: 'log' }), goPk: () => this.setState({ tab: 'pk' }), goEl: () => this.setState({ tab: 'el' })
+    };
+  }
+}
+</script>
+</body>
+</html>

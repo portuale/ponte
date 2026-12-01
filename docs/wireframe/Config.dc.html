@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Configurazione</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 14px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn.danger{color:#b91c1c;border-color:#e5b4b4}
+.btn:disabled{color:#6b7280;background:#f1f2f4;cursor:not-allowed}
+.sub{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:inherit;font-size:14px;background:none;border:0;border-radius:8px;padding:0 12px;min-height:44px;color:#1c1c1e;cursor:pointer}
+.sub:hover{background:#eceef2}
+.sub.on{background:#fff;box-shadow:0 0 0 1px #e3e4e8;font-weight:600}
+.sub:disabled{color:#6b7280;cursor:not-allowed}
+.sub .n{margin-left:auto;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;background:#2563eb;color:#fff}
+.sub .soon{margin-left:auto;font-size:11px;color:#6b7280}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-weight:600;color:#565d6b;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:10px 12px;border-bottom:1px solid #e3e4e8}
+.tbl td{padding:8px 12px;border-bottom:1px solid #eef0f3;vertical-align:middle}
+.card{background:#fff;border:1px solid #e3e4e8;border-radius:12px}
+.inp{min-height:40px;border:1px solid #d4d6dc;border-radius:8px;padding:0 12px;font:inherit;font-size:14px;background:#fff}
+.dl{white-space:pre;line-height:20px;font-size:13px;padding:0 12px}
+.d-a{background:#e8f6ec;color:#14532d}.d-r{background:#fdecec;color:#7f1d1d}.d-h{color:#565d6b;background:#f7f8fa}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="config" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 24px">
+
+      <nav aria-label="Sezioni configurazione" style="flex: 1 1 220px; max-width: 260px; display: flex; flex-direction: column; gap: 2px">
+        <h1 style="margin: 0 0 12px; font-size: 28px; font-weight: 700">Configurazione</h1>
+        <button class="{{ nav.world }}" type="button" onClick="{{ go.world }}">World</button>
+        <button class="{{ nav.use }}" type="button" onClick="{{ go.use }}">USE per pacchetto</button>
+        <button class="sub" type="button" disabled>Keyword accettate <span class="soon">in arrivo</span></button>
+        <button class="sub" type="button" disabled>Mask / unmask <span class="soon">in arrivo</span></button>
+        <button class="{{ nav.news }}" type="button" onClick="{{ go.news }}">News <span class="n">2</span></button>
+        <button class="{{ nav.cfg }}" type="button" onClick="{{ go.cfg }}">File da aggiornare <span class="n">1</span></button>
+        <button class="sub" type="button" disabled>make.conf e profilo <span class="soon">sola lettura</span></button>
+        <p style="margin: 16px 12px 0; font-size: 12px; color: #565d6b; line-height: 1.5">Ogni modifica è un job dell'agent: ponte non scrive mai direttamente in /etc/portage.</p>
+      </nav>
+
+      <section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+        <sc-if value="{{ v.world }}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <h2 style="margin: 0; font-size: 20px">World</h2>
+              <p style="margin: 0; font-size: 14px; color: #565d6b">I pacchetti che hai chiesto esplicitamente. Tutto il resto è dipendenza e può essere rimosso da depclean.</p>
+            </div>
+            <form class="card" style="padding: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+              <label for="wa" style="font-size: 14px; font-weight: 500">Aggiungi</label>
+              <input id="wa" class="inp mono" placeholder="categoria/nome o @set" style="flex: 1 1 260px">
+              <button class="btn primary" type="button">Aggiungi al world</button>
+              <span class="mono" style="flex-basis: 100%; font-size: 12px; color: #565d6b">esegue: portuale emerge --select --noreplace &lt;atomo&gt;</span>
+            </form>
+            <div class="card" style="overflow-x: auto">
+              <table class="tbl">
+                <thead><tr><th>Atomo</th><th>Installato</th><th></th></tr></thead>
+                <tbody>
+                  <sc-for list="{{ world }}" as="w" hint-placeholder-count="8">
+                    <tr><td class="mono">{{ w.a }}</td><td class="mono" style="font-size: 13px; color: #3f4552">{{ w.v }}</td><td style="text-align: right"><button class="btn" type="button" aria-label="{{ w.lbl }}">Togli</button></td></tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ v.use }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <h2 style="margin: 0; font-size: 20px">USE per pacchetto</h2>
+              <p style="margin: 0; font-size: 14px; color: #565d6b">Righe di /etc/portage/package.use, con il file da cui vengono.</p>
+            </div>
+            <form class="card" style="padding: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+              <label for="ua" style="font-size: 14px; font-weight: 500">Pacchetto</label>
+              <input id="ua" class="inp mono" value="media-video/ffmpeg" style="flex: 1 1 220px">
+              <label for="uf" style="font-size: 14px; font-weight: 500">Flag</label>
+              <input id="uf" class="inp mono" value="vaapi -vdpau" style="flex: 1 1 160px">
+              <button class="btn primary" type="button">Salva</button>
+              <span class="mono" style="flex-basis: 100%; font-size: 12px; color: #565d6b">esegue: sestante euse -E vaapi -p media-video/ffmpeg &amp;&amp; sestante euse -D vdpau -p media-video/ffmpeg</span>
+            </form>
+            <div class="card" style="overflow-x: auto">
+              <table class="tbl">
+                <thead><tr><th>Atomo</th><th>Flag</th><th>File</th><th></th></tr></thead>
+                <tbody>
+                  <sc-for list="{{ uses }}" as="u" hint-placeholder-count="6">
+                    <tr><td class="mono">{{ u.a }}</td><td class="mono" style="font-size: 13px">{{ u.f }}</td><td class="mono" style="font-size: 12px; color: #565d6b">{{ u.file }}</td><td style="text-align: right; white-space: nowrap"><button class="btn" type="button">Modifica</button> <button class="btn danger" type="button">Elimina</button></td></tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ v.news }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+            <div class="card" style="flex: 1 1 260px; padding: 6px">
+              <a href="#n1" style="display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; background: #eef4ff; text-decoration: none; color: #1c1c1e"><span style="font-size: 14px; font-weight: 600">[Titolo news 1]</span><span style="font-size: 12px; color: #565d6b">28 nov · non letta</span></a>
+              <a href="#n1" style="display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; text-decoration: none; color: #1c1c1e"><span style="font-size: 14px; font-weight: 600">[Titolo news 2]</span><span style="font-size: 12px; color: #565d6b">15 nov · non letta</span></a>
+              <a href="#n1" style="display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; text-decoration: none; color: #1c1c1e"><span style="font-size: 14px">[Titolo news 3]</span><span style="font-size: 12px; color: #565d6b">2 ott · letta</span></a>
+            </div>
+            <article id="n1" class="card" style="flex: 2 1 380px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+              <h2 style="margin: 0; font-size: 20px">[Titolo news 1]</h2>
+              <span style="font-size: 13px; color: #565d6b">Autore · 28 nov · riguarda: [pacchetti interessati]</span>
+              <p style="margin: 0; font-size: 15px; line-height: 1.6; color: #2b303b">[Testo della news, come lo mostra sestante eread.]</p>
+              <div style="display: flex; gap: 10px; margin-top: 8px"><button class="btn primary" type="button">Segna come letta</button><button class="btn" type="button">Segna tutte come lette</button></div>
+            </article>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ v.cfg }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 16px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <h2 style="margin: 0; font-size: 20px">File di configurazione da aggiornare</h2>
+              <p style="margin: 0; font-size: 14px; color: #565d6b">Un aggiornamento ha portato una nuova versione di un file che avevi modificato (CONFIG_PROTECT).</p>
+            </div>
+            <div class="card" style="overflow: hidden">
+              <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid #e3e4e8">
+                <span class="mono" style="font-size: 14px; font-weight: 600">/etc/ssh/sshd_config</span>
+                <span style="font-size: 13px; color: #565d6b">._cfg0000_sshd_config · da net-misc/openssh</span>
+              </div>
+              <div class="mono" style="padding: 8px 0; overflow-x: auto">
+                <div class="dl d-h">@@ -31,7 +31,8 @@</div>
+                <div class="dl"> #LoginGraceTime 2m</div>
+                <div class="dl d-r">-PermitRootLogin no</div>
+                <div class="dl d-a">+#PermitRootLogin prohibit-password</div>
+                <div class="dl"> #StrictModes yes</div>
+                <div class="dl d-a">+#PerSourcePenalties yes</div>
+                <div class="dl"> #MaxAuthTries 6</div>
+                <div class="dl"> #MaxSessions 10</div>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-top: 1px solid #e3e4e8">
+                <button class="btn" type="button">Tieni il mio</button>
+                <button class="btn" type="button">Usa il nuovo</button>
+                <a class="btn" href="Shell.dc.html" style="display: inline-flex; align-items: center; text-decoration: none">Unisci nel terminale (dispatch-conf)</a>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+      </section>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { s: 'world' }; }
+  renderVals() {
+    const s = this.state.s;
+    const keys = ['world', 'use', 'news', 'cfg'];
+    const nav = {}, go = {}, v = {};
+    keys.forEach((k) => { nav[k] = 'sub' + (k === s ? ' on' : ''); go[k] = () => this.setState({ s: k }); v[k] = k === s; });
+    const world = [
+      ['app-admin/sudo', '1.9.17_p2'], ['app-editors/vim', '9.1.1652'], ['app-shells/bash', '5.2_p37'],
+      ['app-shells/bash-completion', '2.16.0'], ['net-misc/openssh', '10.2_p1'], ['sys-apps/portage', '3.0.69.3'],
+      ['sys-kernel/gentoo-kernel-bin', '6.17.9'], ['www-client/firefox', '140.4.0']
+    ].map(([a, ver]) => ({ a, v: ver, lbl: 'Togli ' + a + ' dal world' }));
+    const uses = [
+      { a: 'media-video/ffmpeg', f: 'vaapi -vdpau', file: 'package.use/media' },
+      { a: 'app-editors/vim', f: 'python -X', file: 'package.use/editors' },
+      { a: 'www-client/firefox', f: 'hwaccel pgo', file: 'package.use/browser' },
+      { a: '>=dev-libs/libxml2-2.14 ', f: 'python', file: 'package.use/zz-autounmask' },
+      { a: 'app-shells/bash', f: 'pgo', file: 'package.use/zz-ponte' }
+    ];
+    return { nav, go, v, world, uses };
+  }
+}
+</script>
+</body>
+</html>

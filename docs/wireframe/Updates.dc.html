@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Aggiornamenti</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-weight:600;color:#565d6b;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:10px 12px;border-bottom:1px solid #e3e4e8;white-space:nowrap}
+.tbl td{padding:8px 12px;border-bottom:1px solid #eef0f3;vertical-align:middle}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 16px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn:disabled{color:#6b7280;background:#f1f2f4;cursor:not-allowed}
+.tog{display:flex;align-items:center;gap:8px;font-size:14px;min-height:40px}
+.o{display:inline-block;min-width:22px;text-align:center;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;font-weight:600;border-radius:5px;padding:2px 6px}
+.o-U{background:#e8efff;color:#1e40af}
+.o-N{background:#e8f6ec;color:#166534}
+.o-R{background:#eef0f3;color:#3f4552}
+.o-NS{background:#f3e8ff;color:#6b21a8}
+.o-D{background:#fff4e5;color:#9a4a07}
+.tile{flex:1 1 140px;background:#fff;border:1px solid #e3e4e8;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.tile b{font-size:26px}
+.tile span{font-size:13px;color:#565d6b}
+.useadd{color:#166534}
+.usedel{color:#a11d1d}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="aggiornamenti" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-direction: column; gap: 18px">
+
+      <header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h1 style="margin: 0; font-size: 28px; font-weight: 700">Aggiornamenti</h1>
+          <p style="margin: 0; font-size: 14px; color: #565d6b">Piano di emerge -uDN @world · calcolato 3 min fa, ricalcolato da solo dopo sync e installazioni</p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px">
+          <button class="btn" type="button">Sincronizza repository</button>
+          <button class="btn primary" type="button">Aggiorna tutto (12)</button>
+        </div>
+      </header>
+
+      <div role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: #e8efff; color: #1e3a8a; border-radius: 10px; padding: 10px 14px; font-size: 14px">
+        <span style="font-weight: 600">2 news non lette</span>
+        <span>Leggile prima di aggiornare: possono richiedere passi manuali.</span>
+        <a href="Config.dc.html" style="margin-left: auto">Leggi le news</a>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 12px">
+        <div class="tile"><b>8</b><span>aggiornamenti</span></div>
+        <div class="tile"><b>2</b><span>nuovi pacchetti</span></div>
+        <div class="tile"><b>1</b><span>nuovo slot</span></div>
+        <div class="tile"><b>1</b><span>ricompilazioni (USE cambiate)</span></div>
+        <div class="tile"><b>5</b><span>da binario</span></div>
+      </div>
+
+      <fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center">
+        <legend style="font-size: 12px; color: #565d6b; padding: 0; margin-bottom: 4px">Opzioni</legend>
+        <label class="tog"><input type="checkbox" checked=""> --deep</label>
+        <label class="tog"><input type="checkbox" checked=""> --newuse</label>
+        <label class="tog"><input type="checkbox"> --with-bdeps</label>
+        <label class="tog"><input type="checkbox" checked=""> usa pacchetti binari</label>
+        <label class="tog"><input type="checkbox"> --keep-going</label>
+        <div style="flex: 1 1 280px; display: flex; align-items: center; gap: 8px; min-width: 0">
+          <label for="extra" style="font-size: 14px; white-space: nowrap">Argomenti extra</label>
+          <input id="extra" class="mono" placeholder="es. --exclude dev-lang/rust --jobs 4" style="flex: 1; min-width: 0; min-height: 40px; border: 1px solid #d4d6dc; border-radius: 8px; padding: 0 12px; font-size: 13px; background: #fff">
+        </div>
+        <button class="btn" type="button">Ricalcola</button>
+      </fieldset>
+
+      <section aria-label="Piano di aggiornamento" style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; overflow-x: auto">
+        <table class="tbl">
+          <thead><tr><th style="width: 40px"><span style="position: absolute; left: -9999px">Includi</span></th><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="12">
+              <tr>
+                <td><input type="checkbox" checked="" aria-label="{{ r.label }}" style="width: 18px; height: 18px"></td>
+                <td style="color: #565d6b; font-size: 13px">{{ r.n }}</td>
+                <td><span class="{{ r.ocls }}" title="{{ r.otitle }}">{{ r.o }}</span></td>
+                <td><a href="Package.dc.html" style="color: #1c1c1e; font-weight: 600; text-decoration: none">{{ r.cp }}</a></td>
+                <td class="mono" style="font-size: 13px; color: #565d6b">{{ r.from }}</td>
+                <td class="mono" style="font-size: 13px">{{ r.to }}</td>
+                <td class="mono" style="font-size: 12px"><span class="useadd">{{ r.add }}</span> <span class="usedel">{{ r.del }}</span></td>
+                <td style="font-size: 13px; color: #3f4552">{{ r.why }}</td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </section>
+      <p style="margin: 0; font-size: 13px; color: #565d6b">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Togliere una riga ricalcola il piano prima di avviarlo.</p>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const T = { U: 'aggiornamento', N: 'nuovo', NS: 'nuovo slot', R: 'ricompilazione', D: 'downgrade' };
+    const data = [
+      ['U', 'dev-libs/openssl', '3.5.4', '3.5.5', '', '', 'dipendenza di 41 pacchetti'],
+      ['U', 'sys-libs/glibc', '2.42-r2', '2.42-r3', '', '', '@system'],
+      ['N', 'dev-libs/libunistring', '—', '1.3', '', '', 'richiesto da net-misc/wget'],
+      ['NS', 'dev-lang/rust-bin', '1.90.0', '1.91.1', '', '', 'virtual/rust'],
+      ['U', 'app-shells/bash', '5.2_p37', '5.2_p38', '', '', '@world'],
+      ['R', 'media-video/ffmpeg', '8.0', '8.0', '+vaapi', '-vdpau', 'USE cambiate (--newuse)'],
+      ['U', 'sys-apps/systemd', '258.2', '258.3', '', '', '@world'],
+      ['U', 'net-misc/wget', '1.25.0', '1.25.0-r1', '', '', '@world'],
+      ['N', 'dev-python/trove-classifiers', '—', '2025.11.14', '', '', 'build di dev-python/hatchling'],
+      ['U', 'www-client/firefox', '140.4.0', '140.5.0', '', '', '@world'],
+      ['U', 'app-editors/vim', '9.1.1652', '9.1.1700', '', '', '@world'],
+      ['U', 'sys-kernel/linux-firmware', '20251031', '20251111', '', '', '@world']
+    ];
+    const rows = data.map(([o, cp, from, to, add, del, why], i) => ({
+      n: i + 1, o, ocls: 'o o-' + o, otitle: T[o], cp, from, to, add, del, why, label: 'Includi ' + cp
+    }));
+    return { rows };
+  }
+}
+</script>
+</body>
+</html>
