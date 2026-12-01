@@ -1,8 +1,8 @@
-# Banchina — Web UI per Portuale + API — Design Spec
+# Ponte — Web UI per Portuale + API — Design Spec
 
 - Data: 2026-11-30
 - Stato: bozza da rivedere (percorso architectural, approcci e sezioni 1–4 approvati in chat)
-- Scope repo: `banchina/` (nuovo), `../portuale` read-only
+- Scope repo: `ponte/` (nuovo), `../portuale` read-only
 - Stack deciso: backend Rust `axum` demone root + frontend HTMX server-render (askama), stile UniGetUI
 - Pattern: **A con scheletro di C** — thin CLI-wrapper + JobManager in-memory con id stabile (SQLite dopo senza rompere API)
 
@@ -18,7 +18,7 @@
 ## 2. Architettura e componenti
 
 ```
-browser (non-root) ──HTTP :8080──> banchina-daemon (root, axum)
+browser (non-root) ──HTTP :8080──> ponte-daemon (root, axum)
   ├─ GET / + /static/* (HTMX server-render via askama)
   ├─ /api/v1/* (JSON REST + openapi.json)
   └─ /api/v1/jobs/* + /api/v1/events (SSE log streaming)
@@ -28,12 +28,12 @@ browser (non-root) ──HTTP :8080──> banchina-daemon (root, axum)
          │   vdb via portuale vdb / portageq has_version/best_version
          └─ write path: JobManager (tokio, in-memory HashMap)
              Job { id, kind, argv, status, exit_code, log_path }
-             → spawn portuale emerge ... → log su /run/banchina/jobs/<id>.log + SSE tail
+             → spawn portuale emerge ... → log su /run/ponte/jobs/<id>.log + SSE tail
 ```
 
-- Un solo binario: `banchina-daemon` serve HTML e API stessa origine → niente CORS/auth.
-- Config via env: `BANCHINA_LISTEN` (default `127.0.0.1:8080`), `BANCHINA_PORTUALE_BIN` (default `target/release/portuale` in dev, `/usr/lib/portuale/portuale` in prod), `BANCHINA_MAX_JOBS` (default 1), `BANCHINA_JOB_DIR` (default `/run/banchina/jobs`).
-- Systemd: `banchina.service` come root. `eix-update` via timer esterno; UI mostra `eix_cache_mtime` e 409 se cache assente.
+- Un solo binario: `ponte-daemon` serve HTML e API stessa origine → niente CORS/auth.
+- Config via env: `PONTE_LISTEN` (default `127.0.0.1:8080`), `PONTE_PORTUALE_BIN` (default `target/release/portuale` in dev, `/usr/lib/portuale/portuale` in prod), `PONTE_MAX_JOBS` (default 1), `PONTE_JOB_DIR` (default `/run/ponte/jobs`).
+- Systemd: `ponte.service` come root. `eix-update` via timer esterno; UI mostra `eix_cache_mtime` e 409 se cache assente.
 - YAGNI espliciti: niente SQLite (solo memoria + file log), niente multi-job parallelo, niente editor USE libero avanzato, niente auth/TLS, niente upload binpkg.
 
 ## 3. Definizione API — `/api/v1`
@@ -89,7 +89,7 @@ Validazione: atom whitelisted `^[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9+_.-]+(-[0-9][^ 
 - Errori CLI: exit≠0 → 500 (o 409/422 quando classificabile) con `cli_exit + stderr_tail 4KB` + hint. Validazione fallita → 422 senza spawn.
 - Sicurezza: root solo nel demone; niente `sh -c`; atom e flag da allowlist (`jobs`, `load-average`, `oneshot`, `usepkg`); path config fissi; bind localhost default.
 - Testing: `cargo test` (parser pretend/eix con fixture, validazione atom, job FSM con fake CLI), `cargo clippy -- -D warnings`, `cargo fmt --check`; 5 probe live manuali: search→detail→pretend update→install --pretend job→cancel, loggate in PR.
-- Deploy: `banchina.service` root + `BANCHINA_*` env + `static/`+`templates/` compilati dentro il binario via `include_str!` (scelta fissata: niente rust-embed).
+- Deploy: `ponte.service` root + `PONTE_*` env + `static/`+`templates/` compilati dentro il binario via `include_str!` (scelta fissata: niente rust-embed).
 
 ## 6. Open point per il plan (non bloccano la spec)
 

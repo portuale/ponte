@@ -308,7 +308,7 @@ impl JobManager {
         let mut child = match spawn_result {
             Ok(child) => child,
             Err(cause) => {
-                let _ = std::fs::write(&log_path, format!("banchina: spawn failed: {cause}\n"));
+                let _ = std::fs::write(&log_path, format!("ponte: spawn failed: {cause}\n"));
                 self.settle(&id, Status::Failed, None);
                 return;
             }
@@ -408,7 +408,7 @@ mod tests {
 
     fn manager() -> (JobManager, PathBuf) {
         let dir: PathBuf = std::env::temp_dir().join(format!(
-            "banchina-jobs-unit-{}-{}",
+            "ponte-jobs-unit-{}-{}",
             std::process::id(),
             Ulid::new()
         ));

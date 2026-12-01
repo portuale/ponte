@@ -1,7 +1,7 @@
-//! banchina-daemon shared app: router and state used by the binary and tests.
+//! ponte-daemon shared app: router and state used by the binary and tests.
 //!
 //! `portuale` stays read-only: it is only ever invoked as a subprocess via
-//! `BANCHINA_PORTUALE_BIN`, never linked as a library.
+//! `PONTE_PORTUALE_BIN`, never linked as a library.
 
 pub mod api;
 pub mod cli;

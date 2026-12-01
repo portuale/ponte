@@ -3,7 +3,7 @@
 //!
 //! Page shells render without any CLI backend; fragment endpoints degrade
 //! to a 200 HTML error row when the eix cache is absent, so these tests
-//! only override `BANCHINA_EIX_CACHE` (never the CLI binaries).
+//! only override `PONTE_EIX_CACHE` (never the CLI binaries).
 //!
 //! Env vars are process-global: tests that touch them hold `ENV_LOCK` for
 //! the whole body and restore previous values on drop (the `EnvGuard`
@@ -17,12 +17,12 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-const KEYS: &[&str] = &["BANCHINA_EIX_CACHE"];
+const KEYS: &[&str] = &["PONTE_EIX_CACHE"];
 
 struct TestApp {
     base: String,
@@ -44,7 +44,7 @@ impl Drop for TestApp {
     }
 }
 
-/// Boot the app. `with_cache` points `BANCHINA_EIX_CACHE` at a scratch
+/// Boot the app. `with_cache` points `PONTE_EIX_CACHE` at a scratch
 /// file (present) or `/nonexistent` (absent); `None` leaves the env alone
 /// (page shells never read it).
 async fn setup(cache: Option<bool>) -> TestApp {
@@ -61,7 +61,7 @@ async fn setup(cache: Option<bool>) -> TestApp {
     };
     if let Some(with_cache) = cache {
         let dir: std::path::PathBuf = std::env::temp_dir().join(format!(
-            "banchina-frontend-{}-{}",
+            "ponte-frontend-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -76,15 +76,15 @@ async fn setup(cache: Option<bool>) -> TestApp {
         // SAFETY: env is locked for the whole test body via the guard.
         unsafe {
             std::env::set_var(
-                "BANCHINA_EIX_CACHE",
-                cache_path.to_str().unwrap_or("/nonexistent-banchina-eix"),
+                "PONTE_EIX_CACHE",
+                cache_path.to_str().unwrap_or("/nonexistent-ponte-eix"),
             );
         }
         if !with_cache {
             // Point at a path that surely does not exist.
             unsafe {
                 std::env::set_var(
-                    "BANCHINA_EIX_CACHE",
+                    "PONTE_EIX_CACHE",
                     dir.join("definitely-missing.eix").to_str().unwrap(),
                 );
             }
@@ -96,7 +96,7 @@ async fn setup(cache: Option<bool>) -> TestApp {
         sestante_bin: "/nonexistent-sestante-bin".to_owned(),
         max_jobs: 1,
         job_dir: std::env::temp_dir()
-            .join("banchina-test-jobs-frontend")
+            .join("ponte-test-jobs-frontend")
             .to_string_lossy()
             .into_owned(),
         world_file: std::path::PathBuf::from("/nonexistent-world"),

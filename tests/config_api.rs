@@ -27,23 +27,23 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 const KEYS: &[&str] = &[
-    "BANCHINA_LISTEN",
-    "BANCHINA_PORTUALE_BIN",
-    "BANCHINA_SESTANTE_BIN",
-    "BANCHINA_MAX_JOBS",
-    "BANCHINA_JOB_DIR",
-    "BANCHINA_EIX_CACHE",
-    "BANCHINA_WORLD_FILE",
-    "BANCHINA_USE_FILE",
-    "BANCHINA_KEYWORDS_FILE",
-    "BANCHINA_MASK_FILE",
+    "PONTE_LISTEN",
+    "PONTE_PORTUALE_BIN",
+    "PONTE_SESTANTE_BIN",
+    "PONTE_MAX_JOBS",
+    "PONTE_JOB_DIR",
+    "PONTE_EIX_CACHE",
+    "PONTE_WORLD_FILE",
+    "PONTE_USE_FILE",
+    "PONTE_KEYWORDS_FILE",
+    "PONTE_MASK_FILE",
     "PATH",
 ];
 
@@ -83,7 +83,7 @@ async fn setup(news: NewsStub) -> TestApp {
 }
 
 /// Boot the app with a stub `portuale`; return the base URL.
-/// `use_override` replaces `BANCHINA_USE_FILE` (covers directory-layout
+/// `use_override` replaces `PONTE_USE_FILE` (covers directory-layout
 /// and unreadable-path cases).
 async fn setup_with(news: NewsStub, use_override: Option<PathBuf>) -> TestApp {
     // Recover from poisoning: a failed sibling test panics while holding
@@ -93,7 +93,7 @@ async fn setup_with(news: NewsStub, use_override: Option<PathBuf>) -> TestApp {
     let saved: Vec<(&'static str, Option<String>)> =
         KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
     let dir: PathBuf = std::env::temp_dir().join(format!(
-        "banchina-config-api-{}-{}",
+        "ponte-config-api-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -160,16 +160,16 @@ fi
         for k in KEYS {
             std::env::remove_var(k);
         }
-        std::env::set_var("BANCHINA_PORTUALE_BIN", bin.to_str().unwrap());
-        std::env::set_var("BANCHINA_JOB_DIR", job_dir.to_str().unwrap());
-        std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
-        std::env::set_var("BANCHINA_USE_FILE", use_file.to_str().unwrap());
+        std::env::set_var("PONTE_PORTUALE_BIN", bin.to_str().unwrap());
+        std::env::set_var("PONTE_JOB_DIR", job_dir.to_str().unwrap());
+        std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
+        std::env::set_var("PONTE_USE_FILE", use_file.to_str().unwrap());
         std::env::set_var(
-            "BANCHINA_KEYWORDS_FILE",
+            "PONTE_KEYWORDS_FILE",
             dir.join("package.keywords").to_str().unwrap(),
         );
         std::env::set_var(
-            "BANCHINA_MASK_FILE",
+            "PONTE_MASK_FILE",
             dir.join("package.mask").to_str().unwrap(),
         );
         std::fs::write(dir.join("world"), "# test world\nsys-apps/portage\n").expect("world file");
@@ -474,7 +474,7 @@ async fn sync_creates_job() {
 
 fn scratch_dir(prefix: &str) -> PathBuf {
     let dir: PathBuf = std::env::temp_dir().join(format!(
-        "banchina-{prefix}-{}-{}",
+        "ponte-{prefix}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -500,7 +500,7 @@ async fn config_use_get_per_file_error_is_500() {
 async fn config_use_post_to_directory_is_409() {
     // Gentoo allows `package.use` as a directory; reads keep working over
     // it, but MVP writes plain files only, so POST refuses with 409
-    // instead of failing mid-rename and littering `<dir>.banchina-tmp`.
+    // instead of failing mid-rename and littering `<dir>.ponte-tmp`.
     let outer = scratch_dir("config-api-usedir");
     let use_dir = outer.join("package.use");
     std::fs::create_dir_all(&use_dir).expect("use dir");
@@ -521,7 +521,7 @@ async fn config_use_post_to_directory_is_409() {
     assert_eq!(body["error"]["code"], "config_is_directory");
     // No tmp litter beside the directory, no job recorded, seed intact.
     assert!(
-        !outer.join("package.use.banchina-tmp").exists(),
+        !outer.join("package.use.ponte-tmp").exists(),
         "no tmp litter beside the directory"
     );
     let (status, jobs) = get_json(&t.base, "/api/v1/jobs").await;

@@ -8,7 +8,7 @@
   - eventi strutturati da portuale/sestante verso l'agent;
   - shell root nel browser dietro flag;
   - sestante: si parte dagli applet in sola lettura, poi si aprono quelli che scrivono (`/etc/portage`, catalyst, …).
-- Precedente: [`superpowers/specs/2026-11-30-banchina-design.md`](superpowers/specs/2026-11-30-banchina-design.md) (MVP `banchina-daemon`). API REST, validazione atom e template restano.
+- Precedente: [`superpowers/specs/2026-11-30-ponte-design.md`](superpowers/specs/2026-11-30-ponte-design.md) (MVP `ponte-daemon`). API REST, validazione atom e template restano.
 - Wireframe delle pagine: [`wireframe/`](wireframe/README.md).
 
 ## 0. Cosa cambia rispetto all'MVP
@@ -211,7 +211,7 @@ crates/portage-util/ (o crate minimo)  writer eventi PORTUALE_EVENT_FD
 systemd: portuale-agent.socket + portuale-agent.service
 ```
 
-Rinomine in ponte: `banchina-daemon` → `ponte`, `BANCHINA_*` → `PONTE_*`, `banchina.service` → `ponte.service` (`User=ponte`).
+Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diventerà `ponte`), `BANCHINA_*` → `PONTE_*` (fatto), `banchina.service` → `ponte.service` (fatto; resta da passare a `User=ponte`).
 
 ## 8. Roadmap a fette
 

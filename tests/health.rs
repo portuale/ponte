@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -23,7 +23,7 @@ async fn spawn_app() -> String {
         sestante_bin: "sestante".to_owned(),
         max_jobs: 1,
         job_dir: std::env::temp_dir()
-            .join("banchina-test-jobs")
+            .join("ponte-test-jobs")
             .to_string_lossy()
             .into_owned(),
         world_file: std::path::PathBuf::from("/nonexistent-world"),

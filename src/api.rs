@@ -613,7 +613,7 @@ fn atomic_edit(path: &std::path::Path, apply: impl FnOnce(&str) -> String) -> Re
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
     let current = std::fs::read_to_string(path).unwrap_or_default();
-    let tmp = PathBuf::from(format!("{}.banchina-tmp", path.display()));
+    let tmp = PathBuf::from(format!("{}.ponte-tmp", path.display()));
     std::fs::write(&tmp, apply(&current))
         .and_then(|()| std::fs::rename(&tmp, path))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))

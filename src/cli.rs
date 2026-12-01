@@ -167,7 +167,7 @@ mod tests {
     #[tokio::test]
     async fn missing_binary_is_spawn_error() {
         assert!(matches!(
-            run_read(&s(&["/nonexistent-banchina-test-bin"]), 1_000)
+            run_read(&s(&["/nonexistent-ponte-test-bin"]), 1_000)
                 .await
                 .unwrap_err(),
             CliError::Spawn(_)

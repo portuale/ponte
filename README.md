@@ -1,4 +1,4 @@
-# banchina-daemon
+# ponte-daemon
 
 Web UI (HTMX server-rendered + JSON API) for Gentoo package management.
 A root axum daemon wraps the read-only `portuale`/`sestante` CLIs as
@@ -8,38 +8,38 @@ subprocesses — never linked as libraries.
 
 ```bash
 cargo build --release
-sudo BANCHINA_LISTEN=127.0.0.1:8080 \
-     BANCHINA_PORTUALE_BIN=/usr/lib/portuale/portuale \
-     ./target/release/banchina-daemon
+sudo PONTE_LISTEN=127.0.0.1:8080 \
+     PONTE_PORTUALE_BIN=/usr/lib/portuale/portuale \
+     ./target/release/ponte-daemon
 # open http://127.0.0.1:8080/
 ```
 
-Env (`src/config.rs`, all `BANCHINA_*`):
+Env (`src/config.rs`, all `PONTE_*`):
 
 | var | default | meaning |
 |---|---|---|
-| `BANCHINA_LISTEN` | `127.0.0.1:8080` | TCP address to bind |
-| `BANCHINA_PORTUALE_BIN` | dev: `target/release/portuale`; prod: `/usr/lib/portuale/portuale` (set by the systemd unit) | read-only portuale CLI |
-| `BANCHINA_SESTANTE_BIN` | sibling `sestante` next to the portuale bin | eix backend |
-| `BANCHINA_MAX_JOBS` | `1` | max concurrently running write jobs |
-| `BANCHINA_JOB_DIR` | `/run/banchina/jobs` | per-job log files |
-| `BANCHINA_EIX_CACHE` | `/var/cache/eix/portage.eix` | eix cache (409 + `run eix-update` hint when absent) |
-| `BANCHINA_WORLD_FILE` | `/var/lib/portage/world` | world file |
-| `BANCHINA_USE_FILE` | `/etc/portage/package.use` | package.use file |
-| `BANCHINA_KEYWORDS_FILE` | `/etc/portage/package.keywords` | package.keywords file |
-| `BANCHINA_MASK_FILE` | `/etc/portage/package.mask` | package.mask file |
+| `PONTE_LISTEN` | `127.0.0.1:8080` | TCP address to bind |
+| `PONTE_PORTUALE_BIN` | dev: `target/release/portuale`; prod: `/usr/lib/portuale/portuale` (set by the systemd unit) | read-only portuale CLI |
+| `PONTE_SESTANTE_BIN` | sibling `sestante` next to the portuale bin | eix backend |
+| `PONTE_MAX_JOBS` | `1` | max concurrently running write jobs |
+| `PONTE_JOB_DIR` | `/run/ponte/jobs` | per-job log files |
+| `PONTE_EIX_CACHE` | `/var/cache/eix/portage.eix` | eix cache (409 + `run eix-update` hint when absent) |
+| `PONTE_WORLD_FILE` | `/var/lib/portage/world` | world file |
+| `PONTE_USE_FILE` | `/etc/portage/package.use` | package.use file |
+| `PONTE_KEYWORDS_FILE` | `/etc/portage/package.keywords` | package.keywords file |
+| `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file |
 
 ## systemd
 
 ```bash
-sudo cp systemd/banchina.service /etc/systemd/system/
+sudo cp systemd/ponte.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now banchina.service
-systemctl status banchina.service
+sudo systemctl enable --now ponte.service
+systemctl status ponte.service
 ```
 
-The unit runs `/usr/sbin/banchina-daemon` as root with
-`BANCHINA_LISTEN=127.0.0.1:8080` and `BANCHINA_PORTUALE_BIN=/usr/lib/portuale/portuale`.
+The unit runs `/usr/sbin/ponte-daemon` as root with
+`PONTE_LISTEN=127.0.0.1:8080` and `PONTE_PORTUALE_BIN=/usr/lib/portuale/portuale`.
 `eix-update` stays on its external timer; the UI shows `eix_cache_mtime`
 and answers 409 `eix_cache_missing` when the cache is absent.
 

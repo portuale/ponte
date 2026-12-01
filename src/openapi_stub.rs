@@ -8,7 +8,7 @@
 
 pub const OPENAPI_JSON: &str = r#"{
   "openapi": "3.0.3",
-  "info": {"title": "banchina-daemon", "version": "0.1.0"},
+  "info": {"title": "ponte-daemon", "version": "0.1.0"},
   "paths": {
     "/health": {
       "get": {"summary": "Daemon health: { ok, portuale_version, eix_cache_mtime } (never fails)"}

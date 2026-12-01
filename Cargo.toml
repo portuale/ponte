@@ -1,5 +1,5 @@
 [package]
-name = "banchina-daemon"
+name = "ponte-daemon"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
@@ -7,11 +7,11 @@ description = "Root axum daemon wrapping the read-only portuale CLI (HTMX UI + J
 license = "MIT"
 
 [[bin]]
-name = "banchina-daemon"
+name = "ponte-daemon"
 path = "src/main.rs"
 
 [lib]
-name = "banchina_daemon"
+name = "ponte_daemon"
 path = "src/lib.rs"
 
 # All product dependencies are declared up front (plan ruling) so later

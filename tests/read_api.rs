@@ -5,7 +5,7 @@
 //! `tests/health.rs`). The privileged CLIs are replaced by stub shell
 //! scripts: a fake `sestante` answering `eix --json` with canned JSON
 //! lines and a fake `portuale` answering `emerge -puDN @world --json`
-//! with `tests/pretend_fixture.json`. `BANCHINA_EIX_CACHE` points at a
+//! with `tests/pretend_fixture.json`. `PONTE_EIX_CACHE` points at a
 //! scratch file except in the 409 test, where it points at `/nonexistent`.
 //!
 //! Env vars are process-global: every test holds `ENV_LOCK` for its whole
@@ -22,20 +22,20 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 const KEYS: &[&str] = &[
-    "BANCHINA_LISTEN",
-    "BANCHINA_PORTUALE_BIN",
-    "BANCHINA_SESTANTE_BIN",
-    "BANCHINA_MAX_JOBS",
-    "BANCHINA_JOB_DIR",
-    "BANCHINA_EIX_CACHE",
-    "BANCHINA_WORLD_FILE",
+    "PONTE_LISTEN",
+    "PONTE_PORTUALE_BIN",
+    "PONTE_SESTANTE_BIN",
+    "PONTE_MAX_JOBS",
+    "PONTE_JOB_DIR",
+    "PONTE_EIX_CACHE",
+    "PONTE_WORLD_FILE",
 ];
 
 struct TestApp {
@@ -69,7 +69,7 @@ fn write_stub(dir: &std::path::Path, name: &str, body: &str) {
 }
 
 /// Boot the app with stub CLIs. `world` is the content of the fake world
-/// file; `with_cache` controls whether `BANCHINA_EIX_CACHE` exists.
+/// file; `with_cache` controls whether `PONTE_EIX_CACHE` exists.
 async fn setup(world: &str, with_cache: bool) -> TestApp {
     // Recover from poisoning: a failed sibling test panics while holding
     // the lock, but `setup` re-establishes every key below, so the state
@@ -77,7 +77,7 @@ async fn setup(world: &str, with_cache: bool) -> TestApp {
     let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let saved = KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
     let dir: PathBuf = std::env::temp_dir().join(format!(
-        "banchina-read-api-{}-{}",
+        "ponte-read-api-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -120,22 +120,22 @@ done"#;
             std::env::remove_var(k);
         }
         std::env::set_var(
-            "BANCHINA_PORTUALE_BIN",
+            "PONTE_PORTUALE_BIN",
             dir.join("portuale").to_str().unwrap(),
         );
         std::env::set_var(
-            "BANCHINA_SESTANTE_BIN",
+            "PONTE_SESTANTE_BIN",
             dir.join("sestante").to_str().unwrap(),
         );
         std::env::set_var(
-            "BANCHINA_EIX_CACHE",
+            "PONTE_EIX_CACHE",
             if with_cache {
                 cache.to_str().unwrap().to_owned()
             } else {
-                "/nonexistent-banchina-eix-cache".to_owned()
+                "/nonexistent-ponte-eix-cache".to_owned()
             },
         );
-        std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
+        std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
     }
     let config = Config::from_env();
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);

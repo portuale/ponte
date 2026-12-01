@@ -23,23 +23,23 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use banchina_daemon::{AppState, app, config::Config, jobs::JobManager};
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 const KEYS: &[&str] = &[
-    "BANCHINA_LISTEN",
-    "BANCHINA_PORTUALE_BIN",
-    "BANCHINA_SESTANTE_BIN",
-    "BANCHINA_MAX_JOBS",
-    "BANCHINA_JOB_DIR",
-    "BANCHINA_EIX_CACHE",
-    "BANCHINA_WORLD_FILE",
-    "BANCHINA_USE_FILE",
-    "BANCHINA_KEYWORDS_FILE",
-    "BANCHINA_MASK_FILE",
+    "PONTE_LISTEN",
+    "PONTE_PORTUALE_BIN",
+    "PONTE_SESTANTE_BIN",
+    "PONTE_MAX_JOBS",
+    "PONTE_JOB_DIR",
+    "PONTE_EIX_CACHE",
+    "PONTE_WORLD_FILE",
+    "PONTE_USE_FILE",
+    "PONTE_KEYWORDS_FILE",
+    "PONTE_MASK_FILE",
 ];
 
 struct TestApp {
@@ -71,7 +71,7 @@ async fn setup() -> TestApp {
     let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let saved = KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
     let dir: PathBuf = std::env::temp_dir().join(format!(
-        "banchina-jobs-api-{}-{}",
+        "ponte-jobs-api-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -112,19 +112,19 @@ fi
         for k in KEYS {
             std::env::remove_var(k);
         }
-        std::env::set_var("BANCHINA_PORTUALE_BIN", bin.to_str().unwrap());
-        std::env::set_var("BANCHINA_JOB_DIR", job_dir.to_str().unwrap());
-        std::env::set_var("BANCHINA_WORLD_FILE", dir.join("world").to_str().unwrap());
+        std::env::set_var("PONTE_PORTUALE_BIN", bin.to_str().unwrap());
+        std::env::set_var("PONTE_JOB_DIR", job_dir.to_str().unwrap());
+        std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
         std::env::set_var(
-            "BANCHINA_USE_FILE",
+            "PONTE_USE_FILE",
             dir.join("package.use").to_str().unwrap(),
         );
         std::env::set_var(
-            "BANCHINA_KEYWORDS_FILE",
+            "PONTE_KEYWORDS_FILE",
             dir.join("package.keywords").to_str().unwrap(),
         );
         std::env::set_var(
-            "BANCHINA_MASK_FILE",
+            "PONTE_MASK_FILE",
             dir.join("package.mask").to_str().unwrap(),
         );
     }
@@ -428,7 +428,7 @@ async fn config_value_files_in_same_dir_stay_distinct() {
     }
     // No stray tmp file may survive beside the edited files.
     assert!(
-        !t.dir.join("package.banchina-tmp").exists(),
+        !t.dir.join("package.ponte-tmp").exists(),
         "no shared with_extension tmp file"
     );
 }

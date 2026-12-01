@@ -1,6 +1,6 @@
-//! Environment configuration for banchina-daemon.
+//! Environment configuration for ponte-daemon.
 //!
-//! Every setting comes from a `BANCHINA_*` environment variable so the
+//! Every setting comes from a `PONTE_*` environment variable so the
 //! systemd unit can configure the daemon without flags or files.
 
 use std::env;
@@ -8,10 +8,10 @@ use std::path::PathBuf;
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 /// Dev default per the spec; production overrides this with
-/// `/usr/lib/portuale/portuale` via `BANCHINA_PORTUALE_BIN`.
+/// `/usr/lib/portuale/portuale` via `PONTE_PORTUALE_BIN`.
 const DEFAULT_PORTUALE_BIN: &str = "target/release/portuale";
 const DEFAULT_MAX_JOBS: usize = 1;
-const DEFAULT_JOB_DIR: &str = "/run/banchina/jobs";
+const DEFAULT_JOB_DIR: &str = "/run/ponte/jobs";
 /// Sestante `eix-update` cache location (`eix_update::default_file`, `/` root).
 const DEFAULT_EIX_CACHE: &str = "/var/cache/eix/portage.eix";
 
@@ -22,7 +22,7 @@ pub struct Config {
     pub listen: String,
     /// Path to the read-only `portuale` CLI (invoked as a subprocess only).
     pub portuale_bin: String,
-    /// `sestante` binary: `$BANCHINA_SESTANTE_BIN` wins, else the `sestante`
+    /// `sestante` binary: `$PONTE_SESTANTE_BIN` wins, else the `sestante`
     /// sibling next to the configured `portuale` binary (both ship
     /// together), else a `PATH` lookup.
     pub sestante_bin: String,
@@ -49,11 +49,11 @@ fn path_or(var: &str, default: &str) -> PathBuf {
 
 impl Config {
     /// Read configuration from the environment, applying spec defaults.
-    /// Unparseable `BANCHINA_MAX_JOBS` falls back to the default (never panics).
+    /// Unparseable `PONTE_MAX_JOBS` falls back to the default (never panics).
     pub fn from_env() -> Self {
         let portuale_bin =
-            env::var("BANCHINA_PORTUALE_BIN").unwrap_or_else(|_| DEFAULT_PORTUALE_BIN.to_owned());
-        let sestante_bin = match env::var("BANCHINA_SESTANTE_BIN") {
+            env::var("PONTE_PORTUALE_BIN").unwrap_or_else(|_| DEFAULT_PORTUALE_BIN.to_owned());
+        let sestante_bin = match env::var("PONTE_SESTANTE_BIN") {
             Ok(v) if !v.is_empty() => v,
             _ => PathBuf::from(&portuale_bin)
                 .parent()
@@ -61,26 +61,26 @@ impl Config {
                 .unwrap_or_else(|| "sestante".to_owned()),
         };
         Self {
-            listen: env::var("BANCHINA_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned()),
+            listen: env::var("PONTE_LISTEN").unwrap_or_else(|_| DEFAULT_LISTEN.to_owned()),
             portuale_bin,
             sestante_bin,
-            max_jobs: env::var("BANCHINA_MAX_JOBS")
+            max_jobs: env::var("PONTE_MAX_JOBS")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(DEFAULT_MAX_JOBS),
-            job_dir: env::var("BANCHINA_JOB_DIR").unwrap_or_else(|_| DEFAULT_JOB_DIR.to_owned()),
-            world_file: path_or("BANCHINA_WORLD_FILE", "/var/lib/portage/world"),
-            use_file: path_or("BANCHINA_USE_FILE", "/etc/portage/package.use"),
-            keywords_file: path_or("BANCHINA_KEYWORDS_FILE", "/etc/portage/package.keywords"),
-            mask_file: path_or("BANCHINA_MASK_FILE", "/etc/portage/package.mask"),
+            job_dir: env::var("PONTE_JOB_DIR").unwrap_or_else(|_| DEFAULT_JOB_DIR.to_owned()),
+            world_file: path_or("PONTE_WORLD_FILE", "/var/lib/portage/world"),
+            use_file: path_or("PONTE_USE_FILE", "/etc/portage/package.use"),
+            keywords_file: path_or("PONTE_KEYWORDS_FILE", "/etc/portage/package.keywords"),
+            mask_file: path_or("PONTE_MASK_FILE", "/etc/portage/package.mask"),
         }
     }
 
     /// Path of the eix cache inspected by `GET /health`.
-    /// Overridable via `BANCHINA_EIX_CACHE` (used by tests to simulate a
+    /// Overridable via `PONTE_EIX_CACHE` (used by tests to simulate a
     /// missing cache).
     pub fn eix_cache(&self) -> PathBuf {
-        env::var("BANCHINA_EIX_CACHE")
+        env::var("PONTE_EIX_CACHE")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from(DEFAULT_EIX_CACHE))
     }
@@ -96,16 +96,16 @@ mod tests {
     static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     const KEYS: &[&str] = &[
-        "BANCHINA_LISTEN",
-        "BANCHINA_PORTUALE_BIN",
-        "BANCHINA_SESTANTE_BIN",
-        "BANCHINA_MAX_JOBS",
-        "BANCHINA_JOB_DIR",
-        "BANCHINA_EIX_CACHE",
-        "BANCHINA_WORLD_FILE",
-        "BANCHINA_USE_FILE",
-        "BANCHINA_KEYWORDS_FILE",
-        "BANCHINA_MASK_FILE",
+        "PONTE_LISTEN",
+        "PONTE_PORTUALE_BIN",
+        "PONTE_SESTANTE_BIN",
+        "PONTE_MAX_JOBS",
+        "PONTE_JOB_DIR",
+        "PONTE_EIX_CACHE",
+        "PONTE_WORLD_FILE",
+        "PONTE_USE_FILE",
+        "PONTE_KEYWORDS_FILE",
+        "PONTE_MASK_FILE",
     ];
 
     /// Holds the env lock, clears our keys, and restores them on drop.
@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(cfg.portuale_bin, "target/release/portuale");
         assert_eq!(cfg.sestante_bin, "target/release/sestante");
         assert_eq!(cfg.max_jobs, 1);
-        assert_eq!(cfg.job_dir, "/run/banchina/jobs");
+        assert_eq!(cfg.job_dir, "/run/ponte/jobs");
         assert_eq!(cfg.world_file, PathBuf::from("/var/lib/portage/world"));
         assert_eq!(cfg.use_file, PathBuf::from("/etc/portage/package.use"));
         assert_eq!(
@@ -171,10 +171,10 @@ mod tests {
         let _guard = EnvGuard::cleared();
         // SAFETY: env is locked by the guard for the whole test.
         unsafe {
-            env::set_var("BANCHINA_LISTEN", "0.0.0.0:9090");
-            env::set_var("BANCHINA_PORTUALE_BIN", "/usr/lib/portuale/portuale");
-            env::set_var("BANCHINA_MAX_JOBS", "4");
-            env::set_var("BANCHINA_JOB_DIR", "/tmp/jobs");
+            env::set_var("PONTE_LISTEN", "0.0.0.0:9090");
+            env::set_var("PONTE_PORTUALE_BIN", "/usr/lib/portuale/portuale");
+            env::set_var("PONTE_MAX_JOBS", "4");
+            env::set_var("PONTE_JOB_DIR", "/tmp/jobs");
         }
         let cfg = Config::from_env();
         assert_eq!(cfg.listen, "0.0.0.0:9090");
@@ -189,11 +189,11 @@ mod tests {
         let _guard = EnvGuard::cleared();
         // SAFETY: env is locked by the guard for the whole test.
         unsafe {
-            env::set_var("BANCHINA_SESTANTE_BIN", "/opt/sestante");
-            env::set_var("BANCHINA_WORLD_FILE", "/tmp/world");
-            env::set_var("BANCHINA_USE_FILE", "/tmp/package.use");
-            env::set_var("BANCHINA_KEYWORDS_FILE", "/tmp/package.keywords");
-            env::set_var("BANCHINA_MASK_FILE", "/tmp/package.mask");
+            env::set_var("PONTE_SESTANTE_BIN", "/opt/sestante");
+            env::set_var("PONTE_WORLD_FILE", "/tmp/world");
+            env::set_var("PONTE_USE_FILE", "/tmp/package.use");
+            env::set_var("PONTE_KEYWORDS_FILE", "/tmp/package.keywords");
+            env::set_var("PONTE_MASK_FILE", "/tmp/package.mask");
         }
         let cfg = Config::from_env();
         assert_eq!(cfg.sestante_bin, "/opt/sestante");
@@ -208,7 +208,7 @@ mod tests {
         let _guard = EnvGuard::cleared();
         // SAFETY: env is locked by the guard for the whole test.
         unsafe {
-            env::set_var("BANCHINA_MAX_JOBS", "lots");
+            env::set_var("PONTE_MAX_JOBS", "lots");
         }
         assert_eq!(Config::from_env().max_jobs, 1);
     }
