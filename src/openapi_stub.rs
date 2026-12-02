@@ -157,6 +157,15 @@ pub const OPENAPI_JSON: &str = r#"{
     "/tools": {
       "get": {"summary": "Strumenti (sestante applets) page"}
     },
+    "/tools/{slug}": {
+      "get": {"summary": "Read-only sestante applet page; ?arg=&flag=&run=1 runs it inline"}
+    },
+    "/tools/{slug}/job": {
+      "post": {"summary": "Enqueue a long applet (qcheck, revdep-rebuild -p) as a job; 303 to /queue?job="}
+    },
+    "/api/v1/tools/{slug}": {
+      "get": {"summary": "Run a short read-only applet (?arg=&flag=): {command, exit, stdout, stderr_tail}"}
+    },
     "/shell": {
       "get": {"summary": "Terminale page (xterm, agent not yet available)"}
     },

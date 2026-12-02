@@ -1,0 +1,40 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+<h1>{{ tool_title }}</h1>
+<p>{{ desc }} <a href="/tools">Tutti gli strumenti</a></p>
+</header>
+
+<section class="card">
+{% if long %}
+<form method="post" action="/tools/{{ slug }}/job" class="tool-form">
+{% else %}
+<form method="get" action="/tools/{{ slug }}" class="tool-form">
+<input type="hidden" name="run" value="1" />
+{% endif %}
+{% if !flags.is_empty() %}
+<label for="tf-flag">Opzione</label>
+<select id="tf-flag" name="flag" class="mono">
+{% for f in flags %}<option value="{{ f }}"{% if flag.as_str() == *f %} selected{% endif %}>{% if f.is_empty() %}(nessuna){% else %}{{ f }}{% endif %}</option>
+{% endfor %}</select>
+{% endif %}
+{% if takes_arg %}
+<label for="tf-arg">{% if is_path %}Percorso assoluto{% else %}Pacchetto (categoria/nome){% endif %}</label>
+<input id="tf-arg" class="mono" name="arg" value="{{ arg }}"{% if arg_required %} required{% endif %} placeholder="{% if is_path %}/usr/bin/ssh{% else %}app-shells/bash{% endif %}" />
+{% endif %}
+<button class="btn primary" type="submit">{% if long %}Esegui come job{% else %}Esegui{% endif %}</button>
+</form>
+</section>
+
+{% match error %}{% when Some with (e) %}
+<p class="error tool-error" role="alert">{{ e }}</p>
+{% when None %}{% endmatch %}
+
+{% match result %}{% when Some with (r) %}
+<section class="card" aria-label="Risultato">
+<p class="mono tool-cmd">$ {{ r.command }} <span class="muted">(uscita {{ r.exit }})</span></p>
+<pre class="mono tool-out">{{ r.stdout }}</pre>
+{% if r.truncated %}<p class="muted">Output troncato per la visualizzazione (limite 256 KB).</p>{% endif %}
+</section>
+{% when None %}{% endmatch %}
+{% endblock %}

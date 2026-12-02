@@ -380,7 +380,7 @@ impl JobManager {
                 .is_some_and(|r| r.cancel_requested);
         if cancelled {
             self.settle(&id, Status::Cancelled, None);
-        } else if exit == Some(0) {
+        } else if exit == Some(0) || verdict_exit_is_ok(&argv, exit) {
             self.settle(&id, Status::Done, exit);
         } else {
             self.settle(&id, Status::Failed, exit);
@@ -400,6 +400,14 @@ impl JobManager {
         }
         self.pump();
     }
+}
+
+/// `sestante qcheck` exits 1 when it *found* modified files: that is its
+/// result, not a failure of the job (exit >= 2 stays a failure).
+fn verdict_exit_is_ok(argv: &[String], exit: Option<i32>) -> bool {
+    exit == Some(1)
+        && argv.get(1).is_some_and(|a| a == "qcheck")
+        && argv.first().is_some_and(|p| p.ends_with("sestante"))
 }
 
 #[cfg(test)]
@@ -450,6 +458,16 @@ mod tests {
         let job = wait_terminal(&manager, &id).await;
         assert_eq!(job.status, Status::Failed);
         assert_eq!(job.exit_code, Some(1));
+    }
+
+    #[test]
+    fn qcheck_exit_1_is_a_verdict_not_a_failure() {
+        let q = |p: &str| s(&[p, "qcheck", "sys-apps/portage"]);
+        assert!(verdict_exit_is_ok(&q("/usr/bin/sestante"), Some(1)));
+        assert!(!verdict_exit_is_ok(&q("/usr/bin/sestante"), Some(2)));
+        assert!(!verdict_exit_is_ok(&q("/usr/bin/sestante"), Some(0)));
+        assert!(!verdict_exit_is_ok(&q("/usr/bin/other"), Some(1)));
+        assert!(!verdict_exit_is_ok(&s(&["false"]), Some(1)));
     }
 
     #[tokio::test]

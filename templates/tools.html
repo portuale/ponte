@@ -7,24 +7,24 @@
 
 <section class="card" aria-labelledby="h-q">
 <h2 id="h-q">A quale pacchetto appartiene un file?</h2>
-<form onsubmit="return false">
+<form method="get" action="/tools/qfile">
 <label for="qf" class="sr-only">Percorso del file</label>
 <input id="qf" class="mono" name="path" value="/usr/bin/ssh" />
-<button class="btn primary" type="button" disabled>Cerca (qfile)</button>
+<button class="btn primary" type="submit">Cerca (qfile)</button>
 </form>
 </section>
 
 <section aria-labelledby="h-r" class="plain">
 <h2 id="h-r">Interrogare il sistema</h2>
 <div class="grid">
-<article class="tool"><h3>qlist</h3><p>File installati da un pacchetto.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
-<article class="tool"><h3>equery depends</h3><p>Chi dipende da un pacchetto.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
-<article class="tool"><h3>eshowkw</h3><p>Keyword per architettura di tutte le versioni.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
-<article class="tool"><h3>qsize</h3><p>Spazio occupato dai pacchetti installati.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
-<article class="tool"><h3>qlop / genlop</h3><p>Storico e durata delle compilazioni, stima del tempo.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
-<article class="tool"><h3>elogv</h3><p>Messaggi elog di tutte le installazioni.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
-<article class="tool"><h3>qcheck</h3><p>Verifica che i file installati non siano cambiati.</p><div class="foot"><span class="tg tg-ro">sola lettura · lungo</span><button class="btn" type="button">Esegui</button></div></article>
-<article class="tool"><h3>revdep-rebuild -p</h3><p>Trova pacchetti con librerie rotte (anteprima).</p><div class="foot"><span class="tg tg-ro">sola lettura · lungo</span><button class="btn" type="button">Esegui</button></div></article>
+<article class="tool"><h3>qlist</h3><p>File installati da un pacchetto.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><a class="btn" href="/tools/qlist">Apri</a></div></article>
+<article class="tool"><h3>equery depends</h3><p>Chi dipende da un pacchetto.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><a class="btn" href="/tools/depends">Apri</a></div></article>
+<article class="tool"><h3>eshowkw</h3><p>Keyword per architettura di tutte le versioni.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><a class="btn" href="/tools/eshowkw">Apri</a></div></article>
+<article class="tool"><h3>qsize</h3><p>Spazio occupato dai pacchetti installati.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><a class="btn" href="/tools/qsize">Apri</a></div></article>
+<article class="tool"><h3>qlop / genlop</h3><p>Storico e durata delle compilazioni, stima del tempo.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><a class="btn" href="/tools/qlop">Apri</a></div></article>
+<article class="tool"><h3>elogv</h3><p>Messaggi elog di tutte le installazioni.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><a class="btn" href="/tools/elogv">Apri</a></div></article>
+<article class="tool"><h3>qcheck</h3><p>Verifica che i file installati non siano cambiati.</p><div class="foot"><span class="tg tg-ro">sola lettura · lungo</span><a class="btn" href="/tools/qcheck">Esegui</a></div></article>
+<article class="tool"><h3>revdep-rebuild -p</h3><p>Trova pacchetti con librerie rotte (anteprima).</p><div class="foot"><span class="tg tg-ro">sola lettura · lungo</span><a class="btn" href="/tools/revdep-rebuild">Esegui</a></div></article>
 </div>
 </section>
 

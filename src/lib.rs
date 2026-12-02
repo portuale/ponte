@@ -14,6 +14,7 @@ pub mod openapi_stub;
 pub mod pages_ops;
 pub mod pretend;
 pub mod templates;
+pub mod tools;
 pub mod update_plan;
 pub mod validate;
 
@@ -40,6 +41,7 @@ pub fn app(state: AppState) -> Router {
         .merge(api::router(state.clone()))
         .merge(templates::router(state.clone()))
         .merge(pages_ops::router())
+        .merge(tools::router())
         .with_state(state)
 }
 
