@@ -340,6 +340,11 @@ async fn openapi_lists_every_mounted_route() {
         "/static/style.css",
         "/static/htmx.min.js",
         "/static/htmx-ext-sse.js",
+        "/tools",
+        "/shell",
+        "/fragments/queue-dock",
+        "/static/ponte.js",
+        "/static/xterm.js",
     ] {
         assert!(paths.contains_key(route), "openapi missing {route}");
     }

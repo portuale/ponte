@@ -1,0 +1,42 @@
+{% extends "shell.html" %}
+{% block head %}
+<link rel="stylesheet" href="/static/xterm.css" />
+<script src="/static/xterm.js"></script>
+<script src="/static/xterm-addon-fit.js"></script>
+<script src="/static/xterm-addon-webgl.js"></script>
+{% endblock %}
+{% block content %}
+<header class="page-head">
+<h1>Terminale</h1>
+<p>Collegamento diretto al terminale di un job: per programmi interattivi e a schermo intero.</p>
+<p><button class="btn" type="button" disabled>Nuova shell root</button></p>
+</header>
+
+<section class="card" id="agent-unavailable" role="status">
+<h2>agent non disponibile</h2>
+<p>Il servizio portuale-agent non è raggiungibile: i terminali dei job interattivi (dispatch-conf, etc-update) non sono collegabili.</p>
+</section>
+
+<section class="card" id="root-shell-disabled">
+<h2>La shell root è disattivata</h2>
+<p>Qui potrai comunque collegarti ai job interattivi. Per aprire una shell root libera, attiva <span class="mono">allow_root_shell</span> nella configurazione di portuale-agent e riavvia il servizio.</p>
+<p>Chi apre questa pagina avrà accesso root completo all'host.</p>
+</section>
+
+<div>
+<div class="tabs" role="tablist" aria-label="Sessioni">
+<button class="stab on" role="tab" type="button" aria-selected="true"><span class="dot dot-off" aria-hidden="true"></span>nessuna sessione</button>
+</div>
+<div class="term">
+<div class="term-bar">
+<span class="mono">nessun job collegato</span>
+<span class="grow"></span>
+<button class="btn dark" type="button" disabled>Invia Ctrl+C</button>
+<button class="btn dark" type="button" disabled>Copia selezione</button>
+<button class="btn dark" type="button" disabled>Stacca (il processo continua)</button>
+</div>
+<ponte-term class="term-screen" role="application" aria-label="Terminale" tabindex="0" data-unavailable="agent non disponibile"></ponte-term>
+</div>
+<p class="muted">Altre schede collegate allo stesso job vedono lo schermo ma non scrivono finché non chiedono il controllo.</p>
+</div>
+{% endblock %}

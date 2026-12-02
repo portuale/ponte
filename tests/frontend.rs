@@ -377,3 +377,65 @@ async fn shell_vendors_js_same_origin() {
         );
     }
 }
+
+#[tokio::test]
+async fn sidebar_links_tools_and_shell() {
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/").await;
+    for link in ["href=\"/tools\"", "href=\"/shell\""] {
+        assert!(html.contains(link), "sidebar missing {link}");
+    }
+    assert!(html.contains("hx-get=\"/fragments/queue-dock\""));
+    let dock = get_html(&t.base, "/fragments/queue-dock").await;
+    assert!(dock.contains("Apri coda"));
+}
+
+#[tokio::test]
+async fn tools_page_lists_applet_classes() {
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/tools").await;
+    for needle in [
+        "Strumenti",
+        "tg-ro",
+        "sola lettura",
+        "tg-root",
+        "tg-tty",
+        "in arrivo",
+        "qfile",
+        "dispatch-conf",
+    ] {
+        assert!(html.contains(needle), "/tools missing {needle}");
+    }
+}
+
+#[tokio::test]
+async fn shell_page_agent_unavailable_loads_xterm_only_there() {
+    let t = setup(None).await;
+    let html = get_html(&t.base, "/shell").await;
+    assert!(html.contains("agent non disponibile"));
+    assert!(html.contains("La shell root è disattivata"));
+    assert!(html.contains("/static/xterm.js"));
+    assert!(html.contains("/static/xterm.css"));
+    assert!(html.contains("/static/xterm-addon-fit.js"));
+    let other = get_html(&t.base, "/tools").await;
+    assert!(!other.contains("xterm"), "xterm must load on /shell only");
+}
+
+#[tokio::test]
+async fn ponte_js_and_xterm_assets_are_served() {
+    let t = setup(None).await;
+    for (path, ctype, marker) in [
+        ("/static/ponte.js", "javascript", "ponte-log"),
+        ("/static/xterm.js", "javascript", "xterm"),
+        ("/static/xterm-addon-fit.js", "javascript", "FitAddon"),
+        ("/static/xterm-addon-webgl.js", "javascript", "WebglAddon"),
+        ("/static/xterm.css", "text/css", "xterm"),
+    ] {
+        let (status, content_type, body) = get_html_full(&t.base, path).await;
+        assert_eq!(status, 200, "GET {path}");
+        assert!(content_type.contains(ctype), "{path}: {content_type:?}");
+        assert!(body.contains(marker), "{path} missing {marker}");
+    }
+    let html = get_html(&t.base, "/").await;
+    assert!(html.contains("type=\"module\" src=\"/static/ponte.js\""));
+}

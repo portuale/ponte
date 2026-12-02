@@ -1,6 +1,7 @@
 //! HTMX frontend: server-rendered pages (askama) plus HTML fragments.
 //!
-//! Pages (`/`, `/discover`, `/installed`, `/updates`, `/queue`, `/config`)
+//! Pages (`/`, `/discover`, `/installed`, `/updates`, `/queue`, `/config`,
+//! `/tools`, `/shell`)
 //! render the shell with the sidebar; tables refresh through the fragment
 //! endpoints (`/fragments/search-rows|package-detail|jobs|installed-rows|
 //! updates-rows`). Every state-changing control is a plain `POST` form, so
@@ -33,6 +34,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/updates", get(updates))
         .route("/queue", get(queue))
         .route("/config", get(config))
+        .route("/tools", get(tools))
+        .route("/shell", get(terminal))
+        .route("/fragments/queue-dock", get(fragment_queue_dock))
         .route("/fragments/search-rows", get(fragment_search_rows))
         .route("/fragments/package-detail", get(fragment_package_detail))
         .route("/fragments/jobs", get(fragment_jobs))
@@ -41,6 +45,26 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/static/style.css", get(style))
         .route("/static/htmx.min.js", get(htmx_js))
         .route("/static/htmx-ext-sse.js", get(sse_js))
+        .route(
+            "/static/ponte.js",
+            get(|| async { asset(JS_TYPE, PONTE_JS) }),
+        )
+        .route(
+            "/static/xterm.js",
+            get(|| async { asset(JS_TYPE, XTERM_JS) }),
+        )
+        .route(
+            "/static/xterm.css",
+            get(|| async { asset("text/css", XTERM_CSS) }),
+        )
+        .route(
+            "/static/xterm-addon-fit.js",
+            get(|| async { asset(JS_TYPE, XTERM_FIT_JS) }),
+        )
+        .route(
+            "/static/xterm-addon-webgl.js",
+            get(|| async { asset(JS_TYPE, XTERM_WEBGL_JS) }),
+        )
         .with_state(state)
 }
 
@@ -49,6 +73,25 @@ const CSS: &str = include_str!("../static/style.css");
 // daemon often runs offline, so no CDN — everything loads same-origin.
 const HTMX_JS: &str = include_str!("../static/htmx.min.js");
 const SSE_JS: &str = include_str!("../static/htmx-ext-sse.js");
+
+const JS_TYPE: &str = "application/javascript";
+// App island script + xterm (loaded on `/shell` only); versions in README.
+const PONTE_JS: &str = include_str!("../static/ponte.js");
+const XTERM_JS: &str = include_str!("../static/xterm.js");
+const XTERM_CSS: &str = include_str!("../static/xterm.css");
+const XTERM_FIT_JS: &str = include_str!("../static/xterm-addon-fit.js");
+const XTERM_WEBGL_JS: &str = include_str!("../static/xterm-addon-webgl.js");
+
+fn asset(
+    content_type: &'static str,
+    body: &'static str,
+) -> (
+    StatusCode,
+    [(header::HeaderName, &'static str); 1],
+    &'static str,
+) {
+    (StatusCode::OK, [(header::CONTENT_TYPE, content_type)], body)
+}
 
 async fn style() -> (
     StatusCode,
@@ -633,5 +676,56 @@ async fn config(State(state): State<AppState>) -> Html<String> {
         title: "Config",
         active: "config",
         world,
+    }))
+}
+
+// Queue dock (bottom bar of every page): polled summary of the job list.
+
+#[derive(Template)]
+#[template(path = "queue_dock.html")]
+struct QueueDockTpl {
+    running: bool,
+    argv: String,
+    queued: usize,
+}
+
+async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
+    let jobs: Vec<JobView> = state.jobs.list().into_iter().map(job_view).collect();
+    let running = jobs.iter().find(|j| j.status == "running");
+    let queued = jobs.iter().filter(|j| j.status == "queued").count();
+    Html(render_html(QueueDockTpl {
+        running: running.is_some(),
+        argv: running.map(|j| j.argv.clone()).unwrap_or_default(),
+        queued,
+    }))
+}
+
+#[derive(Template)]
+#[template(path = "tools.html")]
+struct ToolsPage {
+    title: &'static str,
+    active: &'static str,
+}
+
+async fn tools() -> Html<String> {
+    Html(render_html(ToolsPage {
+        title: "Strumenti",
+        active: "tools",
+    }))
+}
+
+#[derive(Template)]
+#[template(path = "terminal.html")]
+struct TerminalPage {
+    title: &'static str,
+    active: &'static str,
+}
+
+/// The portuale-agent does not exist yet: the page renders its
+/// "agent non disponibile" state with the root shell disabled.
+async fn terminal() -> Html<String> {
+    Html(render_html(TerminalPage {
+        title: "Terminale",
+        active: "shell",
     }))
 }

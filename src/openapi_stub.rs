@@ -124,6 +124,30 @@ pub const OPENAPI_JSON: &str = r#"{
     "/fragments/updates-rows": {
       "get": {"summary": "Updates rows HTML"}
     },
+    "/tools": {
+      "get": {"summary": "Strumenti (sestante applets) page"}
+    },
+    "/shell": {
+      "get": {"summary": "Terminale page (xterm, agent not yet available)"}
+    },
+    "/fragments/queue-dock": {
+      "get": {"summary": "Queue dock HTML (bottom bar, polled)"}
+    },
+    "/static/ponte.js": {
+      "get": {"summary": "App island ES module (ponte-log, polling)"}
+    },
+    "/static/xterm.js": {
+      "get": {"summary": "Vendored xterm.js (terminal page only)"}
+    },
+    "/static/xterm.css": {
+      "get": {"summary": "Vendored xterm stylesheet (terminal page only)"}
+    },
+    "/static/xterm-addon-fit.js": {
+      "get": {"summary": "Vendored xterm fit addon"}
+    },
+    "/static/xterm-addon-webgl.js": {
+      "get": {"summary": "Vendored xterm WebGL addon"}
+    },
     "/static/style.css": {
       "get": {"summary": "Embedded stylesheet (include_str!, same-origin)"}
     },

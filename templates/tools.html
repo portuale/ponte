@@ -1,0 +1,48 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+<h1>Strumenti</h1>
+<p>Gli applet di sestante. Quelli in sola lettura li esegue ponte; gli altri passano dall'agent come job.</p>
+</header>
+
+<section class="card" aria-labelledby="h-q">
+<h2 id="h-q">A quale pacchetto appartiene un file?</h2>
+<form onsubmit="return false">
+<label for="qf" class="sr-only">Percorso del file</label>
+<input id="qf" class="mono" name="path" value="/usr/bin/ssh" />
+<button class="btn primary" type="button" disabled>Cerca (qfile)</button>
+</form>
+</section>
+
+<section aria-labelledby="h-r" class="plain">
+<h2 id="h-r">Interrogare il sistema</h2>
+<div class="grid">
+<article class="tool"><h3>qlist</h3><p>File installati da un pacchetto.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+<article class="tool"><h3>equery depends</h3><p>Chi dipende da un pacchetto.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+<article class="tool"><h3>eshowkw</h3><p>Keyword per architettura di tutte le versioni.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+<article class="tool"><h3>qsize</h3><p>Spazio occupato dai pacchetti installati.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+<article class="tool"><h3>qlop / genlop</h3><p>Storico e durata delle compilazioni, stima del tempo.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+<article class="tool"><h3>elogv</h3><p>Messaggi elog di tutte le installazioni.</p><div class="foot"><span class="tg tg-ro">sola lettura</span><button class="btn" type="button">Apri</button></div></article>
+<article class="tool"><h3>qcheck</h3><p>Verifica che i file installati non siano cambiati.</p><div class="foot"><span class="tg tg-ro">sola lettura · lungo</span><button class="btn" type="button">Esegui</button></div></article>
+<article class="tool"><h3>revdep-rebuild -p</h3><p>Trova pacchetti con librerie rotte (anteprima).</p><div class="foot"><span class="tg tg-ro">sola lettura · lungo</span><button class="btn" type="button">Esegui</button></div></article>
+</div>
+</section>
+
+<section aria-labelledby="h-m" class="plain">
+<h2 id="h-m">Manutenzione e configurazione</h2>
+<div class="grid">
+<article class="tool"><h3>eix-update</h3><p>Ricostruisce l'indice di ricerca.</p><div class="foot"><span class="tg tg-root">root · job</span><button class="btn primary" type="button" disabled>Esegui</button></div></article>
+<article class="tool"><h3>eclean</h3><p>Pulisce distfiles e pacchetti binari vecchi. Mostra prima cosa verrebbe cancellato.</p><div class="foot"><span class="tg tg-root">root · job</span><button class="btn" type="button" disabled>Anteprima</button></div></article>
+<article class="tool"><h3>dispatch-conf</h3><p>Unisce i file di configurazione aggiornati.</p><div class="foot"><span><span class="tg tg-root">root</span> <span class="tg tg-tty">interattivo</span></span><a class="btn" href="/shell">Apri</a></div></article>
+<article class="tool"><h3>emaint</h3><p>Controlla e ripara world, binhost, file di lock.</p><div class="foot"><span class="tg tg-root">root · job</span><button class="btn" type="button" disabled>Esegui</button></div></article>
+</div>
+</section>
+
+<section aria-labelledby="h-b" class="plain">
+<h2 id="h-b">Costruzione</h2>
+<div class="grid">
+<article class="tool"><h3>catalyst</h3><p>Stage e immagini di sistema. Job lunghi a più fasi.</p><div class="foot"><span class="tg tg-soon">in arrivo</span><button class="btn" type="button" disabled>Esegui</button></div></article>
+<article class="tool"><h3>crossdev</h3><p>Toolchain per altre architetture.</p><div class="foot"><span class="tg tg-soon">in arrivo</span><button class="btn" type="button" disabled>Esegui</button></div></article>
+</div>
+</section>
+{% endblock %}

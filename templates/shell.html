@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="it">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -8,20 +8,52 @@
 <!-- Vendored same-origin JS (pinned, see static/README.md): htmx 2.0.4 + htmx-ext-sse 2.2.2. No CDN: the daemon often runs offline. -->
 <script src="/static/htmx.min.js"></script>
 <script src="/static/htmx-ext-sse.js"></script>
+<script type="module" src="/static/ponte.js"></script>
+{% block head %}{% endblock %}
 </head>
 <body>
 <div class="layout">
-<nav class="sidebar" aria-label="Primary">
-<a class="brand" href="/">Ponte</a>
-<a href="/discover" class="nav{% if active == "discover" %} active{% endif %}">Discover</a>
-<a href="/installed" class="nav{% if active == "installed" %} active{% endif %}">Installate</a>
-<a href="/updates" class="nav{% if active == "updates" %} active{% endif %}">Aggiornamenti</a>
-<a href="/queue" class="nav{% if active == "queue" %} active{% endif %}">Coda</a>
-<a href="/config" class="nav{% if active == "config" %} active{% endif %}">Config</a>
+<nav class="sidebar" aria-label="Navigazione principale">
+<a class="brand" href="/">
+<svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="#93b4ff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 20c4-8 22-8 26 0"></path><path d="M3 20h26"></path><path d="M9 20v6M16 20v6M23 20v6"></path></svg>
+<span class="brand-text"><span class="brand-name">ponte</span><span class="brand-host">localhost</span></span>
+</a>
+<a href="/discover" class="nav{% if active == "discover" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+Scopri</a>
+<a href="/installed" class="nav{% if active == "installed" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"></path><path d="M4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
+Installati</a>
+<a href="/updates" class="nav{% if active == "updates" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"></path><path d="M20 4v5h-5"></path></svg>
+Aggiornamenti</a>
+<a href="/queue" class="nav{% if active == "queue" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+Coda</a>
+<a href="/config" class="nav{% if active == "config" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
+Configurazione</a>
+<a href="/tools" class="nav{% if active == "tools" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0 5 5L13 18l-3 3-4-4 3-3 6.5-6.5z"></path><path d="M6 17l1 1"></path></svg>
+Strumenti</a>
+<a href="/shell" class="nav{% if active == "shell" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3M12 15h5"></path></svg>
+Terminale</a>
+<div class="sidebar-status" aria-label="Stato">
+<div class="status-line"><span class="dot dot-off" aria-hidden="true"></span><span>portuale-agent non disponibile</span></div>
+<span>eix: stato sconosciuto</span>
+<span>ultimo sync: sconosciuto</span>
+</div>
 </nav>
+<div class="main-col">
 <main class="content">
 {% block content %}{% endblock %}
 </main>
+<section id="queue-dock" class="queue-dock" aria-label="Coda operazioni"
+         hx-get="/fragments/queue-dock" hx-trigger="load, every 3s" hx-swap="innerHTML">
+<span class="muted">Coda operazioni…</span>
+</section>
+</div>
 </div>
 </body>
 </html>
