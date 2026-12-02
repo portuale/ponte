@@ -115,10 +115,7 @@ fi
         std::env::set_var("PONTE_PORTUALE_BIN", bin.to_str().unwrap());
         std::env::set_var("PONTE_JOB_DIR", job_dir.to_str().unwrap());
         std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
-        std::env::set_var(
-            "PONTE_USE_FILE",
-            dir.join("package.use").to_str().unwrap(),
-        );
+        std::env::set_var("PONTE_USE_FILE", dir.join("package.use").to_str().unwrap());
         std::env::set_var(
             "PONTE_KEYWORDS_FILE",
             dir.join("package.keywords").to_str().unwrap(),

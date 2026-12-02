@@ -119,14 +119,8 @@ done"#;
         for k in KEYS {
             std::env::remove_var(k);
         }
-        std::env::set_var(
-            "PONTE_PORTUALE_BIN",
-            dir.join("portuale").to_str().unwrap(),
-        );
-        std::env::set_var(
-            "PONTE_SESTANTE_BIN",
-            dir.join("sestante").to_str().unwrap(),
-        );
+        std::env::set_var("PONTE_PORTUALE_BIN", dir.join("portuale").to_str().unwrap());
+        std::env::set_var("PONTE_SESTANTE_BIN", dir.join("sestante").to_str().unwrap());
         std::env::set_var(
             "PONTE_EIX_CACHE",
             if with_cache {
