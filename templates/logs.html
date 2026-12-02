@@ -38,13 +38,12 @@
 {% for r in t.rows %}<tr>
 <td>{% if r.href.is_empty() %}<span class="mono">{{ r.cpv }}</span>{% else %}<a class="rowlink mono" href="{{ r.href }}">{{ r.cpv }}</a>{% endif %}</td>
 <td class="mono small">{{ r.date }}</td>
-<td class="lg-counts">
+<td><div class="lg-counts">
 <span class="badge lg lg-error{% if r.counts.error == 0 %} zero{% endif %}" title="ERROR">ERROR {{ r.counts.error }}</span>
 <span class="badge lg lg-warn{% if r.counts.warn == 0 %} zero{% endif %}" title="WARN">WARN {{ r.counts.warn }}</span>
 <span class="badge lg lg-qa{% if r.counts.qa == 0 %} zero{% endif %}" title="QA">QA {{ r.counts.qa }}</span>
 <span class="badge lg{% if r.counts.info == 0 %} zero{% endif %}" title="INFO">INFO {{ r.counts.info }}</span>
-<span class="badge lg{% if r.counts.log == 0 %} zero{% endif %}" title="LOG">LOG {{ r.counts.log }}</span>
-</td>
+<span class="badge lg{% if r.counts.log == 0 %} zero{% endif %}" title="LOG">LOG {{ r.counts.log }}</span></div></td>
 </tr>
 {% endfor %}{% if t.rows.is_empty() %}<tr><td colspan="3" class="muted">Nessun messaggio elog corrisponde ai filtri.</td></tr>{% endif %}
 </tbody>
