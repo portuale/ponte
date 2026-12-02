@@ -26,6 +26,21 @@ pub struct Entry {
     /// 0-based position in the dependency-first merge order, as emitted.
     #[serde(default)]
     pub merge_order: usize,
+    /// `ebuild` or `binary` (absent for `no_visible_candidate`).
+    #[serde(default)]
+    pub source: Option<String>,
+    /// `New` into a slot while another slot is installed.
+    #[serde(default)]
+    pub new_slot: bool,
+    /// USE flags changed by a `reinstall` (as emitted by `--json`).
+    #[serde(default)]
+    pub changed_use: Vec<String>,
+    /// Named on the command line / in `@world`.
+    #[serde(default)]
+    pub requested: bool,
+    /// `category/package` of the entries that pulled this one in.
+    #[serde(default)]
+    pub required_by: Vec<String>,
 }
 
 /// Raw entry: `merge_order` falls back to the array index when absent so the
@@ -41,6 +56,16 @@ struct RawEntry {
     from_version: Option<String>,
     #[serde(default)]
     merge_order: Option<usize>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    new_slot: bool,
+    #[serde(default)]
+    changed_use: Vec<String>,
+    #[serde(default)]
+    requested: bool,
+    #[serde(default)]
+    required_by: Vec<serde_json::Value>,
 }
 
 /// Parse pretend `--json` stdout into entries, preserving `merge_order`.
@@ -78,6 +103,21 @@ pub fn parse_entries(stdout: &str) -> Result<Vec<Entry>, String> {
                 version: raw.version,
                 from_version: raw.from_version,
                 merge_order: raw.merge_order.unwrap_or(i),
+                source: raw.source,
+                new_slot: raw.new_slot,
+                changed_use: raw.changed_use,
+                requested: raw.requested,
+                required_by: raw
+                    .required_by
+                    .into_iter()
+                    .filter_map(|r| {
+                        Some(format!(
+                            "{}/{}",
+                            r.get("category")?.as_str()?,
+                            r.get("package")?.as_str()?
+                        ))
+                    })
+                    .collect(),
             })
         })
         .collect()

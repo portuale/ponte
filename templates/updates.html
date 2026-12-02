@@ -1,15 +1,86 @@
 {% extends "shell.html" %}
 {% block content %}
+<header class="page-head ops-head">
+<div>
 <h1>Aggiornamenti</h1>
-<form method="post" action="/api/v1/operations/update"
-      hx-post="/api/v1/operations/update" hx-swap="none">
+<p>Piano di <code class="mono">{{ plan_cmd }}</code> · calcolato ora, ricalcolato a ogni apertura della pagina o con «Ricalcola»</p>
+</div>
+<div class="ops-actions">
+<form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">Sincronizza repository</button></form>
+{% if has_plan %}
+<button class="btn primary" type="submit" form="updates-opts">Aggiorna tutto ({{ summary.total }})</button>
+{% else %}
+<button class="btn primary" type="submit" form="updates-opts" disabled>Aggiorna tutto</button>
+{% endif %}
+</div>
+</header>
+
+{% if news_known %}
+{% if news_count > 0 %}
+<div role="status" class="ops-banner">
+<strong>{{ news_count }} news non lette</strong>
+<span>Leggile prima di aggiornare: possono richiedere passi manuali.</span>
+<a href="/config?s=news">Leggi le news</a>
+</div>
+{% endif %}
+{% endif %}
+
+{% if notice != "" %}<p class="error" role="alert">{{ notice }}</p>{% endif %}
+
+<div class="ops-tiles" aria-label="Riepilogo del piano">
+<div class="ops-tile"><b>{{ summary.upgrades }}</b><span>aggiornamenti</span></div>
+<div class="ops-tile"><b>{{ summary.news }}</b><span>nuovi pacchetti</span></div>
+<div class="ops-tile"><b>{{ summary.new_slots }}</b><span>nuovo slot</span></div>
+<div class="ops-tile"><b>{{ summary.rebuilds }}</b><span>ricompilazioni (USE cambiate)</span></div>
+<div class="ops-tile"><b>{{ summary.binaries }}</b><span>da binario</span></div>
+</div>
+
+<form id="updates-opts" method="post" action="/updates" class="ops-opts">
+<input type="hidden" name="opts" value="1" />
 <input type="hidden" name="target" value="world" />
-<button type="submit">Aggiorna tutto</button>
+<fieldset>
+<legend>Opzioni</legend>
+<label class="ops-tog"><input type="checkbox" name="deep" value="on"{% if opts.deep %} checked{% endif %} /> --deep</label>
+<label class="ops-tog"><input type="checkbox" name="newuse" value="on"{% if opts.newuse %} checked{% endif %} /> --newuse</label>
+<label class="ops-tog"><input type="checkbox" name="with_bdeps" value="on"{% if opts.with_bdeps %} checked{% endif %} /> --with-bdeps</label>
+<label class="ops-tog"><input type="checkbox" name="usepkg" value="on"{% if opts.usepkg %} checked{% endif %} /> usa pacchetti binari</label>
+<label class="ops-tog"><input type="checkbox" name="keep_going" value="on"{% if opts.keep_going %} checked{% endif %} /> --keep-going</label>
+<div class="ops-extra">
+<label for="extra">Argomenti extra</label>
+<input id="extra" name="extra" class="mono" value="{{ opts.extra }}" placeholder="es. --exclude dev-lang/rust --jobs 4" autocomplete="off" spellcheck="false"{% if arg_error.is_some() %} aria-invalid="true" aria-describedby="extra-error"{% endif %} />
+</div>
+<button class="btn" type="submit" formmethod="get" formaction="/updates">Ricalcola</button>
+</fieldset>
+{% if let Some(e) = arg_error %}
+<p id="extra-error" class="error ops-argerr" role="alert">Argomento {{ e.number }}: <mark class="mono">{{ e.token }}</mark> — {{ e.reason }}</p>
+{% endif %}
 </form>
-<table class="pkg">
-<thead><tr><th>Esito</th><th>Pacchetto</th><th>Versione</th><th>Da</th></tr></thead>
-<tbody id="updates" hx-get="/fragments/updates-rows" hx-trigger="load" hx-swap="innerHTML">
-{{ rows|safe }}
+
+<section class="ops-plan" aria-label="Piano di aggiornamento">
+{% if has_plan %}
+{% if rows.is_empty() %}
+<p class="ops-empty">Sistema aggiornato: nessun merge da fare.</p>
+{% else %}
+<table class="pkg ops-tbl">
+<thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr>
+<td class="muted">{{ r.n }}</td>
+<td><span class="ops-o ops-o-{{ r.code }}" title="{{ r.title }}">{{ r.code }}</span></td>
+<td><a class="ops-pkg" href="/packages/{{ r.cp }}">{{ r.cp }}</a></td>
+<td class="mono muted">{{ r.from }}</td>
+<td class="mono">{{ r.to }}</td>
+<td class="mono"><span class="ops-useadd">{{ r.use_add }}</span> <span class="ops-usedel">{{ r.use_del }}</span></td>
+<td class="ops-why">{{ r.why }}</td>
+</tr>
+{% endfor %}
 </tbody>
 </table>
+{% endif %}
+{% else %}
+<p class="error ops-empty">{{ plan_error }}</p>
+{% endif %}
+</section>
+<p class="muted ops-legend">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Il progresso per pacchetto durante l'esecuzione richiede portuale-agent.</p>
 {% endblock %}

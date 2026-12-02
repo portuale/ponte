@@ -7,12 +7,13 @@
 {% else %}
 {% for row in rows %}
 <tr>
-<td><a href="/fragments/package-detail?cp={{ row.cp }}"
+<td><a class="rowlink" href="/packages/{{ row.cp }}"
        hx-get="/fragments/package-detail?cp={{ row.cp }}"
-       hx-target="#detail" hx-swap="innerHTML">{{ row.cp }}</a></td>
-<td>{{ row.versions }}</td>
-<td>{{ row.installed }}</td>
-<td>{{ row.description }}</td>
+       hx-target="#detail" hx-swap="innerHTML">{{ row.cp }}</a>
+<div class="muted small">{{ row.description }}</div></td>
+<td class="mono small">{{ row.versions }}</td>
+<td class="mono small">{{ row.installed }}</td>
+<td>{% if row.state == "upd" %}<span class="badge b-upd">Aggiornabile</span>{% else if row.state == "inst" %}<span class="badge b-ok">Installato</span>{% endif %}</td>
 </tr>
 {% endfor %}
 {% endif %}

@@ -1,0 +1,707 @@
+//! Integration tests for the operations pages: Aggiornamenti (`/updates`),
+//! Coda (`/queue`) and Configurazione (`/config`), their plain-form
+//! actions and the extra-arguments validation (architecture §2.1).
+//!
+//! The real app is booted on an ephemeral port; `portuale` is a stub shell
+//! script (tests only) that records its argv, prints the pretend fixture
+//! and sleeps for `sys-apps/slow`. `eselect` is a stub on `PATH`, and
+//! `PONTE_CONFIG_PROTECT` points at a scratch tree. Env vars are
+//! process-global, so every test holds `ENV_LOCK`.
+
+#![allow(clippy::await_holding_lock)]
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+const KEYS: &[&str] = &[
+    "PONTE_PORTUALE_BIN",
+    "PONTE_SESTANTE_BIN",
+    "PONTE_JOB_DIR",
+    "PONTE_EIX_CACHE",
+    "PONTE_WORLD_FILE",
+    "PONTE_USE_FILE",
+    "PONTE_KEYWORDS_FILE",
+    "PONTE_MASK_FILE",
+    "PONTE_CONFIG_PROTECT",
+    "PATH",
+];
+
+struct TestApp {
+    base: String,
+    dir: PathBuf,
+    _lock: MutexGuard<'static, ()>,
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        // SAFETY: the lock is still held during drop.
+        unsafe {
+            for (k, v) in self.saved.drain(..) {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+}
+
+fn write_exec(path: &PathBuf, body: &str) {
+    std::fs::write(path, body).expect("write stub");
+    let mut perms = std::fs::metadata(path).expect("meta").permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(path, perms).expect("chmod");
+}
+
+async fn setup() -> TestApp {
+    let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let saved = KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "ponte-ops-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let bindir = dir.join("bin");
+    std::fs::create_dir_all(&bindir).expect("test dir");
+    std::fs::write(
+        dir.join("fixture.json"),
+        include_str!("pretend_fixture.json"),
+    )
+    .unwrap();
+    let stub = format!(
+        r#"#!/bin/bash
+echo "$@" >> "{dir}/argv.log"
+if [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
+elif [[ "$*" == *--pretend* || "$1 $2" == "emerge -puDN" || "$2" == -p* ]]; then cat "{dir}/fixture.json"
+else echo "line one"; echo "line two"; exit 0
+fi
+"#,
+        dir = dir.display()
+    );
+    let bin = dir.join("portuale");
+    write_exec(&bin, &stub);
+    write_exec(
+        &bindir.join("eselect"),
+        "#!/bin/bash\necho 'News items:'\necho '  [1]  2026-11-28  Primo titolo'\necho '  [2]  2026-11-15  Secondo titolo'\n",
+    );
+    // Pending config update with a real difference.
+    let etc = dir.join("etc/ssh");
+    std::fs::create_dir_all(&etc).unwrap();
+    std::fs::write(etc.join("sshd_config"), "PermitRootLogin no\nPort 22\n").unwrap();
+    std::fs::write(
+        etc.join("._cfg0000_sshd_config"),
+        "#PermitRootLogin prohibit-password\nPort 22\n",
+    )
+    .unwrap();
+
+    let old_path = std::env::var("PATH").unwrap_or_default();
+    // SAFETY: env is locked for the whole test body via the guard.
+    unsafe {
+        for k in KEYS {
+            std::env::remove_var(k);
+        }
+        std::env::set_var("PATH", format!("{}:{old_path}", bindir.display()));
+        std::env::set_var("PONTE_PORTUALE_BIN", bin.to_str().unwrap());
+        std::env::set_var("PONTE_JOB_DIR", dir.join("jobs").to_str().unwrap());
+        std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
+        std::env::set_var("PONTE_USE_FILE", dir.join("package.use").to_str().unwrap());
+        std::env::set_var("PONTE_CONFIG_PROTECT", dir.join("etc").to_str().unwrap());
+    }
+    let config = Config::from_env();
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app(AppState { config, jobs }))
+            .await
+            .unwrap();
+    });
+    TestApp {
+        base: format!("http://{addr}"),
+        dir,
+        _lock: lock,
+        saved,
+    }
+}
+
+struct Resp {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: String,
+}
+
+impl Resp {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or(Value::Null)
+    }
+}
+
+async fn request(base: &str, method: &str, path: &str, ctype: &str, body: &str) -> Resp {
+    let host = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(host).await.unwrap();
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .unwrap();
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("head/body");
+    let status = head
+        .lines()
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let headers = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_owned()))
+        .collect();
+    Resp {
+        status,
+        headers,
+        body: body.to_owned(),
+    }
+}
+
+async fn get(base: &str, path: &str) -> Resp {
+    request(base, "GET", path, "text/plain", "").await
+}
+
+async fn post_form(base: &str, path: &str, body: &str) -> Resp {
+    request(
+        base,
+        "POST",
+        path,
+        "application/x-www-form-urlencoded",
+        body,
+    )
+    .await
+}
+
+async fn post_json(base: &str, path: &str, body: &str) -> Resp {
+    request(base, "POST", path, "application/json", body).await
+}
+
+fn argv_log(t: &TestApp) -> String {
+    std::fs::read_to_string(t.dir.join("argv.log")).unwrap_or_default()
+}
+
+async fn wait_terminal(base: &str, id: &str) -> Value {
+    for _ in 0..100 {
+        let j = get(base, &format!("/api/v1/jobs/{id}")).await.json();
+        if matches!(j["status"].as_str(), Some("done" | "failed" | "cancelled")) {
+            return j;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("job {id} did not finish");
+}
+
+// --- Aggiornamenti ----------------------------------------------------
+
+#[tokio::test]
+async fn updates_page_shows_summary_options_and_full_plan() {
+    let t = setup().await;
+    let r = get(&t.base, "/updates").await;
+    assert_eq!(r.status, 200);
+    let html = r.body;
+    assert!(html.contains("sys-apps/portage"), "plan row");
+    assert!(
+        html.contains("3.0.65") && html.contains("3.0.66"),
+        "from/to"
+    );
+    assert!(html.contains("Aggiorna tutto (2)"), "merge-bound count");
+    assert!(html.contains("2 news non lette"), "news banner: {html}");
+    assert!(html.contains("name=\"extra\""), "extra args field");
+    assert!(html.contains("Argomenti extra"));
+    for opt in [
+        "name=\"deep\"",
+        "name=\"newuse\"",
+        "name=\"with_bdeps\"",
+        "name=\"usepkg\"",
+        "name=\"keep_going\"",
+    ] {
+        assert!(html.contains(opt), "missing option {opt}");
+    }
+    assert!(html.contains("method=\"post\" action=\"/updates\""));
+    assert!(
+        html.contains("dipendenza di sys-apps/portage"),
+        "why column"
+    );
+    assert!(html.contains("/packages/sys-apps/portage"), "package link");
+    // Pinned plan argv.
+    assert!(argv_log(&t).contains("emerge -puDN @world --json"));
+}
+
+#[tokio::test]
+async fn updates_recompute_passes_validated_extra_to_pretend() {
+    let t = setup().await;
+    let r = get(
+        &t.base,
+        "/updates?opts=1&deep=on&usepkg=on&extra=--exclude%20dev-lang%2Frust%20--jobs%204",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert!(
+        argv_log(&t)
+            .contains("emerge -puD --usepkg --exclude dev-lang/rust --jobs 4 @world --json"),
+        "argv: {}",
+        argv_log(&t)
+    );
+    assert!(
+        r.body
+            .contains("value=\"--exclude dev-lang/rust --jobs 4\"")
+    );
+}
+
+#[tokio::test]
+async fn updates_invalid_extra_shows_inline_error_and_skips_pretend() {
+    let t = setup().await;
+    for (extra, token) in [
+        ("--sync", "--sync"),
+        ("--deep%20%3B%20rm", ";"),
+        ("FOO%3Dbar", "FOO=bar"),
+        ("--root%20%2Fmnt", "--root"),
+    ] {
+        let r = get(&t.base, &format!("/updates?extra={extra}")).await;
+        assert_eq!(r.status, 422, "{extra}");
+        assert!(r.body.contains("aria-invalid=\"true\""), "{extra}");
+        assert!(r.body.contains("id=\"extra-error\""), "{extra}");
+        assert!(
+            r.body
+                .contains(&format!("<mark class=\"mono\">{token}</mark>")),
+            "{extra}: {}",
+            r.body
+        );
+    }
+    assert!(
+        argv_log(&t).is_empty(),
+        "no pretend must run for rejected input: {}",
+        argv_log(&t)
+    );
+}
+
+#[tokio::test]
+async fn api_updates_rejects_invalid_arg_with_422() {
+    let t = setup().await;
+    let r = get(&t.base, "/api/v1/updates?extra=%24%28id%29").await;
+    assert_eq!(r.status, 422);
+    let e = &r.json()["error"];
+    assert_eq!(e["code"], "invalid_arg");
+    assert_eq!(e["index"], 0);
+    assert_eq!(e["token"], "$(id)");
+    assert!(e["reason"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(argv_log(&t).is_empty());
+    let ok = get(&t.base, "/api/v1/updates?extra=--keep-going").await;
+    assert_eq!(ok.status, 200);
+}
+
+#[tokio::test]
+async fn operations_update_validates_extra_and_builds_argv() {
+    let t = setup().await;
+    let r = post_json(
+        &t.base,
+        "/api/v1/operations/update",
+        r#"{"target":"world","usepkg":true,"extra":"--exclude dev-lang/rust"}"#,
+    )
+    .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job_id"].as_str().unwrap().to_owned();
+    let job = get(&t.base, &format!("/api/v1/jobs/{id}")).await.json();
+    let argv: Vec<&str> = job["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        &argv[1..],
+        [
+            "emerge",
+            "-uDN",
+            "--usepkg",
+            "--exclude",
+            "dev-lang/rust",
+            "@world"
+        ]
+    );
+
+    let before = get(&t.base, "/api/v1/jobs")
+        .await
+        .json()
+        .as_array()
+        .unwrap()
+        .len();
+    for bad in [
+        "--unmerge",
+        "--depclean",
+        "--config",
+        "--ask",
+        "--color",
+        "--sysroot=/x",
+        "MAKEOPTS=-j99",
+        "a;b",
+        "--bogus",
+    ] {
+        let body = serde_json::json!({"target": "world", "extra": bad}).to_string();
+        let r = post_json(&t.base, "/api/v1/operations/update", &body).await;
+        assert_eq!(r.status, 422, "{bad}: {}", r.body);
+        assert_eq!(r.json()["error"]["code"], "invalid_arg", "{bad}");
+    }
+    let after = get(&t.base, "/api/v1/jobs")
+        .await
+        .json()
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(before, after, "rejected input must not create jobs");
+}
+
+#[tokio::test]
+async fn updates_form_post_starts_job_or_rejects() {
+    let t = setup().await;
+    let r = post_form(
+        &t.base,
+        "/updates",
+        "opts=1&target=world&deep=on&newuse=on&keep_going=on&extra=--jobs+2",
+    )
+    .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    let loc = r.header("location").unwrap().to_owned();
+    let id = loc
+        .strip_prefix("/queue?job=")
+        .expect("redirect to queue")
+        .to_owned();
+    let job = wait_terminal(&t.base, &id).await;
+    assert_eq!(job["kind"], "update");
+    let line = job["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        line.ends_with("emerge -uDN --keep-going --jobs 2 @world"),
+        "{line}"
+    );
+
+    let jobs_before = get(&t.base, "/api/v1/jobs")
+        .await
+        .json()
+        .as_array()
+        .unwrap()
+        .len();
+    let r = post_form(&t.base, "/updates", "opts=1&deep=on&extra=--sync").await;
+    assert_eq!(r.status, 422);
+    assert!(r.body.contains("id=\"extra-error\""));
+    assert!(r.body.contains("checked"), "checkbox state is kept");
+    let jobs_after = get(&t.base, "/api/v1/jobs")
+        .await
+        .json()
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(jobs_before, jobs_after);
+}
+
+#[tokio::test]
+async fn updates_sync_button_enqueues_sync_job() {
+    let t = setup().await;
+    let r = post_form(&t.base, "/updates/sync", "").await;
+    assert_eq!(r.status, 303);
+    let id = r
+        .header("location")
+        .unwrap()
+        .trim_start_matches("/queue?job=")
+        .to_owned();
+    let job = wait_terminal(&t.base, &id).await;
+    assert_eq!(job["kind"], "sync");
+}
+
+// --- Coda ---------------------------------------------------------------
+
+#[tokio::test]
+async fn queue_lists_active_queued_history_with_log_window() {
+    let t = setup().await;
+    let done = post_json(&t.base, "/api/v1/operations/sync", "{}")
+        .await
+        .json()["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait_terminal(&t.base, &done).await;
+    let slow = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"sys-apps/slow"}"#,
+    )
+    .await
+    .json()["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let queued = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"app-misc/queued"}"#,
+    )
+    .await
+    .json()["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Wait until the slow job is running.
+    for _ in 0..50 {
+        if get(&t.base, &format!("/api/v1/jobs/{slow}")).await.json()["status"] == "running" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let page = get(&t.base, "/queue").await;
+    assert_eq!(page.status, 200);
+    let html = page.body;
+    assert!(html.contains("Attivo") && html.contains("In coda") && html.contains("Storico"));
+    assert!(html.contains(&format!("/queue?job={slow}")));
+    assert!(html.contains(&format!("/queue?job={queued}")));
+    assert!(html.contains(&format!("/queue?job={done}")));
+    assert!(
+        html.contains("in esecuzione") && html.contains("in attesa") && html.contains("completato")
+    );
+    // Default selection is the running job: <ponte-log> + cancel + agent notes.
+    assert!(html.contains(&format!("<ponte-log job=\"{slow}\"")));
+    assert!(html.contains(&format!("action=\"/queue/{slow}/cancel\"")));
+    assert!(html.contains("richiede portuale-agent"));
+    assert!(
+        html.contains("hx-get=\"/fragments/queue-job?job="),
+        "active head polls"
+    );
+
+    // Queued job: waiting state.
+    let q = get(&t.base, &format!("/fragments/queue-job?job={queued}")).await;
+    assert!(
+        q.body
+            .contains("In attesa: parte quando il job precedente termina")
+    );
+
+    // Finished job: no cancel, has retry + done note, head no longer polls.
+    let d = get(&t.base, &format!("/fragments/queue-job?job={done}")).await;
+    assert!(d.body.contains("Completato"));
+    assert!(d.body.contains(&format!("action=\"/queue/{done}/retry\"")));
+    assert!(!d.body.contains("/cancel\""));
+    assert!(!d.body.contains("hx-trigger"));
+
+    // Cancel (plain form): redirect, job ends cancelled.
+    let r = post_form(&t.base, &format!("/queue/{slow}/cancel"), "").await;
+    assert_eq!(r.status, 303);
+    assert_eq!(wait_terminal(&t.base, &slow).await["status"], "cancelled");
+    // The queued one now runs and finishes; cancelled jobs can be retried.
+    wait_terminal(&t.base, &queued).await;
+    let c = get(&t.base, &format!("/fragments/queue-job?job={slow}")).await;
+    assert!(c.body.contains("Annullato"));
+    assert!(c.body.contains(&format!("action=\"/queue/{slow}/retry\"")));
+}
+
+#[tokio::test]
+async fn queue_retry_requeues_stored_argv_and_log_downloads() {
+    let t = setup().await;
+    let first = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"app-misc/hello"}"#,
+    )
+    .await
+    .json()["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let job = wait_terminal(&t.base, &first).await;
+    let r = post_form(&t.base, &format!("/queue/{first}/retry"), "").await;
+    assert_eq!(r.status, 303);
+    let new_id = r
+        .header("location")
+        .unwrap()
+        .trim_start_matches("/queue?job=")
+        .to_owned();
+    assert_ne!(new_id, first);
+    let again = wait_terminal(&t.base, &new_id).await;
+    assert_eq!(again["argv"], job["argv"]);
+    assert_eq!(again["kind"], "install");
+
+    let log = get(&t.base, &format!("/queue/{new_id}/log")).await;
+    assert_eq!(log.status, 200);
+    assert!(
+        log.header("content-type")
+            .unwrap()
+            .starts_with("text/plain")
+    );
+    assert!(
+        log.header("content-disposition")
+            .unwrap()
+            .contains(&format!("{new_id}.log"))
+    );
+    assert!(log.body.contains("line one"));
+
+    let missing = post_form(&t.base, "/queue/NOPE/retry", "").await;
+    assert_eq!(missing.status, 404);
+    let page = get(&t.base, "/queue?job=NOPE").await;
+    assert_eq!(page.status, 404);
+}
+
+#[tokio::test]
+async fn queue_empty_state_renders() {
+    let t = setup().await;
+    let r = get(&t.base, "/queue").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("Nessun job selezionato"));
+    assert!(r.body.contains("Ancora nessun job concluso"));
+}
+
+// --- Configurazione -------------------------------------------------------
+
+#[tokio::test]
+async fn config_world_add_and_remove_are_atomic_and_rendered() {
+    let t = setup().await;
+    let r = get(&t.base, "/config").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("Il file world è vuoto"));
+    let r = post_form(&t.base, "/config/world", "add=app-editors%2Fvim").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("Aggiunto al world: app-editors/vim"));
+    assert!(r.body.contains("name=\"remove\" value=\"app-editors/vim\""));
+    assert_eq!(
+        std::fs::read_to_string(t.dir.join("world")).unwrap(),
+        "app-editors/vim\n"
+    );
+    let r = post_form(&t.base, "/config/world", "remove=app-editors%2Fvim").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("Tolto dal world"));
+    assert_eq!(
+        std::fs::read_to_string(t.dir.join("world")).unwrap().trim(),
+        ""
+    );
+    // Invalid input: 422 with the API message, file untouched.
+    let r = post_form(&t.base, "/config/world", "add=%3B+rm+-rf").await;
+    assert_eq!(r.status, 422);
+    assert!(r.body.contains("role=\"alert\""));
+}
+
+#[tokio::test]
+async fn config_use_add_list_and_remove_exact_line() {
+    let t = setup().await;
+    let r = post_form(
+        &t.base,
+        "/config/use",
+        "atom=media-video%2Fffmpeg&value=vaapi+-vdpau",
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(r.body.contains("Aggiunta la riga"));
+    let file = t.dir.join("package.use");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "media-video/ffmpeg vaapi -vdpau\n"
+    );
+    let page = get(&t.base, "/config?s=use").await.body;
+    assert!(page.contains("media-video/ffmpeg") && page.contains("vaapi -vdpau"));
+    assert!(page.contains("package.use"), "file column");
+    // Add a second line, then remove only the first.
+    post_form(
+        &t.base,
+        "/config/use",
+        "atom=app-editors%2Fvim&value=python",
+    )
+    .await;
+    let r = post_form(
+        &t.base,
+        "/config/use",
+        "atom=media-video%2Fffmpeg&value=vaapi+-vdpau&remove=on",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("Eliminata la riga"));
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "app-editors/vim python\n"
+    );
+    // API: remove through the JSON endpoint too.
+    let r = post_json(
+        &t.base,
+        "/api/v1/config/use",
+        r#"{"atom":"app-editors/vim","value":"python","remove":true}"#,
+    )
+    .await;
+    assert_eq!(r.status, 202);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
+    // Bad flag value is rejected.
+    let r = post_form(&t.base, "/config/use", "atom=a%2Fb&value=x%3By").await;
+    assert_eq!(r.status, 422);
+}
+
+#[tokio::test]
+async fn config_news_lists_unread_items_with_agent_gated_actions() {
+    let t = setup().await;
+    let html = get(&t.base, "/config?s=news").await.body;
+    assert!(html.contains("Primo titolo") && html.contains("Secondo titolo"));
+    assert!(html.contains("2026-11-28"));
+    assert!(html.contains("richiede portuale-agent"));
+    // The badge shows the unread count on every section.
+    let world = get(&t.base, "/config").await.body;
+    assert!(world.contains("<span class=\"ops-n\">2</span>"));
+}
+
+#[tokio::test]
+async fn config_files_shows_diff_of_pending_update() {
+    let t = setup().await;
+    let html = get(&t.base, "/config?s=files").await.body;
+    assert!(html.contains("sshd_config"));
+    assert!(html.contains("._cfg0000_sshd_config"));
+    assert!(
+        html.contains("ops-d-r\">-PermitRootLogin no"),
+        "removed line: {html}"
+    );
+    assert!(html.contains("ops-d-a\">+#PermitRootLogin prohibit-password"));
+    assert!(html.contains("Tieni il mio") && html.contains("richiede portuale-agent"));
+    assert!(html.contains("href=\"/shell\""));
+}
+
+#[tokio::test]
+async fn config_pages_work_without_pending_files_or_news_backend() {
+    let t = setup().await;
+    std::fs::remove_dir_all(t.dir.join("etc")).unwrap();
+    let html = get(&t.base, "/config?s=files").await.body;
+    assert!(html.contains("Nessun file da aggiornare"));
+    // Unknown section falls back to World.
+    let r = get(&t.base, "/config?s=bogus").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("Aggiungi al world"));
+}

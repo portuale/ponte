@@ -1,0 +1,136 @@
+//! Catalog pages: Scopri detail panel, package page, Installati table.
+//! Uses fake `sestante`/`portuale` shell scripts so eix and pretend data
+//! are deterministic. `PONTE_EIX_CACHE` is process-global but set to the
+//! same scratch file by every test in this file.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const EIX: &str = r#"{"category":"app-shells","name":"bash","description":"Bourne-Again SHell","homepage":"https://example.org/bash","licenses":"GPL-3","versions":[{"version":"5.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"5.2","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false}],"installed":[{"version":"5.1","slot":"0"}]}"#;
+const PRETEND: &str = r#"{"entries":[{"category":"app-shells","package":"bash","outcome":"upgrade","version":"5.2","from_version":"5.1"}]}"#;
+
+struct Dirs {
+    dir: PathBuf,
+}
+
+fn dirs() -> &'static Dirs {
+    static D: OnceLock<Dirs> = OnceLock::new();
+    D.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("ponte-catalog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("portage.eix"), "x").unwrap();
+        std::fs::write(dir.join("eix.json"), format!("{EIX}\n")).unwrap();
+        std::fs::write(dir.join("pretend.json"), format!("{PRETEND}\n")).unwrap();
+        std::fs::write(dir.join("world"), "app-shells/bash\n").unwrap();
+        std::fs::write(dir.join("package.use"), "app-shells/bash net -nls\n").unwrap();
+        for (name, data) in [("sestante", "eix.json"), ("portuale", "pretend.json")] {
+            let p = dir.join(name);
+            std::fs::write(
+                &p,
+                format!("#!/bin/sh\ncat '{}'\n", dir.join(data).display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // SAFETY: same value from every test, set before any server starts.
+        unsafe { std::env::set_var("PONTE_EIX_CACHE", dir.join("portage.eix")) };
+        Dirs { dir }
+    })
+}
+
+async fn boot() -> String {
+    let d = dirs();
+    let config = Config {
+        listen: "127.0.0.1:0".to_owned(),
+        portuale_bin: d.dir.join("portuale").to_string_lossy().into_owned(),
+        sestante_bin: d.dir.join("sestante").to_string_lossy().into_owned(),
+        max_jobs: 1,
+        job_dir: d.dir.join("jobs").to_string_lossy().into_owned(),
+        world_file: d.dir.join("world"),
+        use_file: d.dir.join("package.use"),
+        keywords_file: d.dir.join("package.keywords"),
+        mask_file: d.dir.join("package.mask"),
+    };
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app(AppState { config, jobs }))
+            .await
+            .unwrap();
+    });
+    format!("{addr}")
+}
+
+async fn get(host: &str, path: &str) -> (u16, String) {
+    let mut s = tokio::net::TcpStream::connect(host).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut raw))
+        .await
+        .unwrap()
+        .unwrap();
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+    (status, body.to_owned())
+}
+
+#[tokio::test]
+async fn discover_results_and_detail_panel() {
+    let h = boot().await;
+    let (st, html) = get(&h, "/discover?q=bash").await;
+    assert_eq!(st, 200);
+    assert!(html.contains("href=\"/packages/app-shells/bash\""));
+    assert!(html.contains("Aggiornabile"), "{html}");
+    assert!(html.contains("id=\"detail\""));
+    assert!(html.contains("richiede portuale-agent"));
+    let (_, d) = get(&h, "/fragments/package-detail?cp=app-shells/bash").await;
+    assert!(d.contains("emerge --pretend"));
+    assert!(d.contains("U  app-shells/bash  5.1 → 5.2"), "{d}");
+    assert!(d.contains("action=\"/api/v1/operations/install\""));
+    assert!(d.contains("action=\"/api/v1/operations/remove\""));
+    assert!(d.contains("href=\"/packages/app-shells/bash\""));
+}
+
+#[tokio::test]
+async fn package_page_shows_versions_use_and_euse() {
+    let h = boot().await;
+    let (st, html) = get(&h, "/packages/app-shells/bash").await;
+    assert_eq!(st, 200);
+    assert!(html.contains("<h1>app-shells/bash</h1>"));
+    assert!(html.contains("Versioni"));
+    assert!(html.contains("~amd64"));
+    assert!(html.contains("Aggiorna a 5.2"));
+    assert!(html.contains("USE flag"));
+    assert!(html.contains("nessuna modifica"));
+    assert!(html.contains("action=\"/api/v1/operations/remove\""));
+    assert!(html.contains("action=\"/api/v1/config/use\""));
+    let (_, html) = get(&h, "/packages/app-shells/bash?use=net+-nls").await;
+    assert!(
+        html.contains("sestante euse -E net -p app-shells/bash"),
+        "{html}"
+    );
+    assert!(html.contains("sestante euse -D nls -p app-shells/bash"));
+    let (_, html) = get(&h, "/packages/app-shells/bash?use=%3Bbad").await;
+    assert!(html.contains("flag non valida"));
+}
+
+#[tokio::test]
+async fn installed_has_select_all_and_group_actions() {
+    let h = boot().await;
+    let (st, html) = get(&h, "/installed").await;
+    assert_eq!(st, 200);
+    assert!(html.contains("id=\"sel-all\""));
+    assert!(html.contains("class=\"sel-one\" value=\"app-shells/bash\""));
+    assert!(html.contains("data-act=\"remove\""));
+    assert!(html.contains("/api/v1/operations/remove"));
+    assert!(html.contains("badge w"), "world badge: {html}");
+    assert!(html.contains("method=\"post\""), "per-row no-JS form");
+}

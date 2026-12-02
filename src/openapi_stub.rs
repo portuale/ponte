@@ -33,7 +33,12 @@ pub const OPENAPI_JSON: &str = r#"{
       "get": {
         "summary": "Pending updates from portuale emerge -puDN @world --json: { entries, count }",
         "parameters": [
-          {"name": "deep", "in": "query", "schema": {"type": "boolean", "default": true}}
+          {"name": "deep", "in": "query", "schema": {"type": "boolean", "default": true}},
+          {"name": "newuse", "in": "query", "schema": {"type": "boolean", "default": true}},
+          {"name": "with_bdeps", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "usepkg", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "keep_going", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "extra", "in": "query", "schema": {"type": "string"}, "description": "Free extra arguments, shell-words tokenized and validated; 422 { error: { code: invalid_arg, message, index, token, reason } }"}
         ]
       }
     },
@@ -50,7 +55,7 @@ pub const OPENAPI_JSON: &str = r#"{
       "post": {"summary": "Enqueue portuale emerge --unmerge <atom> (202 { job_id })"}
     },
     "/api/v1/operations/update": {
-      "post": {"summary": "Enqueue portuale emerge -uDN over world/system/atom (202 { job_id })"}
+      "post": {"summary": "Enqueue portuale emerge -uDN over world/system/atom (202 { job_id }); optional deep, newuse, with_bdeps, usepkg, keep_going, extra (validated, 422 invalid_arg { index, token, reason })"}
     },
     "/api/v1/operations/depclean": {
       "post": {"summary": "Pretend inline removal JSON (apply:false, 200 { removal, preserved, count }) or enqueue --depclean (202 { job_id })"}
@@ -63,7 +68,7 @@ pub const OPENAPI_JSON: &str = r#"{
     },
     "/api/v1/config/use": {
       "get": {"summary": "Relevant package.use lines (?atom=): { atom, lines }"},
-      "post": {"summary": "Append a package.use line (202 done { job_id }, descriptive argv, no spawn)"}
+      "post": {"summary": "Append (or with remove=true delete) a package.use line (202 done { job_id }, descriptive argv, no spawn)"}
     },
     "/api/v1/config/keywords": {
       "get": {"summary": "Relevant package.keywords lines (?atom=): { atom, lines }"},
@@ -101,13 +106,38 @@ pub const OPENAPI_JSON: &str = r#"{
       "get": {"summary": "Installed packages page"}
     },
     "/updates": {
-      "get": {"summary": "Pending updates page"}
+      "get": {"summary": "Aggiornamenti page: news, summary, options, extra args (?deep=&newuse=&with_bdeps=&usepkg=&keep_going=&extra=&opts=1), full plan table; 422 page on invalid extra"},
+      "post": {"summary": "Validate options and start the update job (303 to /queue?job=); 422 page with the inline error under the field"}
+    },
+    "/updates/sync": {
+      "post": {"summary": "Start portuale emerge --sync (303 to /queue?job=)"}
     },
     "/queue": {
-      "get": {"summary": "Job queue page (?job= shows the log tail)"}
+      "get": {"summary": "Coda page: active/queued/history jobs, <ponte-log> window (?job=)"}
+    },
+    "/queue/{id}/cancel": {
+      "post": {"summary": "Cancel a job (303 back to /queue?job=)"}
+    },
+    "/queue/{id}/retry": {
+      "post": {"summary": "Re-queue the stored argv of a finished job as a new job (303 to /queue?job=)"}
+    },
+    "/queue/{id}/log": {
+      "get": {"summary": "Raw job log as a text/plain attachment"}
+    },
+    "/fragments/queue-list": {
+      "get": {"summary": "Active/queued/history job list HTML (?job= marks the selection; polled)"}
+    },
+    "/fragments/queue-job": {
+      "get": {"summary": "Job header HTML with status, cancel/retry (?job=; polled while active)"}
     },
     "/config": {
-      "get": {"summary": "World/USE/keywords/mask/news config page"}
+      "get": {"summary": "Configurazione page (?s=world|use|news|files)"}
+    },
+    "/config/world": {
+      "post": {"summary": "Atomic world add/remove through the config API (form add= or remove=), re-renders the page"}
+    },
+    "/config/use": {
+      "post": {"summary": "Atomic package.use line add/remove (form atom=, value=, remove=on), re-renders the page"}
     },
     "/fragments/search-rows": {
       "get": {"summary": "Search result rows HTML (?q=, ?installed_only=, ?limit=)"}

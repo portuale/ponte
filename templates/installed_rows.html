@@ -1,9 +1,18 @@
 {% if has_error %}
-<tr><td colspan="2" class="error">{{ error }}</td></tr>
+<tr><td colspan="5" class="error">{{ error }}</td></tr>
 {% elif rows.is_empty() %}
-<tr><td colspan="2">Nessun pacchetto installato trovato.</td></tr>
+<tr><td colspan="5">Nessun pacchetto installato trovato.</td></tr>
 {% else %}
 {% for row in rows %}
-<tr><td>{{ row.cp }}</td><td>{{ row.version }}</td></tr>
+<tr>
+<td><input type="checkbox" class="sel-one" value="{{ row.cp }}" aria-label="Seleziona {{ row.cp }}" /></td>
+<td><a class="rowlink" href="/packages/{{ row.cp }}">{{ row.cp }}</a></td>
+<td class="mono small">{{ row.version }}</td>
+<td>{% if row.in_world %}<span class="badge w">world</span>{% else %}<span class="badge d">dipendenza</span>{% endif %}</td>
+<td><form method="post" action="/api/v1/operations/remove" class="inline" hx-post="/api/v1/operations/remove" hx-swap="none">
+<input type="hidden" name="atom" value="{{ row.cp }}" />
+<button class="btn danger" type="submit">Rimuovi</button>
+</form></td>
+</tr>
 {% endfor %}
 {% endif %}

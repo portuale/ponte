@@ -1,0 +1,1036 @@
+//! Operations pages: Aggiornamenti (`/updates`), Coda (`/queue`) and
+//! Configurazione (`/config`) with their plain-form actions and polled
+//! fragments.
+//!
+//! Every state-changing control is a plain `<form method="post">` that
+//! answers with a redirect or a re-rendered page (no JS needed); htmx only
+//! polls the job fragments. Features that need `portuale-agent` (progress
+//! from events, `--ask` prompt buttons, attach, writing under `/etc`)
+//! render as disabled controls labelled "richiede portuale-agent".
+
+use std::collections::HashMap;
+use std::path::{Path as FsPath, PathBuf};
+
+use askama::Template;
+use axum::{
+    Form, Router,
+    extract::{Path, Query, State},
+    http::{StatusCode, header},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use serde_json::Value;
+
+use crate::{
+    AppState,
+    api::{self, JsonOrForm},
+    cli,
+    jobs::{Job, Status},
+    pretend,
+    update_plan::UpdateOpts,
+    validate::{self, InvalidArg},
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/updates", get(updates_page).post(updates_start))
+        .route("/updates/sync", post(updates_sync))
+        .route("/queue", get(queue_page))
+        .route("/queue/{id}/cancel", post(queue_cancel))
+        .route("/queue/{id}/retry", post(queue_retry))
+        .route("/queue/{id}/log", get(queue_log))
+        .route("/fragments/queue-list", get(fragment_queue_list))
+        .route("/fragments/queue-job", get(fragment_queue_job))
+        .route("/config", get(config_page))
+        .route("/config/world", post(config_world_post))
+        .route("/config/use", post(config_use_post))
+}
+
+fn render_html(t: impl Template) -> String {
+    t.render().unwrap_or_default()
+}
+
+/// Program name without its directory, for display (`portuale emerge …`).
+fn display_argv(argv: &[String]) -> String {
+    let mut parts: Vec<String> = argv.to_vec();
+    if let Some(first) = parts.first_mut()
+        && let Some(name) = FsPath::new(first.as_str()).file_name()
+    {
+        *first = name.to_string_lossy().into_owned();
+    }
+    parts.join(" ")
+}
+
+/// `2026-12-02 14:02 UTC` from epoch seconds (civil-from-days, no deps).
+fn fmt_ts(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02} UTC",
+        rem / 3600,
+        (rem % 3600) / 60
+    )
+}
+
+// ---------------------------------------------------------------------
+// Aggiornamenti
+// ---------------------------------------------------------------------
+
+struct OptsView {
+    deep: bool,
+    newuse: bool,
+    with_bdeps: bool,
+    usepkg: bool,
+    keep_going: bool,
+    extra: String,
+}
+
+impl From<&UpdateOpts> for OptsView {
+    fn from(o: &UpdateOpts) -> Self {
+        Self {
+            deep: o.deep,
+            newuse: o.newuse,
+            with_bdeps: o.with_bdeps,
+            usepkg: o.usepkg,
+            keep_going: o.keep_going,
+            extra: o.extra_text.clone(),
+        }
+    }
+}
+
+struct ArgErrView {
+    number: usize,
+    token: String,
+    reason: String,
+}
+
+impl From<&InvalidArg> for ArgErrView {
+    fn from(e: &InvalidArg) -> Self {
+        Self {
+            number: e.index + 1,
+            token: e.token.clone(),
+            reason: e.reason.clone(),
+        }
+    }
+}
+
+struct PlanRow {
+    n: usize,
+    code: &'static str,
+    title: &'static str,
+    cp: String,
+    from: String,
+    to: String,
+    use_add: String,
+    use_del: String,
+    why: String,
+}
+
+#[derive(Default)]
+struct PlanSummary {
+    upgrades: usize,
+    news: usize,
+    new_slots: usize,
+    rebuilds: usize,
+    binaries: usize,
+    total: usize,
+}
+
+fn outcome_code(e: &pretend::Entry) -> (&'static str, &'static str) {
+    match e.outcome.as_str() {
+        "upgrade" => ("U", "aggiornamento"),
+        "new" if e.new_slot => ("NS", "nuovo slot"),
+        "new" => ("N", "nuovo"),
+        "reinstall" => ("R", "ricompilazione"),
+        "downgrade" => ("D", "downgrade"),
+        "already_installed" => ("=", "già installato"),
+        "no_visible_candidate" => ("?", "nessun candidato visibile"),
+        _ => ("?", "esito sconosciuto"),
+    }
+}
+
+fn plan_rows(entries: Vec<pretend::Entry>) -> (Vec<PlanRow>, PlanSummary) {
+    let mut summary = PlanSummary::default();
+    let mut rows = Vec::with_capacity(entries.len());
+    for e in entries {
+        let (code, title) = outcome_code(&e);
+        match code {
+            "U" => summary.upgrades += 1,
+            "N" => summary.news += 1,
+            "NS" => summary.new_slots += 1,
+            "R" => summary.rebuilds += 1,
+            _ => {}
+        }
+        if !matches!(code, "=" | "?") {
+            summary.total += 1;
+            if e.source.as_deref() == Some("binary") {
+                summary.binaries += 1;
+            }
+        }
+        let why = if e.requested {
+            "@world".to_owned()
+        } else if let Some(first) = e.required_by.first() {
+            match e.required_by.len() {
+                1 => format!("dipendenza di {first}"),
+                n => format!("dipendenza di {first} e altri {}", n - 1),
+            }
+        } else {
+            "—".to_owned()
+        };
+        let (minus, plus): (Vec<&String>, Vec<&String>) =
+            e.changed_use.iter().partition(|f| f.starts_with('-'));
+        rows.push(PlanRow {
+            n: e.merge_order + 1,
+            code,
+            title,
+            cp: format!("{}/{}", e.category, e.package),
+            from: e.from_version.clone().unwrap_or_else(|| {
+                if code == "R" {
+                    e.version.clone()
+                } else {
+                    "—".to_owned()
+                }
+            }),
+            to: if e.version.is_empty() {
+                "—".to_owned()
+            } else {
+                e.version.clone()
+            },
+            use_add: plus.into_iter().cloned().collect::<Vec<_>>().join(" "),
+            use_del: minus.into_iter().cloned().collect::<Vec<_>>().join(" "),
+            why,
+        });
+    }
+    (rows, summary)
+}
+
+#[derive(Template)]
+#[template(path = "updates.html")]
+struct UpdatesPage {
+    title: &'static str,
+    active: &'static str,
+    opts: OptsView,
+    arg_error: Option<ArgErrView>,
+    plan_cmd: String,
+    has_plan: bool,
+    plan_error: String,
+    rows: Vec<PlanRow>,
+    summary: PlanSummary,
+    news_known: bool,
+    news_count: usize,
+    notice: String,
+}
+
+async fn news_count() -> Option<usize> {
+    let (status, body) = api::news().await;
+    if status != StatusCode::OK {
+        return None;
+    }
+    body.0
+        .get("count")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize)
+}
+
+async fn compute_plan(state: &AppState, tail: &[String]) -> Result<Vec<pretend::Entry>, String> {
+    let mut argv = vec![state.config.portuale_bin.clone()];
+    argv.extend(tail.iter().cloned());
+    argv.push("--json".to_owned());
+    match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+        Err(e) => Err(format!("backend non disponibile: {e}")),
+        Ok(out) if out.exit != 0 => Err(format!("pretend fallito (exit {})", out.exit)),
+        Ok(out) => pretend::parse_entries(&out.stdout)
+            .map_err(|e| format!("output pretend illeggibile: {e}")),
+    }
+}
+
+async fn render_updates(
+    state: &AppState,
+    opts: Result<UpdateOpts, (InvalidArg, UpdateOpts)>,
+    notice: String,
+) -> String {
+    let (opts, arg_error) = match opts {
+        Ok(o) => (o, None),
+        Err((e, o)) => (o, Some(ArgErrView::from(&e))),
+    };
+    // `emerge -puDN [options] [extra] @world` (the pinned plan argv).
+    let mut tail = vec!["emerge".to_owned()];
+    tail.extend(opts.argv_tail(true));
+    tail.push("@world".to_owned());
+    let plan_cmd = format!("portuale {}", tail.join(" "));
+
+    let (plan, news) = if arg_error.is_none() {
+        tokio::join!(compute_plan(state, &tail), news_count())
+    } else {
+        (
+            Err("Piano non ricalcolato: correggi gli argomenti extra.".to_owned()),
+            news_count().await,
+        )
+    };
+    let (has_plan, plan_error, entries) = match plan {
+        Ok(entries) => (true, String::new(), entries),
+        Err(e) => (false, e, Vec::new()),
+    };
+    let (rows, summary) = plan_rows(entries);
+    render_html(UpdatesPage {
+        title: "Aggiornamenti",
+        active: "updates",
+        opts: OptsView::from(&opts),
+        arg_error,
+        plan_cmd,
+        has_plan,
+        plan_error,
+        rows,
+        summary,
+        news_known: news.is_some(),
+        news_count: news.unwrap_or(0),
+        notice,
+    })
+}
+
+/// Options from a string map; on invalid extra text keep the checkbox
+/// state so the form refills, with the error.
+fn opts_from_map(map: &HashMap<String, String>) -> Result<UpdateOpts, (InvalidArg, UpdateOpts)> {
+    let lookup = |k: &str| map.get(k).map(|v| Value::String(v.clone()));
+    UpdateOpts::from_lookup(lookup).map_err(|e| {
+        // Same switches, no extra: rebuild without the free text.
+        let mut m = map.clone();
+        let text = m.remove("extra").unwrap_or_default();
+        let mut o = UpdateOpts::from_lookup(|k| m.get(k).map(|v| Value::String(v.clone())))
+            .unwrap_or_default();
+        o.extra_text = text;
+        (e, o)
+    })
+}
+
+async fn updates_page(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let opts = opts_from_map(&params);
+    let status = if opts.is_err() {
+        StatusCode::UNPROCESSABLE_ENTITY
+    } else {
+        StatusCode::OK
+    };
+    (
+        status,
+        Html(render_updates(&state, opts, String::new()).await),
+    )
+        .into_response()
+}
+
+/// `POST /updates`: validate the options (and the free field) and start
+/// the update job, then go to its queue page; invalid input re-renders the
+/// page with the message under the field (422), nothing is started.
+async fn updates_start(
+    State(state): State<AppState>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let opts = match opts_from_map(&form) {
+        Ok(o) => o,
+        Err(err) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Html(render_updates(&state, Err(err), String::new()).await),
+            )
+                .into_response();
+        }
+    };
+    let target = match form.get("target").map(String::as_str).unwrap_or("world") {
+        "system" => "@system".to_owned(),
+        "world" | "" => "@world".to_owned(),
+        atom => match validate::validate_atom(atom) {
+            Ok(atom) => atom,
+            Err(e) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Html(render_updates(&state, Ok(opts), e).await),
+                )
+                    .into_response();
+            }
+        },
+    };
+    let mut argv = vec![state.config.portuale_bin.clone(), "emerge".to_owned()];
+    argv.extend(opts.argv_tail(false));
+    argv.push(target);
+    let id = state.jobs.create("update", argv);
+    Redirect::to(&format!("/queue?job={id}")).into_response()
+}
+
+async fn updates_sync(State(state): State<AppState>) -> Response {
+    let id = state.jobs.create(
+        "sync",
+        vec![
+            state.config.portuale_bin.clone(),
+            "emerge".to_owned(),
+            "--sync".to_owned(),
+        ],
+    );
+    Redirect::to(&format!("/queue?job={id}")).into_response()
+}
+
+// ---------------------------------------------------------------------
+// Coda
+// ---------------------------------------------------------------------
+
+fn status_view(s: Status) -> (&'static str, &'static str) {
+    match s {
+        Status::Queued => ("in attesa", "ops-st ops-st-q"),
+        Status::Running => ("in esecuzione", "ops-st ops-st-run"),
+        Status::Done => ("completato", "ops-st ops-st-ok"),
+        Status::Failed => ("fallito", "ops-st ops-st-ko"),
+        Status::Cancelled => ("annullato", "ops-st ops-st-q"),
+    }
+}
+
+struct JobItem {
+    id: String,
+    label: String,
+    status_label: &'static str,
+    status_cls: &'static str,
+    meta: String,
+    selected: bool,
+}
+
+fn job_item(job: &Job, selected: &str) -> JobItem {
+    let (status_label, status_cls) = status_view(job.status);
+    let meta = match (job.status, job.exit_code) {
+        (Status::Failed, Some(code)) => format!("{} · exit {code}", fmt_ts(job.created_at)),
+        _ => fmt_ts(job.created_at),
+    };
+    JobItem {
+        id: job.id.clone(),
+        label: display_argv(&job.argv),
+        status_label,
+        status_cls,
+        meta,
+        selected: job.id == selected,
+    }
+}
+
+#[derive(Template)]
+#[template(path = "queue_list.html")]
+struct QueueListTpl {
+    active: Vec<JobItem>,
+    queued: Vec<JobItem>,
+    history: Vec<JobItem>,
+}
+
+fn render_queue_list(state: &AppState, selected: &str) -> String {
+    let jobs = state.jobs.list();
+    let mut active = Vec::new();
+    let mut queued = Vec::new();
+    let mut history = Vec::new();
+    for job in jobs.iter().rev() {
+        let item = job_item(job, selected);
+        match job.status {
+            Status::Running => active.push(item),
+            Status::Queued => queued.push(item),
+            _ if history.len() < 30 => history.push(item),
+            _ => {}
+        }
+    }
+    // The queue is FIFO: show the next job to run first.
+    queued.reverse();
+    render_html(QueueListTpl {
+        active,
+        queued,
+        history,
+    })
+}
+
+/// Default selection: the running job, else the next queued one, else
+/// the most recent finished one.
+fn default_job(state: &AppState) -> String {
+    let jobs = state.jobs.list();
+    jobs.iter()
+        .find(|j| j.status == Status::Running)
+        .or_else(|| jobs.iter().find(|j| j.status == Status::Queued))
+        .or_else(|| jobs.last())
+        .map(|j| j.id.clone())
+        .unwrap_or_default()
+}
+
+#[derive(Template)]
+#[template(path = "queue_job.html")]
+struct QueueJobTpl {
+    id: String,
+    short_id: String,
+    argv_line: String,
+    kind: String,
+    status_label: &'static str,
+    status_cls: &'static str,
+    created: String,
+    exit_code: String,
+    running: bool,
+    queued: bool,
+    done: bool,
+    failed: bool,
+    cancelled: bool,
+    active: bool,
+    can_retry: bool,
+    config_link: bool,
+}
+
+fn render_queue_job(job: &Job) -> String {
+    let (status_label, status_cls) = status_view(job.status);
+    let terminal = job.status.is_terminal();
+    render_html(QueueJobTpl {
+        id: job.id.clone(),
+        short_id: job.id.chars().take(10).collect(),
+        argv_line: display_argv(&job.argv),
+        kind: job.kind.clone(),
+        status_label,
+        status_cls,
+        created: fmt_ts(job.created_at),
+        exit_code: job.exit_code.map(|c| c.to_string()).unwrap_or_default(),
+        running: job.status == Status::Running,
+        queued: job.status == Status::Queued,
+        done: job.status == Status::Done,
+        failed: job.status == Status::Failed,
+        cancelled: job.status == Status::Cancelled,
+        active: !terminal,
+        can_retry: terminal && !job.kind.starts_with("config-") && !job.argv.is_empty(),
+        config_link: job.status == Status::Done && job.kind == "update",
+    })
+}
+
+#[derive(Template)]
+#[template(path = "queue.html")]
+struct QueuePage {
+    title: &'static str,
+    active: &'static str,
+    list_html: String,
+    job_html: String,
+    id: String,
+    missing: String,
+}
+
+async fn queue_page(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let requested = params.get("job").map(|s| s.trim().to_owned());
+    let (selected, job, missing) = match requested.filter(|s| !s.is_empty()) {
+        Some(id) => match state.jobs.get(&id) {
+            Some(job) => (id, Some(job), String::new()),
+            None => (String::new(), None, id),
+        },
+        None => {
+            let id = default_job(&state);
+            let job = state.jobs.get(&id);
+            (id, job, String::new())
+        }
+    };
+    let status = if missing.is_empty() {
+        StatusCode::OK
+    } else {
+        StatusCode::NOT_FOUND
+    };
+    let page = QueuePage {
+        title: "Coda",
+        active: "queue",
+        list_html: render_queue_list(&state, &selected),
+        job_html: job.as_ref().map(render_queue_job).unwrap_or_default(),
+        id: if job.is_some() {
+            selected
+        } else {
+            String::new()
+        },
+        missing,
+    };
+    (status, Html(render_html(page))).into_response()
+}
+
+async fn fragment_queue_list(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Html<String> {
+    let selected = params.get("job").cloned().unwrap_or_default();
+    Html(render_queue_list(&state, &selected))
+}
+
+async fn fragment_queue_job(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let id = params.get("job").cloned().unwrap_or_default();
+    match state.jobs.get(&id) {
+        Some(job) => Html(render_queue_job(&job)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Html("<p class=\"error\">Job non trovato.</p>".to_owned()),
+        )
+            .into_response(),
+    }
+}
+
+async fn queue_cancel(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    if state.jobs.get(&id).is_none() {
+        return (
+            StatusCode::NOT_FOUND,
+            Html("<p>Job non trovato.</p>".to_owned()),
+        )
+            .into_response();
+    }
+    // Already-terminal jobs are a harmless no-op: the page just reloads.
+    state.jobs.cancel(&id);
+    Redirect::to(&format!("/queue?job={id}")).into_response()
+}
+
+/// Retry re-queues the stored argv (it was validated when the job was
+/// first created) as a new job, leaving the old one in the history.
+async fn queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let Some(job) = state.jobs.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Html("<p>Job non trovato.</p>".to_owned()),
+        )
+            .into_response();
+    };
+    if !job.status.is_terminal() || job.kind.starts_with("config-") || job.argv.is_empty() {
+        return (
+            StatusCode::CONFLICT,
+            Html("<p>Questo job non si può ripetere.</p>".to_owned()),
+        )
+            .into_response();
+    }
+    let new_id = state.jobs.create(job.kind, job.argv);
+    Redirect::to(&format!("/queue?job={new_id}")).into_response()
+}
+
+async fn queue_log(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let Some(path) = state.jobs.log_path(&id) else {
+        return (StatusCode::NOT_FOUND, "job non trovato\n").into_response();
+    };
+    let bytes = std::fs::read(path).unwrap_or_default();
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{id}.log\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+// ---------------------------------------------------------------------
+// Configurazione
+// ---------------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    World,
+    Use,
+    News,
+    Files,
+}
+
+impl Section {
+    fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("use") => Self::Use,
+            Some("news") => Self::News,
+            Some("files") => Self::Files,
+            _ => Self::World,
+        }
+    }
+}
+
+struct WorldRow {
+    atom: String,
+    removable: bool,
+}
+
+struct UseRow {
+    atom: String,
+    flags: String,
+    file: String,
+    removable: bool,
+}
+
+struct NewsRow {
+    id: u64,
+    date: String,
+    title: String,
+}
+
+struct DiffLine {
+    cls: &'static str,
+    text: String,
+}
+
+struct CfgFile {
+    target: String,
+    pending: String,
+    is_new: bool,
+    diff: Vec<DiffLine>,
+}
+
+#[derive(Template)]
+#[template(path = "config.html")]
+struct ConfigPage {
+    title: &'static str,
+    active: &'static str,
+    world_on: bool,
+    use_on: bool,
+    news_on: bool,
+    files_on: bool,
+    news_count: usize,
+    files_count: usize,
+    flash_ok: String,
+    flash_err: String,
+    world: Vec<WorldRow>,
+    use_rows: Vec<UseRow>,
+    use_is_dir: bool,
+    use_path: String,
+    news_available: bool,
+    news: Vec<NewsRow>,
+    cfg_files: Vec<CfgFile>,
+}
+
+/// Directories scanned for pending `._cfgNNNN_*` updates
+/// (`PONTE_CONFIG_PROTECT`, colon-separated; default `/etc`).
+fn config_protect_dirs() -> Vec<PathBuf> {
+    std::env::var("PONTE_CONFIG_PROTECT")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "/etc".to_owned())
+        .split(':')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// `._cfg0000_sshd_config` → `sshd_config`.
+fn cfg_target_name(file: &str) -> Option<&str> {
+    let rest = file.strip_prefix("._cfg")?;
+    let (num, name) = rest.split_once('_')?;
+    (num.len() == 4 && num.chars().all(|c| c.is_ascii_digit()) && !name.is_empty()).then_some(name)
+}
+
+/// Find pending config updates (bounded depth and count; symlinks are
+/// never followed).
+fn find_pending_cfg(roots: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
+    fn walk(dir: &FsPath, depth: usize, out: &mut Vec<(PathBuf, PathBuf)>) {
+        if depth > 6 || out.len() >= 100 {
+            return;
+        }
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = read.filter_map(Result::ok).collect();
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for entry in entries {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if kind.is_dir() {
+                walk(&entry.path(), depth + 1, out);
+            } else if kind.is_file()
+                && let Some(target) = cfg_target_name(&name)
+            {
+                out.push((dir.join(target), entry.path()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        walk(root, 0, &mut out);
+    }
+    out
+}
+
+async fn load_cfg_files(limit_diffs: bool) -> Vec<CfgFile> {
+    let mut files = Vec::new();
+    for (target, pending) in find_pending_cfg(&config_protect_dirs()) {
+        let is_new = !target.exists();
+        let mut diff = Vec::new();
+        if !limit_diffs && !is_new {
+            let argv = vec![
+                "diff".to_owned(),
+                "-u".to_owned(),
+                "--".to_owned(),
+                target.to_string_lossy().into_owned(),
+                pending.to_string_lossy().into_owned(),
+            ];
+            // `diff` exits 1 when the files differ: still a result.
+            if let Ok(out) = cli::run_read(&argv, 10_000).await {
+                diff = out
+                    .stdout
+                    .lines()
+                    .filter(|l| !l.starts_with("--- ") && !l.starts_with("+++ "))
+                    .take(300)
+                    .map(|l| DiffLine {
+                        cls: match l.as_bytes().first() {
+                            Some(b'+') => "ops-d-a",
+                            Some(b'-') => "ops-d-r",
+                            Some(b'@') => "ops-d-h",
+                            _ => "",
+                        },
+                        text: l.to_owned(),
+                    })
+                    .collect();
+            }
+        }
+        files.push(CfgFile {
+            target: target.to_string_lossy().into_owned(),
+            pending: pending.to_string_lossy().into_owned(),
+            is_new,
+            diff,
+        });
+    }
+    files
+}
+
+/// Meaningful lines of a `package.*` file or directory with the file each
+/// comes from; blank lines and `#` comments skipped.
+fn read_package_lines(path: &FsPath) -> (Vec<(String, String)>, bool) {
+    let is_dir = path.is_dir();
+    let files: Vec<PathBuf> = if is_dir {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(path)
+            .map(|rd| {
+                rd.filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| p.is_file())
+                    .collect()
+            })
+            .unwrap_or_default();
+        v.sort();
+        v
+    } else {
+        vec![path.to_path_buf()]
+    };
+    let mut out = Vec::new();
+    for file in files {
+        let label = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let label = if is_dir {
+            format!(
+                "{}/{label}",
+                path.file_name()
+                    .map(|n| n.to_string_lossy())
+                    .unwrap_or_default()
+            )
+        } else {
+            label
+        };
+        let content = std::fs::read_to_string(&file).unwrap_or_default();
+        for line in content.lines().map(str::trim) {
+            if !line.is_empty() && !line.starts_with('#') && out.len() < 500 {
+                out.push((label.clone(), line.to_owned()));
+            }
+        }
+    }
+    (out, is_dir)
+}
+
+#[derive(Default)]
+struct Flash {
+    ok: String,
+    err: String,
+}
+
+async fn render_config(state: &AppState, section: Section, flash: Flash) -> String {
+    let (news_res, cfg_files) =
+        tokio::join!(api::news(), load_cfg_files(section != Section::Files));
+    let (news_status, news_body) = news_res;
+    let news_available = news_status == StatusCode::OK;
+    let news: Vec<NewsRow> = if news_available {
+        news_body
+            .0
+            .get("items")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|i| NewsRow {
+                        id: i.get("id").and_then(Value::as_u64).unwrap_or(0),
+                        date: i
+                            .get("date")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        title: i
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    // Same blank/`#`-comment skipping as `api::world`; an unreadable file
+    // renders an empty list (the add form still works: the API creates it).
+    let world: Vec<WorldRow> = std::fs::read_to_string(&state.config.world_file)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| WorldRow {
+            atom: line.to_owned(),
+            removable: validate::validate_atom(line).is_ok(),
+        })
+        .collect();
+
+    let (lines, use_is_dir) = read_package_lines(&state.config.use_file);
+    let use_rows = lines
+        .into_iter()
+        .map(|(file, line)| {
+            let (atom, flags) = match line.split_once(char::is_whitespace) {
+                Some((a, f)) => (a.to_owned(), f.trim().to_owned()),
+                None => (line.clone(), String::new()),
+            };
+            let removable = !use_is_dir
+                && validate::validate_atom(&atom).is_ok()
+                && validate::validate_config_value("use", &flags).is_ok();
+            UseRow {
+                atom,
+                flags,
+                file,
+                removable,
+            }
+        })
+        .collect();
+
+    render_html(ConfigPage {
+        title: "Configurazione",
+        active: "config",
+        world_on: section == Section::World,
+        use_on: section == Section::Use,
+        news_on: section == Section::News,
+        files_on: section == Section::Files,
+        news_count: news.len(),
+        files_count: cfg_files.len(),
+        flash_ok: flash.ok,
+        flash_err: flash.err,
+        world,
+        use_rows,
+        use_is_dir,
+        use_path: state.config.use_file.to_string_lossy().into_owned(),
+        news_available,
+        news,
+        cfg_files: if section == Section::Files {
+            cfg_files
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+async fn config_page(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Html<String> {
+    let section = Section::parse(params.get("s").map(String::as_str));
+    Html(render_config(&state, section, Flash::default()).await)
+}
+
+fn api_message(body: &Value) -> String {
+    body.get("error")
+        .and_then(|e| e.get("message"))
+        .and_then(Value::as_str)
+        .unwrap_or("operazione rifiutata")
+        .to_owned()
+}
+
+/// Turn an API answer into the flash message and the page status.
+fn flash_from(status: StatusCode, body: &Value, ok_msg: String) -> (StatusCode, Flash) {
+    if status == StatusCode::ACCEPTED {
+        (
+            StatusCode::OK,
+            Flash {
+                ok: ok_msg,
+                err: String::new(),
+            },
+        )
+    } else {
+        (
+            status,
+            Flash {
+                ok: String::new(),
+                err: api_message(body),
+            },
+        )
+    }
+}
+
+/// `POST /config/world` with `add` or `remove`: the atomic world-file
+/// edit of `POST /api/v1/config/world`, re-rendering the page.
+async fn config_world_post(
+    State(state): State<AppState>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let add = form.get("add").cloned();
+    let remove = form.get("remove").cloned();
+    let ok_msg = match (&add, &remove) {
+        (Some(a), _) if !a.trim().is_empty() => format!("Aggiunto al world: {}", a.trim()),
+        (_, Some(r)) if !r.trim().is_empty() => format!("Tolto dal world: {}", r.trim()),
+        _ => String::new(),
+    };
+    let (status, body) = api::config_world(
+        State(state.clone()),
+        JsonOrForm(api::WorldBody { add, remove }),
+    )
+    .await;
+    let (status, flash) = flash_from(status, &body.0, ok_msg);
+    (
+        status,
+        Html(render_config(&state, Section::World, flash).await),
+    )
+        .into_response()
+}
+
+/// `POST /config/use` with `atom`, `value` (and `remove=on` to delete the
+/// exact line): the atomic append/remove of `POST /api/v1/config/use`.
+async fn config_use_post(
+    State(state): State<AppState>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let atom = form.get("atom").cloned().unwrap_or_default();
+    let value = form.get("value").cloned().unwrap_or_default();
+    let removing = form.get("remove").is_some_and(|v| v == "on" || v == "true");
+    let ok_msg = format!(
+        "{} {} {}",
+        if removing {
+            "Eliminata la riga"
+        } else {
+            "Aggiunta la riga"
+        },
+        atom.trim(),
+        value.trim()
+    );
+    let body = api::ConfigValueBody {
+        atom,
+        value,
+        remove: removing.then_some(Value::Bool(true)),
+    };
+    let (status, body) = api::config_use(State(state.clone()), JsonOrForm(body)).await;
+    let (status, flash) = flash_from(status, &body.0, ok_msg);
+    (
+        status,
+        Html(render_config(&state, Section::Use, flash).await),
+    )
+        .into_response()
+}

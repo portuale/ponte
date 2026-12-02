@@ -1,18 +1,28 @@
 {% extends "shell.html" %}
 {% block content %}
+<div class="ops-queue">
+<aside aria-label="Job" class="ops-queue-side">
 <h1>Coda</h1>
-<div id="jobs" hx-get="/fragments/jobs" hx-trigger="every 2s" hx-swap="innerHTML">
-{{ jobs_html|safe }}
+<div id="queue-list" hx-get="/fragments/queue-list?job={{ id }}" hx-trigger="every 3s" hx-swap="innerHTML">
+{{ list_html|safe }}
 </div>
-<section aria-label="Log live">
-<h2>Log live</h2>
-{% if has_job %}
-<div hx-ext="sse" sse-connect="/api/v1/events?job={{ job_id }}&offset=0" sse-swap="message" hx-swap="beforeend">
-<p>Streaming <code>{{ job_id }}</code>…</p>
-</div>
-<p><a href="/api/v1/jobs/{{ job_id }}/log?offset=0">polling fallback (log JSON)</a></p>
+</aside>
+<section id="job" aria-label="Dettaglio job" class="ops-queue-main">
+{% if missing != "" %}
+<p class="error" role="alert">Job non trovato: <code>{{ missing }}</code>.</p>
+{% endif %}
+{% if id == "" %}
+<p class="muted">Nessun job selezionato. Le operazioni avviate dalle altre pagine compaiono qui.</p>
 {% else %}
-<p>Seleziona “Log” su un job per seguirne l'output live.</p>
+{{ job_html|safe }}
+<div role="tablist" aria-label="Viste del job" class="ops-tabs">
+<button class="ops-tab on" role="tab" type="button" aria-selected="true">Log</button>
+<button class="ops-tab" role="tab" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Pacchetti <span class="tg tg-soon">richiede portuale-agent</span></button>
+<button class="ops-tab" role="tab" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Messaggi elog <span class="tg tg-soon">richiede portuale-agent</span></button>
+</div>
+<ponte-log job="{{ id }}" aria-label="Output del job"></ponte-log>
+<noscript><p><a href="/queue/{{ id }}/log">Apri il log completo</a> (senza JavaScript il log live non si aggiorna).</p></noscript>
 {% endif %}
 </section>
+</div>
 {% endblock %}

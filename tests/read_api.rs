@@ -345,6 +345,14 @@ async fn openapi_lists_every_mounted_route() {
         "/fragments/queue-dock",
         "/static/ponte.js",
         "/static/xterm.js",
+        "/updates/sync",
+        "/queue/{id}/cancel",
+        "/queue/{id}/retry",
+        "/queue/{id}/log",
+        "/fragments/queue-list",
+        "/fragments/queue-job",
+        "/config/world",
+        "/config/use",
     ] {
         assert!(paths.contains_key(route), "openapi missing {route}");
     }

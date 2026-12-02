@@ -31,9 +31,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/", get(discover))
         .route("/discover", get(discover))
         .route("/installed", get(installed))
-        .route("/updates", get(updates))
-        .route("/queue", get(queue))
-        .route("/config", get(config))
+        .route("/packages/{cat}/{pkg}", get(crate::catalog::package_page))
         .route("/tools", get(tools))
         .route("/shell", get(terminal))
         .route("/fragments/queue-dock", get(fragment_queue_dock))
@@ -127,13 +125,13 @@ async fn sse_js() -> (
 
 /// Every template renders infallibly by construction; a failure degrades
 /// to an empty string (the page shell with its sidebar still goes out).
-fn render_html(t: impl Template) -> String {
+pub(crate) fn render_html(t: impl Template) -> String {
     t.render().unwrap_or_default()
 }
 
 /// 409-style hint shared by every eix-backed fragment/page (spec §2: the
 /// UI shows the hint to run `eix-update` when the cache is absent).
-fn eix_cache_error(state: &AppState) -> Option<String> {
+pub(crate) fn eix_cache_error(state: &AppState) -> Option<String> {
     if std::fs::metadata(state.config.eix_cache()).is_ok() {
         None
     } else {
@@ -157,10 +155,18 @@ struct SearchRow {
     versions: String,
     installed: String,
     description: String,
+    /// `none` / `inst` / `upd` (best available differs from installed).
+    state: &'static str,
 }
 
 fn search_row(item: eix::SearchItem) -> SearchRow {
+    let state = match (item.installed.last(), item.versions.last()) {
+        (None, _) => "none",
+        (Some(i), Some(best)) if i != best => "upd",
+        _ => "inst",
+    };
     SearchRow {
+        state,
         cp: format!("{}/{}", item.category, item.package),
         versions: item.versions.join(", "),
         installed: if item.installed.is_empty() {
@@ -249,44 +255,43 @@ struct PackageDetailTpl {
     description: String,
     versions: String,
     installed: String,
+    best: String,
+    is_installed: bool,
+    in_world: bool,
     has_error: bool,
     error: String,
+    has_preview: bool,
+    preview: Vec<String>,
+    preview_error: String,
 }
 
 /// Detail panel: always renders the Installa/Rimuovi plain `POST` forms
 /// (no-JS degradation) with an error note on top when the backend fails.
+/// On success it adds the `emerge --pretend` preview (`catalog`).
 async fn render_package_detail(state: &AppState, cp: &str) -> String {
-    let tpl = |has_error: bool,
-               error: String,
-               description: String,
-               versions: String,
-               installed: String| {
-        render_html(PackageDetailTpl {
-            cp: cp.to_owned(),
-            description,
-            versions,
-            installed,
-            has_error,
-            error,
-        })
+    let mut tpl = PackageDetailTpl {
+        cp: cp.to_owned(),
+        description: String::new(),
+        versions: String::new(),
+        installed: "—".to_owned(),
+        best: String::new(),
+        is_installed: false,
+        in_world: crate::catalog::world_set(state).contains(cp),
+        has_error: false,
+        error: String::new(),
+        has_preview: false,
+        preview: Vec::new(),
+        preview_error: String::new(),
     };
     if let Err(e) = validate::validate_atom(cp) {
-        return tpl(
-            true,
-            e,
-            String::new(),
-            String::new(),
-            "sconosciuta".to_owned(),
-        );
+        tpl.has_error = true;
+        tpl.error = e;
+        return render_html(tpl);
     }
     if let Some(err) = eix_cache_error(state) {
-        return tpl(
-            true,
-            err,
-            String::new(),
-            String::new(),
-            "sconosciuta".to_owned(),
-        );
+        tpl.has_error = true;
+        tpl.error = err;
+        return render_html(tpl);
     }
     // Pinned argv mirrors `api::detail`: `sestante eix --json --exact <cp>`.
     let argv = vec![
@@ -299,41 +304,37 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
     let out = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
         Ok(out) => out,
         Err(e) => {
-            return tpl(
-                true,
-                format!("backend non disponibile: {e}"),
-                String::new(),
-                String::new(),
-                "sconosciuta".to_owned(),
-            );
+            tpl.has_error = true;
+            tpl.error = format!("backend non disponibile: {e}");
+            return render_html(tpl);
         }
     };
     if out.exit != 0 {
-        return tpl(
-            true,
-            format!("eix fallito (exit {})", out.exit),
-            String::new(),
-            String::new(),
-            "sconosciuta".to_owned(),
-        );
+        tpl.has_error = true;
+        tpl.error = format!("eix fallito (exit {})", out.exit);
+        return render_html(tpl);
     }
     match eix::parse_detail(&out.stdout, cp) {
-        Ok(d) => tpl(
-            false,
-            String::new(),
-            d.description.unwrap_or_default(),
-            d.available_versions.join(", "),
-            d.installed_version
-                .unwrap_or_else(|| "sconosciuta".to_owned()),
-        ),
-        Err(e) => tpl(
-            true,
-            e,
-            String::new(),
-            String::new(),
-            "sconosciuta".to_owned(),
-        ),
+        Ok(d) => {
+            tpl.description = d.description.unwrap_or_default();
+            tpl.best = d.available_versions.last().cloned().unwrap_or_default();
+            tpl.versions = d.available_versions.join(", ");
+            tpl.is_installed = d.installed_version.is_some();
+            tpl.installed = d.installed_version.unwrap_or_else(|| "—".to_owned());
+            match crate::catalog::pretend_preview(state, cp).await {
+                Ok(lines) => {
+                    tpl.has_preview = true;
+                    tpl.preview = lines;
+                }
+                Err(e) => tpl.preview_error = e,
+            }
+        }
+        Err(e) => {
+            tpl.has_error = true;
+            tpl.error = e;
+        }
     }
+    render_html(tpl)
 }
 
 async fn fragment_package_detail(
@@ -439,6 +440,7 @@ struct InstalledRowsTpl {
 struct InstalledRow {
     cp: String,
     version: String,
+    in_world: bool,
 }
 
 async fn render_installed_rows(state: &AppState) -> String {
@@ -473,13 +475,18 @@ async fn render_installed_rows(state: &AppState) -> String {
             error: format!("eix fallito (exit {})", out.exit),
         });
     }
+    let world = crate::catalog::world_set(state);
     match eix::parse_search(&out.stdout) {
         Ok(items) => render_html(InstalledRowsTpl {
             rows: items
                 .into_iter()
-                .map(|item| InstalledRow {
-                    cp: format!("{}/{}", item.category, item.package),
-                    version: item.installed.first().cloned().unwrap_or_default(),
+                .map(|item| {
+                    let cp = format!("{}/{}", item.category, item.package);
+                    InstalledRow {
+                        in_world: world.contains(&cp),
+                        cp,
+                        version: item.installed.first().cloned().unwrap_or_default(),
+                    }
                 })
                 .collect(),
             has_error: false,
@@ -614,70 +621,7 @@ async fn installed(State(state): State<AppState>) -> Html<String> {
     }))
 }
 
-#[derive(Template)]
-#[template(path = "updates.html")]
-struct UpdatesPage {
-    title: &'static str,
-    active: &'static str,
-    rows: String,
-}
-
-async fn updates(State(state): State<AppState>) -> Html<String> {
-    Html(render_html(UpdatesPage {
-        title: "Aggiornamenti",
-        active: "updates",
-        rows: render_updates_rows(&state).await,
-    }))
-}
-
-#[derive(Template)]
-#[template(path = "queue.html")]
-struct QueuePage {
-    title: &'static str,
-    active: &'static str,
-    jobs_html: String,
-    has_job: bool,
-    job_id: String,
-}
-
-async fn queue(
-    State(state): State<AppState>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Html<String> {
-    let job_id = params.get("job").cloned().unwrap_or_default();
-    Html(render_html(QueuePage {
-        title: "Coda",
-        active: "queue",
-        jobs_html: render_jobs(&state),
-        has_job: !job_id.trim().is_empty(),
-        job_id,
-    }))
-}
-
-#[derive(Template)]
-#[template(path = "config.html")]
-struct ConfigPage {
-    title: &'static str,
-    active: &'static str,
-    world: Vec<String>,
-}
-
-async fn config(State(state): State<AppState>) -> Html<String> {
-    // Same blank/`#`-comment skipping as `api::world`; an unreadable file
-    // renders an empty list (the forms still work: the API creates it).
-    let world = std::fs::read_to_string(&state.config.world_file)
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(ToString::to_string)
-        .collect();
-    Html(render_html(ConfigPage {
-        title: "Config",
-        active: "config",
-        world,
-    }))
-}
+// `/updates`, `/queue` and `/config` live in `pages_ops.rs`.
 
 // Queue dock (bottom bar of every page): polled summary of the job list.
 

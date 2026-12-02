@@ -6,18 +6,34 @@
 {% if description != "" %}
 <p>{{ description }}</p>
 {% endif %}
-<p>Versioni: {{ versions }}</p>
-<p>Installata: {{ installed }}</p>
+<dl class="facts">
+<div><dt>Installato</dt><dd class="mono">{{ installed }}</dd></div>
+<div><dt>Migliore disponibile</dt><dd class="mono">{{ best }}</dd></div>
+<div><dt>Nel world</dt><dd>{% if in_world %}sì{% else %}no{% endif %}</dd></div>
+</dl>
+<p class="muted small">Versioni: {{ versions }}</p>
+<div class="cmdbox">
+<span class="muted small">Anteprima (emerge --pretend, senza root)</span>
+{% if has_preview %}
+{% if preview.is_empty() %}<span class="mono small">niente da fare</span>{% endif %}
+{% for l in preview %}<span class="mono small">{{ l }}</span>{% endfor %}
+{% else %}
+<span class="muted small">{{ preview_error }}</span>
 {% endif %}
+</div>
+{% endif %}
+<div class="actions">
 <form method="post" action="/api/v1/operations/install"
       hx-post="/api/v1/operations/install" hx-swap="none">
 <input type="hidden" name="atom" value="{{ cp }}" />
 <label class="inline"><input type="checkbox" name="usepkg" value="true" /> binpkg</label>
-<button type="submit">Installa</button>
+<button class="btn primary" type="submit">{% if is_installed && best != "" && best != installed %}Aggiorna{% else if is_installed %}Reinstalla{% else %}Installa{% endif %}</button>
 </form>
 <form method="post" action="/api/v1/operations/remove"
       hx-post="/api/v1/operations/remove" hx-swap="none">
 <input type="hidden" name="atom" value="{{ cp }}" />
-<button type="submit">Rimuovi</button>
+<button class="btn danger" type="submit">Rimuovi</button>
 </form>
+<a href="/packages/{{ cp }}">Tutti i dettagli</a>
+</div>
 </div>

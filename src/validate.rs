@@ -117,6 +117,449 @@ fn is_keyword_token(tok: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c) || c == '*')
 }
 
+// ---------------------------------------------------------------------
+// Free-text extra arguments (architecture §2.1): shell-words tokenizer
+// plus a per-class option validator. The text comes from the browser, so
+// nothing here may be trusted: no expansion, no shell, every token is
+// checked against an allowlist before it can reach an argv.
+// ---------------------------------------------------------------------
+
+/// Maximum number of tokens and bytes per token accepted from the field.
+const MAX_EXTRA_TOKENS: usize = 64;
+const MAX_TOKEN_LEN: usize = 256;
+/// `--jobs` ceiling (the agent will make this configurable).
+pub const MAX_JOBS: u32 = 64;
+
+/// A rejected extra-argument token: `{error: invalid_arg, index, token,
+/// reason}` in the API, an inline message under the field in the UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidArg {
+    pub index: usize,
+    pub token: String,
+    pub reason: String,
+}
+
+impl InvalidArg {
+    fn new(index: usize, token: &str, reason: impl Into<String>) -> Self {
+        Self {
+            index,
+            token: token.to_owned(),
+            reason: reason.into(),
+        }
+    }
+
+    /// Human message for the UI and the API `message` field.
+    pub fn message(&self) -> String {
+        format!(
+            "argomento {} ({:?}) non valido: {}",
+            self.index + 1,
+            self.token,
+            self.reason
+        )
+    }
+}
+
+/// Split `text` into tokens with shell-words rules and nothing else:
+/// whitespace separates; `'…'` is literal; inside `"…"` a backslash
+/// escapes only `"` and `\`; outside quotes a backslash escapes the next
+/// char. There is NO expansion (`$VAR`, `~`, globs, backticks, `$( )`
+/// stay literal) and `; | & >` are ordinary characters that the
+/// validator then rejects.
+pub fn split_words(text: &str) -> Result<Vec<String>, InvalidArg> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut cur));
+                    in_token = false;
+                }
+            }
+            '\'' => {
+                in_token = true;
+                loop {
+                    match chars.next() {
+                        Some('\'') => break,
+                        Some(ch) => cur.push(ch),
+                        None => {
+                            return Err(InvalidArg::new(
+                                tokens.len(),
+                                &cur,
+                                "apice singolo non chiuso",
+                            ));
+                        }
+                    }
+                }
+            }
+            '"' => {
+                in_token = true;
+                loop {
+                    match chars.next() {
+                        Some('"') => break,
+                        Some('\\') => match chars.peek() {
+                            Some(&n) if n == '"' || n == '\\' => {
+                                cur.push(n);
+                                chars.next();
+                            }
+                            _ => cur.push('\\'),
+                        },
+                        Some(ch) => cur.push(ch),
+                        None => {
+                            return Err(InvalidArg::new(
+                                tokens.len(),
+                                &cur,
+                                "doppio apice non chiuso",
+                            ));
+                        }
+                    }
+                }
+            }
+            '\\' => {
+                in_token = true;
+                match chars.next() {
+                    Some(n) => cur.push(n),
+                    None => {
+                        return Err(InvalidArg::new(
+                            tokens.len(),
+                            &cur,
+                            "backslash finale senza carattere",
+                        ));
+                    }
+                }
+            }
+            c => {
+                in_token = true;
+                cur.push(c);
+            }
+        }
+        if tokens.len() > MAX_EXTRA_TOKENS {
+            return Err(InvalidArg::new(
+                MAX_EXTRA_TOKENS,
+                "",
+                format!("troppi argomenti (massimo {MAX_EXTRA_TOKENS})"),
+            ));
+        }
+    }
+    if in_token {
+        tokens.push(cur);
+    }
+    if tokens.len() > MAX_EXTRA_TOKENS {
+        return Err(InvalidArg::new(
+            MAX_EXTRA_TOKENS,
+            "",
+            format!("troppi argomenti (massimo {MAX_EXTRA_TOKENS})"),
+        ));
+    }
+    Ok(tokens)
+}
+
+#[derive(Clone, Copy)]
+enum Val {
+    /// Plain switch: `--opt=x` is an error.
+    None,
+    /// Required package atom.
+    Atom,
+    /// Integer in `1..=max`; `optional` allows a bare switch (`--jobs`).
+    Int { max: u32, optional: bool },
+    /// Positive finite number.
+    Float,
+    /// One of a fixed list.
+    Enum(&'static [&'static str]),
+}
+
+struct OptSpec {
+    long: &'static str,
+    short: Option<char>,
+    val: Val,
+}
+
+const fn opt(long: &'static str, short: Option<char>, val: Val) -> OptSpec {
+    OptSpec { long, short, val }
+}
+
+/// Options accepted inside an update job (`emerge -uDN …`). Verified
+/// against portuale's OPTIONS table naming (`mrg.rs`); anything missing
+/// here is rejected, never passed through.
+const UPDATE_OPTS: &[OptSpec] = &[
+    opt("update", Some('u'), Val::None),
+    opt("deep", Some('D'), Val::None),
+    opt("newuse", Some('N'), Val::None),
+    opt("changed-use", Some('U'), Val::None),
+    opt("changed-deps", None, Val::None),
+    opt("complete-graph", None, Val::None),
+    opt("emptytree", Some('e'), Val::None),
+    opt("keep-going", None, Val::None),
+    opt("noreplace", Some('n'), Val::None),
+    opt("oneshot", Some('1'), Val::None),
+    opt("usepkg", Some('k'), Val::None),
+    opt("usepkgonly", Some('K'), Val::None),
+    opt("buildpkg", Some('b'), Val::None),
+    opt("verbose", Some('v'), Val::None),
+    opt("quiet", Some('q'), Val::None),
+    opt("with-bdeps", None, Val::Enum(&["y", "n"])),
+    opt("exclude", None, Val::Atom),
+    opt(
+        "jobs",
+        Some('j'),
+        Val::Int {
+            max: MAX_JOBS,
+            optional: true,
+        },
+    ),
+    opt("load-average", None, Val::Float),
+    opt(
+        "backtrack",
+        None,
+        Val::Int {
+            max: 1000,
+            optional: false,
+        },
+    ),
+];
+
+/// Options that would turn the update job into another class of command:
+/// dedicated actions exist for them.
+const CLASS_LONG: &[&str] = &[
+    "sync",
+    "unmerge",
+    "depclean",
+    "config",
+    "prune",
+    "clean",
+    "search",
+    "searchdesc",
+    "info",
+    "resume",
+    "metadata",
+    "regen",
+    "deselect",
+    "rage-clean",
+    "check-news",
+    "list-sets",
+    "version",
+    "help",
+];
+const CLASS_SHORT: &[char] = &['C', 'c', 'P', 's', 'S', 'h', 'V'];
+/// Options the runner governs itself.
+const GOVERNED_LONG: &[&str] = &["ask", "color", "pretend"];
+const GOVERNED_SHORT: &[char] = &['a', 'p'];
+/// Options that move the target system.
+const TARGET_LONG: &[&str] = &["root", "config-root", "sysroot", "prefix", "eroot", "broot"];
+
+const CLASS_REASON: &str = "cambia il tipo di comando (per --sync, --unmerge, --depclean, --config esistono azioni dedicate)";
+const GOVERNED_REASON: &str = "opzione gestita da ponte, non modificabile qui";
+const TARGET_REASON: &str = "sposta il sistema bersaglio: non ammessa";
+
+fn long_reason(name: &str) -> Option<&'static str> {
+    if CLASS_LONG.contains(&name) {
+        Some(CLASS_REASON)
+    } else if GOVERNED_LONG.contains(&name) {
+        Some(GOVERNED_REASON)
+    } else if TARGET_LONG.contains(&name) {
+        Some(TARGET_REASON)
+    } else {
+        None
+    }
+}
+
+fn short_reason(c: char) -> Option<&'static str> {
+    if CLASS_SHORT.contains(&c) {
+        Some(CLASS_REASON)
+    } else if GOVERNED_SHORT.contains(&c) {
+        Some(GOVERNED_REASON)
+    } else {
+        None
+    }
+}
+
+/// `NAME=value` (portage variable names): environment assignments are
+/// never accepted in the field.
+fn is_env_assignment(tok: &str) -> bool {
+    match tok.split_once('=') {
+        Some((name, _)) => {
+            let mut chars = name.chars();
+            matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+                && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }
+        None => false,
+    }
+}
+
+/// `@set` shape: `@` plus a lowercase-alphanumeric name (`@world`,
+/// `@preserved-rebuild`). Existence is checked by portuale, not here.
+fn validate_set(s: &str) -> bool {
+    match s.strip_prefix('@') {
+        Some(name) => {
+            let mut chars = name.chars();
+            matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit())
+                && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c))
+        }
+        None => false,
+    }
+}
+
+fn check_value(val: Val, name: &str, value: &str) -> Result<(), String> {
+    match val {
+        Val::None => Err(format!("--{name} non accetta un valore")),
+        Val::Atom => validate_atom(value)
+            .map(|_| ())
+            .map_err(|_| format!("--{name} richiede un atomo categoria/pacchetto valido")),
+        Val::Int { max, .. } => match value.parse::<u32>() {
+            Ok(n) if (1..=max).contains(&n) => Ok(()),
+            _ => Err(format!("--{name} richiede un intero tra 1 e {max}")),
+        },
+        Val::Float => match value.parse::<f64>() {
+            Ok(n) if n.is_finite() && n > 0.0 => Ok(()),
+            _ => Err(format!("--{name} richiede un numero positivo")),
+        },
+        Val::Enum(options) => {
+            if options.contains(&value) {
+                Ok(())
+            } else {
+                Err(format!("--{name} richiede uno tra: {}", options.join(", ")))
+            }
+        }
+    }
+}
+
+/// Validate tokenized extra arguments for an update job (class
+/// `update`). Every token must be a known option of the allowlist (long,
+/// short, `--opt=value`, `--opt value`, short clusters like `-uDN`), or a
+/// positional atom/set. Returns the first offending token.
+pub fn validate_update_argv(tokens: &[String]) -> Result<(), InvalidArg> {
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i].as_str();
+        if tok.len() > MAX_TOKEN_LEN {
+            return Err(InvalidArg::new(i, &tok[..32], "token troppo lungo"));
+        }
+        if tok.chars().any(char::is_control) {
+            return Err(InvalidArg::new(
+                i,
+                tok,
+                "caratteri di controllo non ammessi",
+            ));
+        }
+        if tok.contains([';', '|', '&', '>', '<', '$', '`', '(', ')']) {
+            return Err(InvalidArg::new(
+                i,
+                tok,
+                "metacarattere di shell: non c'è nessuna shell, il carattere resta letterale e non è ammesso",
+            ));
+        }
+        if tok == "--" || tok == "-" {
+            return Err(InvalidArg::new(i, tok, "separatore non ammesso"));
+        }
+        if let Some(rest) = tok.strip_prefix("--") {
+            let (name, inline) = match rest.split_once('=') {
+                Some((n, v)) => (n, Some(v)),
+                None => (rest, None),
+            };
+            if let Some(reason) = long_reason(name) {
+                return Err(InvalidArg::new(i, tok, reason));
+            }
+            let Some(spec) = UPDATE_OPTS.iter().find(|o| o.long == name) else {
+                return Err(InvalidArg::new(
+                    i,
+                    tok,
+                    "opzione sconosciuta per questo comando",
+                ));
+            };
+            match (inline, spec.val) {
+                (Some(v), val) => {
+                    check_value(val, name, v).map_err(|r| InvalidArg::new(i, tok, r))?;
+                }
+                (None, Val::None) => {}
+                (None, Val::Int { optional: true, .. }) => {
+                    // `--jobs 4`: a following all-digit token is the value.
+                    if let Some(next) = tokens.get(i + 1)
+                        && !next.is_empty()
+                        && next.chars().all(|c| c.is_ascii_digit())
+                    {
+                        check_value(spec.val, name, next)
+                            .map_err(|r| InvalidArg::new(i + 1, next, r))?;
+                        i += 1;
+                    }
+                }
+                (None, val) => {
+                    let Some(next) = tokens.get(i + 1) else {
+                        return Err(InvalidArg::new(
+                            i,
+                            tok,
+                            format!("--{name} richiede un valore"),
+                        ));
+                    };
+                    check_value(val, name, next).map_err(|r| InvalidArg::new(i + 1, next, r))?;
+                    i += 1;
+                }
+            }
+        } else if tok.starts_with('-') {
+            let cluster: Vec<char> = tok.chars().skip(1).collect();
+            let mut k = 0;
+            while k < cluster.len() {
+                let c = cluster[k];
+                if let Some(reason) = short_reason(c) {
+                    return Err(InvalidArg::new(i, tok, reason));
+                }
+                let Some(spec) = UPDATE_OPTS.iter().find(|o| o.short == Some(c)) else {
+                    return Err(InvalidArg::new(
+                        i,
+                        tok,
+                        format!("opzione corta sconosciuta: -{c}"),
+                    ));
+                };
+                if let Val::Int { .. } = spec.val {
+                    // `-j4` or `-j 4` (digits only, never swallows an atom).
+                    let attached: String = cluster[k + 1..].iter().collect();
+                    if !attached.is_empty() {
+                        check_value(spec.val, spec.long, &attached)
+                            .map_err(|r| InvalidArg::new(i, tok, r))?;
+                    } else if let Some(next) = tokens.get(i + 1)
+                        && !next.is_empty()
+                        && next.chars().all(|c| c.is_ascii_digit())
+                    {
+                        check_value(spec.val, spec.long, next)
+                            .map_err(|r| InvalidArg::new(i + 1, next, r))?;
+                        i += 1;
+                    }
+                    break;
+                }
+                k += 1;
+            }
+        } else if is_env_assignment(tok) {
+            return Err(InvalidArg::new(
+                i,
+                tok,
+                "assegnazione d'ambiente non ammessa nel campo (niente VAR=valore)",
+            ));
+        } else if tok.starts_with('@') {
+            if !validate_set(tok) {
+                return Err(InvalidArg::new(i, tok, "set non valido (atteso @nome)"));
+            }
+        } else if let Err(e) = validate_atom(tok) {
+            return Err(InvalidArg::new(
+                i,
+                tok,
+                format!("atteso un'opzione, un atomo o un @set ({e})"),
+            ));
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+/// Tokenize and validate the "Argomenti extra" field of an update job.
+/// Empty/blank text is fine (no tokens). The returned vector goes
+/// straight into an argv (`execve`, never `sh -c`).
+pub fn parse_update_extra(text: &str) -> Result<Vec<String>, InvalidArg> {
+    let tokens = split_words(text)?;
+    validate_update_argv(&tokens)?;
+    Ok(tokens)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +643,254 @@ mod tests {
                 "{kind}:{bad:?} must be rejected"
             );
         }
+    }
+
+    fn extra(s: &str) -> Result<Vec<String>, InvalidArg> {
+        parse_update_extra(s)
+    }
+
+    fn rejected(s: &str) -> InvalidArg {
+        extra(s).expect_err(s)
+    }
+
+    #[test]
+    fn split_words_follows_shell_words_without_expansion() {
+        let w = |s: &str| split_words(s).unwrap();
+        assert_eq!(w("  a   b "), vec!["a", "b"]);
+        assert_eq!(
+            w("--exclude 'dev-lang/rust'"),
+            vec!["--exclude", "dev-lang/rust"]
+        );
+        assert_eq!(w(r#""a b" c"#), vec!["a b", "c"]);
+        assert_eq!(w(r"a\ b"), vec!["a b"]);
+        assert_eq!(w(r#""q\"x""#), vec![r#"q"x"#]);
+        assert_eq!(w("''"), vec![""]);
+        // No expansion: these stay literal.
+        assert_eq!(
+            w("$HOME ~ * `x` $(y)"),
+            vec!["$HOME", "~", "*", "`x`", "$(y)"]
+        );
+        assert_eq!(w("a;b|c&d>e"), vec!["a;b|c&d>e"]);
+        assert!(w("").is_empty());
+    }
+
+    #[test]
+    fn split_words_rejects_unterminated_quotes() {
+        assert!(split_words("'abc").is_err());
+        assert!(split_words("\"abc").is_err());
+        assert!(split_words("abc\\").is_err());
+        let e = split_words("--deep 'oops").unwrap_err();
+        assert_eq!(e.index, 1);
+    }
+
+    #[test]
+    fn extra_accepts_valid_arguments() {
+        for ok in [
+            "",
+            "   ",
+            "--exclude dev-lang/rust --jobs 4",
+            "--exclude=dev-lang/rust",
+            "-j4",
+            "-j 4",
+            "--jobs=8",
+            "--jobs",
+            "--with-bdeps=y",
+            "--with-bdeps n",
+            "--load-average 3.5",
+            "--backtrack=30",
+            "-uDN",
+            "--keep-going --usepkg",
+            "sys-apps/portage @world",
+            "--exclude 'dev-lang/rust'",
+            "-v -q",
+        ] {
+            assert!(
+                extra(ok).is_ok(),
+                "{ok:?} must be accepted: {:?}",
+                extra(ok)
+            );
+        }
+        assert_eq!(
+            extra("--exclude dev-lang/rust --jobs 4").unwrap(),
+            vec!["--exclude", "dev-lang/rust", "--jobs", "4"]
+        );
+    }
+
+    #[test]
+    fn extra_rejects_shell_metacharacters_with_index_and_token() {
+        for (text, idx, tok) in [
+            ("--deep ; rm", 1, ";"),
+            ("--deep | cat", 1, "|"),
+            ("--deep & sleep", 1, "&"),
+            ("--deep > /etc/passwd", 1, ">"),
+            ("--deep $(id)", 1, "$(id)"),
+            ("`id`", 0, "`id`"),
+            ("--deep && x", 1, "&&"),
+            ("--exclude a/b;c", 1, "a/b;c"),
+        ] {
+            let e = rejected(text);
+            assert_eq!((e.index, e.token.as_str()), (idx, tok), "{text}");
+        }
+        // Quoted metacharacters are still literal characters: rejected.
+        let e = rejected("'a;b'");
+        assert_eq!((e.index, e.token.as_str()), (0, "a;b"));
+    }
+
+    #[test]
+    fn extra_rejects_unknown_options() {
+        for bad in [
+            "--frobnicate",
+            "--deep --nope=1",
+            "-Z",
+            "-uZ",
+            "--Deep",
+            "--",
+            "-",
+        ] {
+            assert!(extra(bad).is_err(), "{bad:?} must be rejected");
+        }
+        let e = rejected("--deep --nope=1");
+        assert_eq!((e.index, e.token.as_str()), (1, "--nope=1"));
+        assert!(e.reason.contains("sconosciuta"));
+    }
+
+    #[test]
+    fn extra_rejects_class_changing_options() {
+        for bad in [
+            "--sync",
+            "--unmerge",
+            "--depclean",
+            "--config",
+            "-C",
+            "-c",
+            "-uC",
+            "--prune",
+            "--clean",
+            "--search",
+            "--resume",
+            "--deselect",
+            "--sync=x",
+        ] {
+            let e = rejected(bad);
+            assert!(
+                e.reason.contains("cambia il tipo di comando"),
+                "{bad:?}: {}",
+                e.reason
+            );
+        }
+    }
+
+    #[test]
+    fn extra_rejects_runner_governed_options() {
+        for bad in [
+            "--ask",
+            "-a",
+            "--color",
+            "--color=y",
+            "--pretend",
+            "-p",
+            "-uDa",
+        ] {
+            let e = rejected(bad);
+            assert!(
+                e.reason.contains("gestita da ponte"),
+                "{bad:?}: {}",
+                e.reason
+            );
+        }
+    }
+
+    #[test]
+    fn extra_rejects_target_moving_options() {
+        for bad in [
+            "--root /mnt",
+            "--root=/mnt",
+            "--config-root=/x",
+            "--sysroot /x",
+            "--prefix=/home/u",
+            "--eroot=/x",
+            "--broot=/x",
+        ] {
+            let e = rejected(bad);
+            assert!(
+                e.reason.contains("sistema bersaglio"),
+                "{bad:?}: {}",
+                e.reason
+            );
+            assert_eq!(e.index, 0);
+        }
+    }
+
+    #[test]
+    fn extra_rejects_environment_assignments() {
+        for bad in [
+            "FOO=bar",
+            "MAKEOPTS=-j99",
+            "FEATURES=-sandbox",
+            "_x=1",
+            "A1=b",
+        ] {
+            let e = rejected(bad);
+            assert!(e.reason.contains("assegnazione d'ambiente"), "{bad:?}");
+        }
+        let e = rejected("--deep USE=-ssl sys-apps/portage");
+        assert_eq!((e.index, e.token.as_str()), (1, "USE=-ssl"));
+    }
+
+    #[test]
+    fn extra_rejects_bad_positionals() {
+        for bad in [
+            "portage",
+            "sys-apps",
+            "/etc/passwd",
+            "../x",
+            "@",
+            "@World",
+            "@wor ld x",
+            "=sys-apps/portage-1.0",
+            "~/x",
+            "*",
+            "''",
+        ] {
+            assert!(extra(bad).is_err(), "{bad:?} must be rejected");
+        }
+        assert!(extra("@world").is_ok());
+        assert!(extra("@preserved-rebuild").is_ok());
+    }
+
+    #[test]
+    fn extra_rejects_bad_option_values() {
+        for bad in [
+            "--jobs=0",
+            "--jobs=999",
+            "--jobs=x",
+            "-j999",
+            "--jobs=-1",
+            "--load-average=0",
+            "--load-average=nan",
+            "--load-average",
+            "--backtrack",
+            "--backtrack=0",
+            "--with-bdeps=maybe",
+            "--exclude",
+            "--exclude not-an-atom",
+            "--exclude=a/b;c",
+            "--deep=1",
+        ] {
+            assert!(extra(bad).is_err(), "{bad:?} must be rejected");
+        }
+        let e = rejected("--exclude");
+        assert!(e.reason.contains("richiede un valore"));
+        let e = rejected("--jobs 4 --exclude nope");
+        assert_eq!((e.index, e.token.as_str()), (3, "nope"));
+    }
+
+    #[test]
+    fn extra_rejects_control_chars_oversize_and_flood() {
+        assert!(extra("'a\u{1}b'").is_err());
+        assert!(extra(&"x".repeat(300)).is_err());
+        let flood = "--deep ".repeat(100);
+        let e = extra(&flood).unwrap_err();
+        assert!(e.reason.contains("troppi"));
     }
 }

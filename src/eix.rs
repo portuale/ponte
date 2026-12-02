@@ -45,6 +45,14 @@ pub struct Detail {
 struct EixVersion {
     #[serde(default)]
     version: String,
+    #[serde(default)]
+    slot: String,
+    #[serde(default)]
+    keywords: String,
+    #[serde(default)]
+    repo: String,
+    #[serde(default)]
+    masked: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,6 +121,39 @@ pub fn parse_detail(stdout: &str, cp: &str) -> Result<Detail, String> {
         homepage: raw.homepage.filter(|s| !s.is_empty()),
         license: raw.licenses.filter(|s| !s.is_empty()),
     })
+}
+
+/// One available version with the per-version eix fields the package page
+/// shows (slot, keywords, repo, masked); missing fields stay empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionInfo {
+    pub version: String,
+    pub slot: String,
+    pub keywords: String,
+    pub repo: String,
+    pub masked: bool,
+}
+
+/// Per-version detail of the first hit of `sestante eix --json --exact`.
+pub fn parse_versions(stdout: &str) -> Result<Vec<VersionInfo>, String> {
+    let line = stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .ok_or_else(|| "package not found".to_owned())?;
+    let raw: RawHit =
+        serde_json::from_str(line).map_err(|e| format!("invalid eix --json line: {e}"))?;
+    Ok(raw
+        .versions
+        .into_iter()
+        .map(|v| VersionInfo {
+            version: v.version,
+            slot: v.slot,
+            keywords: v.keywords,
+            repo: v.repo,
+            masked: v.masked,
+        })
+        .collect())
 }
 
 /// Clamp the `limit` query param: default 50, pinned to `1..=200`.

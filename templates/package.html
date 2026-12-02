@@ -1,0 +1,125 @@
+{% extends "shell.html" %}
+{% block content %}
+<nav class="crumbs" aria-label="Percorso">
+<a href="/discover">Scopri</a><span aria-hidden="true">/</span><span>{{ cat }}</span><span aria-hidden="true">/</span><span class="cur">{{ pkg }}</span>
+</nav>
+
+<header class="head-row">
+<div>
+<h1>{{ cp }}</h1>
+{% if has_error %}
+<p class="error">{{ error }}</p>
+{% else %}
+{% if description != "" %}<p>{{ description }}</p>{% endif %}
+<p class="muted small">
+{% if license != "" %}Licenza {{ license }}{% endif %}
+{% if homepage != "" %} · <a href="{{ homepage }}" rel="noopener noreferrer">homepage</a>{% endif %}
+{% if in_world %} · nel world{% endif %}
+{% if installed != "" %} · installato {{ installed }}{% else %} · non installato{% endif %}
+</p>
+{% endif %}
+</div>
+<div class="actions">
+{% if installed == "" %}
+<form method="post" action="/api/v1/operations/install" hx-post="/api/v1/operations/install" hx-swap="none">
+<input type="hidden" name="atom" value="{{ cp }}" />
+<button class="btn primary" type="submit">Installa</button>
+</form>
+{% else %}
+<form method="post" action="/api/v1/operations/install" hx-post="/api/v1/operations/install" hx-swap="none">
+<input type="hidden" name="atom" value="{{ cp }}" />
+<button class="btn primary" type="submit">{% if best != "" && best != installed %}Aggiorna a {{ best }}{% else %}Reinstalla{% endif %}</button>
+</form>
+{% endif %}
+{% if in_world %}
+<form method="post" action="/api/v1/config/world" hx-post="/api/v1/config/world" hx-swap="none">
+<input type="hidden" name="remove" value="{{ cp }}" />
+<button class="btn" type="submit">Togli dal world</button>
+</form>
+{% else %}
+<form method="post" action="/api/v1/config/world" hx-post="/api/v1/config/world" hx-swap="none">
+<input type="hidden" name="add" value="{{ cp }}" />
+<button class="btn" type="submit">Aggiungi al world</button>
+</form>
+{% endif %}
+{% if installed != "" %}
+<form method="post" action="/api/v1/operations/remove" hx-post="/api/v1/operations/remove" hx-swap="none">
+<input type="hidden" name="atom" value="{{ cp }}" />
+<button class="btn danger" type="submit">Rimuovi</button>
+</form>
+{% endif %}
+</div>
+</header>
+
+<div class="cols">
+<div class="col-main">
+<section class="card" aria-labelledby="h-ver">
+<div class="card-head"><h2 id="h-ver">Versioni</h2><span class="muted small">keyword da eix</span></div>
+<table class="pkg">
+<thead><tr><th>Versione</th><th>Slot</th><th>Repo</th><th>Keyword</th><th></th></tr></thead>
+<tbody>
+{% if versions.is_empty() %}
+<tr><td colspan="5">Nessuna versione disponibile.</td></tr>
+{% else %}
+{% for v in versions %}
+<tr>
+<td class="mono">{{ v.version }}</td>
+<td class="mono">{{ v.slot }}</td>
+<td>{{ v.repo }}</td>
+<td>{% if v.masked %}<span class="badge k-ma">mascherato</span>{% else if v.keywords.starts_with("~") %}<span class="badge k-te">{{ v.keywords }}</span>{% else %}<span class="badge k-st">{{ v.keywords }}</span>{% endif %}</td>
+<td class="muted small">{% if v.installed %}installato{% endif %}</td>
+</tr>
+{% endfor %}
+{% endif %}
+</tbody>
+</table>
+<div class="card-foot">
+<button class="btn" type="button" disabled>Accetta ~keyword per questo pacchetto</button>
+<span class="muted small">richiede portuale-agent (modifica di package.accept_keywords)</span>
+</div>
+</section>
+
+<section class="card" aria-labelledby="h-prev">
+<h2 id="h-prev">Anteprima (emerge --pretend)</h2>
+{% if has_preview %}
+{% if preview.is_empty() %}
+<p class="muted">Niente da fare: già soddisfatto.</p>
+{% else %}
+<pre class="mono preview">{% for l in preview %}{{ l }}
+{% endfor %}</pre>
+{% endif %}
+{% else if preview_error != "" %}
+<p class="muted">{{ preview_error }}</p>
+{% else %}
+<p class="muted">Anteprima non disponibile.</p>
+{% endif %}
+</section>
+</div>
+
+<section class="card col-side" aria-labelledby="h-use">
+<div class="card-head"><h2 id="h-use">USE flag</h2><span class="muted small">da package.use</span></div>
+<p class="muted small">Elenco completo delle flag e del loro valore effettivo: richiede portuale-agent. Qui sono mostrate le impostazioni già in package.use.</p>
+<div class="uses">
+{% if use_flags.is_empty() %}<span class="muted">(nessuna impostazione per questo pacchetto)</span>{% endif %}
+{% for f in use_flags %}<span class="use{% if f.off %} off{% endif %}">{% if f.off %}-{% endif %}{{ f.name }}</span>{% endfor %}
+</div>
+<form method="get" action="/packages/{{ cat }}/{{ pkg }}" class="flagform">
+<label for="use">Flag da modificare (es. <code>net -nls</code>)</label>
+<input id="use" name="use" value="{{ use_input }}" placeholder="net -nls" class="mono" />
+<button type="submit" class="btn">Mostra comando</button>
+</form>
+<div class="cmdbox">
+<span class="muted small">Comando che verrà eseguito</span>
+{% if use_error != "" %}<span class="error">{{ use_error }}</span>
+{% else if use_cmd != "" %}<span class="mono" id="euse-cmd">{{ use_cmd }}</span>
+{% else %}<span class="mono" id="euse-cmd">nessuna modifica</span>{% endif %}
+<form method="post" action="/api/v1/config/use" hx-post="/api/v1/config/use" hx-swap="none">
+<input type="hidden" name="atom" value="{{ cp }}" />
+<input type="hidden" name="value" value="{{ use_input }}" />
+<button class="btn primary" type="submit"{% if use_cmd == "" %} disabled{% endif %}>Salva in package.use</button>
+<button class="btn" type="button" disabled title="richiede portuale-agent">Salva e ricompila</button>
+</form>
+</div>
+</section>
+</div>
+{% endblock %}

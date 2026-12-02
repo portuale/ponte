@@ -4,14 +4,17 @@
 //! `PONTE_PORTUALE_BIN`, never linked as a library.
 
 pub mod api;
+pub mod catalog;
 pub mod cli;
 pub mod config;
 pub mod eix;
 pub mod events;
 pub mod jobs;
 pub mod openapi_stub;
+pub mod pages_ops;
 pub mod pretend;
 pub mod templates;
+pub mod update_plan;
 pub mod validate;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -36,6 +39,7 @@ pub fn app(state: AppState) -> Router {
         .route("/health", get(health))
         .merge(api::router(state.clone()))
         .merge(templates::router(state.clone()))
+        .merge(pages_ops::router())
         .with_state(state)
 }
 

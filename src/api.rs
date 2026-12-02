@@ -314,23 +314,32 @@ async fn installed(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     (StatusCode::OK, Json(Value::Array(list)))
 }
 
-/// `GET /api/v1/updates?deep=true`: pretend-merge `@world` and serve the
-/// parsed entries. `deep=false` drops `-D` from the pinned argv.
+/// `GET /api/v1/updates?deep=true&newuse=true&with_bdeps=&usepkg=&keep_going=&extra=`:
+/// pretend-merge `@world` and serve the parsed entries. `deep=false` drops
+/// `-D`. `extra` is the free "Argomenti extra" text: tokenized and
+/// validated (422 `invalid_arg {index, token, reason}`) before any spawn.
 async fn updates(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> (StatusCode, Json<Value>) {
-    let deep = params.get("deep").is_none_or(|v| v != "false");
+    let opts = match crate::update_plan::UpdateOpts::from_lookup(|k| {
+        params.get(k).map(|v| Value::String(v.clone()))
+    }) {
+        Ok(opts) => opts,
+        Err(e) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(crate::update_plan::invalid_arg_json(&e)),
+            );
+        }
+    };
     // Pinned argv: `portuale emerge -puDN @world --json` (`deep=false`
-    // drops `-D`, the emerge deep flag).
-    let flags = if deep { "-puDN" } else { "-puN" };
-    let argv = vec![
-        state.config.portuale_bin.clone(),
-        "emerge".to_owned(),
-        flags.to_owned(),
-        "@world".to_owned(),
-        "--json".to_owned(),
-    ];
+    // drops `-D`, the emerge deep flag); options and validated extra
+    // tokens go between the flags and the target.
+    let mut argv = vec![state.config.portuale_bin.clone(), "emerge".to_owned()];
+    argv.extend(opts.argv_tail(true));
+    argv.push("@world".to_owned());
+    argv.push("--json".to_owned());
     let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
         Ok(out) => out,
         Err(e) => return cli_spawn_error(e),
@@ -516,10 +525,17 @@ async fn op_remove(
 #[derive(Deserialize)]
 struct UpdateBody {
     target: String,
+    /// `deep`, `newuse`, `with_bdeps`, `usepkg`, `keep_going`, `extra`
+    /// (see `update_plan::UpdateOpts`); bools or form strings.
+    #[serde(flatten)]
+    opts: HashMap<String, Value>,
 }
 
-/// `POST /api/v1/operations/update { target: "world"|"system"|"<atom>" }`
-/// → 202 with `-uDN` over `@world`/`@system`/the atom.
+/// `POST /api/v1/operations/update { target: "world"|"system"|"<atom>",
+/// deep?, newuse?, with_bdeps?, usepkg?, keep_going?, extra? }` → 202 with
+/// `-uDN` (by default) over `@world`/`@system`/the atom. `extra` is
+/// tokenized without a shell and validated per architecture §2.1:
+/// rejection is 422 `{error: {code: invalid_arg, index, token, reason}}`.
 async fn op_update(
     State(state): State<AppState>,
     JsonOrForm(body): JsonOrForm<UpdateBody>,
@@ -532,15 +548,19 @@ async fn op_update(
             Err(e) => return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY),
         },
     };
-    accepted(state.jobs.create(
-        "update",
-        vec![
-            state.config.portuale_bin.clone(),
-            "emerge".to_owned(),
-            "-uDN".to_owned(),
-            target,
-        ],
-    ))
+    let opts = match crate::update_plan::UpdateOpts::from_lookup(|k| body.opts.get(k).cloned()) {
+        Ok(opts) => opts,
+        Err(e) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(crate::update_plan::invalid_arg_json(&e)),
+            );
+        }
+    };
+    let mut argv = vec![state.config.portuale_bin.clone(), "emerge".to_owned()];
+    argv.extend(opts.argv_tail(false));
+    argv.push(target);
+    accepted(state.jobs.create("update", argv))
 }
 
 #[derive(Deserialize)]
@@ -620,14 +640,14 @@ fn atomic_edit(path: &std::path::Path, apply: impl FnOnce(&str) -> String) -> Re
 }
 
 #[derive(Deserialize)]
-struct WorldBody {
-    add: Option<String>,
-    remove: Option<String>,
+pub(crate) struct WorldBody {
+    pub(crate) add: Option<String>,
+    pub(crate) remove: Option<String>,
 }
 
 /// `POST /api/v1/config/world { add?, remove? }`: atomic world-file edit
 /// recorded as an immediately-`Done` job (still 202, still listed).
-async fn config_world(
+pub(crate) async fn config_world(
     State(state): State<AppState>,
     JsonOrForm(body): JsonOrForm<WorldBody>,
 ) -> (StatusCode, Json<Value>) {
@@ -690,7 +710,10 @@ async fn config_world(
 /// directly-contained regular file (sorted by name). Blank lines and `#`
 /// comments are skipped, like the world reader. With `atom`, only lines
 /// whose first token is the atom are returned.
-fn read_config_lines(path: &std::path::Path, atom: Option<&str>) -> Result<Vec<String>, String> {
+pub(crate) fn read_config_lines(
+    path: &std::path::Path,
+    atom: Option<&str>,
+) -> Result<Vec<String>, String> {
     let meta = match std::fs::metadata(path) {
         // A missing file reads as empty (same leniency as `atomic_edit`,
         // which creates the file on first append).
@@ -798,7 +821,7 @@ async fn config_mask_get(
 /// eselect is the backend. Spawn failure or a non-zero exit means the
 /// backend is absent → 501 `not_supported` (never 500: absence is the
 /// expected case on minimal hosts).
-async fn news() -> (StatusCode, Json<Value>) {
+pub(crate) async fn news() -> (StatusCode, Json<Value>) {
     let argv = vec![
         "eselect".to_owned(),
         "news".to_owned(),
@@ -880,9 +903,13 @@ fn is_news_date(s: &str) -> bool {
 }
 
 #[derive(Deserialize)]
-struct ConfigValueBody {
-    atom: String,
-    value: String,
+pub(crate) struct ConfigValueBody {
+    pub(crate) atom: String,
+    pub(crate) value: String,
+    /// `true`/`on`: remove the exact `"<atom> <value>"` line instead of
+    /// appending it (atomic add/remove only, never a free rewrite).
+    #[serde(default)]
+    pub(crate) remove: Option<serde_json::Value>,
 }
 
 /// `config-use` → `use`: the job kind carries the `config-` prefix, the
@@ -922,6 +949,36 @@ async fn config_append(
         );
     }
     let line = format!("{} {value}", body.atom);
+    let removing = match &body.remove {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => matches!(s.as_str(), "true" | "on" | "1" | "yes"),
+        _ => false,
+    };
+    if removing {
+        if let Err(message) = atomic_edit(&path, |current| {
+            let mut out: Vec<&str> = current.lines().filter(|l| l.trim() != line).collect();
+            if out.is_empty() {
+                return String::new();
+            }
+            out.push("");
+            out.join("\n")
+        }) {
+            return error(
+                "config_unwritable",
+                message,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            );
+        }
+        return accepted(jobs.create_done(
+            kind,
+            vec![
+                kind.to_owned(),
+                "remove".to_owned(),
+                body.atom.clone(),
+                value,
+            ],
+        ));
+    }
     if let Err(message) = atomic_edit(&path, |current| {
         if current.lines().any(|l| l.trim() == line) {
             return current.to_owned();
@@ -944,7 +1001,7 @@ async fn config_append(
 }
 
 /// `POST /api/v1/config/use { atom, value }` → 202 (`Done`).
-async fn config_use(
+pub(crate) async fn config_use(
     State(state): State<AppState>,
     JsonOrForm(body): JsonOrForm<ConfigValueBody>,
 ) -> (StatusCode, Json<Value>) {

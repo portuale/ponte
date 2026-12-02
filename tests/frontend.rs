@@ -253,36 +253,25 @@ async fn shell_has_sidebar_links() {
 }
 
 #[tokio::test]
-async fn queue_has_polling_and_sse_hook() {
+async fn queue_has_polling_and_log_window() {
+    // Queue page redesign (see `tests/frontend_ops.rs` for the details):
+    // the job list polls its fragment, an unknown `?job=` is a 404 page.
     let t = setup(None).await;
     let html = get_html(&t.base, "/queue").await;
-    assert!(html.contains("hx-get=\"/fragments/jobs\""));
-    assert!(
-        html.contains("every 2s"),
-        "queue jobs list must poll every 2s"
-    );
-    // The live-log panel is per selected job: `?job=<id>` renders the SSE
-    // hook against the spec's `/api/v1/events?job=` endpoint.
-    let html = get_html(&t.base, "/queue?job=01JTESTJOB0000000000000000").await;
-    assert!(
-        html.contains("/api/v1/events?job=01JTESTJOB0000000000000000"),
-        "queue log view must hook the SSE endpoint"
-    );
+    assert!(html.contains("hx-get=\"/fragments/queue-list"));
+    assert!(html.contains("every 3s"), "queue list must poll");
+    let (status, _, html) = get_html_full(&t.base, "/queue?job=01JTESTJOB0000000000000000").await;
+    assert_eq!(status, 404);
+    assert!(html.contains("Job non trovato"));
 }
 
 #[tokio::test]
 async fn config_has_atomic_forms() {
     let t = setup(None).await;
     let html = get_html(&t.base, "/config").await;
-    for route in [
-        "/api/v1/config/world",
-        "/api/v1/config/use",
-        "/api/v1/config/keywords",
-        "/api/v1/config/mask",
-        "/api/v1/news",
-    ] {
-        assert!(html.contains(route), "GET /config missing {route}");
-    }
+    assert!(html.contains("action=\"/config/world\""), "world form");
+    let html = get_html(&t.base, "/config?s=use").await;
+    assert!(html.contains("action=\"/config/use\""), "use form");
 }
 
 #[tokio::test]

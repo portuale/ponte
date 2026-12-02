@@ -1,10 +1,86 @@
 {% extends "shell.html" %}
 {% block content %}
-<h1>Installate</h1>
-<table class="pkg">
-<thead><tr><th>Pacchetto</th><th>Versione</th></tr></thead>
+<header class="page-head">
+<h1>Installati</h1>
+<p>Dal database dei pacchetti installati · si aggiorna dopo ogni operazione</p>
+</header>
+
+<div id="selbar" class="selbar" role="region" aria-label="Azioni sui selezionati" hidden>
+<span id="selcount" class="selcount" aria-live="polite">0 selezionati</span>
+<button class="btn" type="button" data-act="install">Ricompila</button>
+<button class="btn" type="button" data-act="world-add">Aggiungi al world</button>
+<button class="btn" type="button" data-act="world-remove">Togli dal world</button>
+<button class="btn danger" type="button" data-act="remove">Rimuovi</button>
+<button class="linkbtn" type="button" id="selclear">Deseleziona</button>
+<span id="selstatus" class="selstatus" aria-live="polite"></span>
+</div>
+
+<section class="card flush" aria-label="Pacchetti installati">
+<table class="pkg flat">
+<thead><tr>
+<th class="chk"><input type="checkbox" id="sel-all" aria-label="Seleziona o deseleziona tutti" /></th>
+<th>Pacchetto</th><th>Versione</th><th>Motivo</th><th></th>
+</tr></thead>
 <tbody id="installed" hx-get="/fragments/installed-rows" hx-trigger="load" hx-swap="innerHTML">
 {{ rows|safe }}
 </tbody>
 </table>
+</section>
+<script>
+// Progressive enhancement: group actions POST one request per package to
+// the existing operations/config API. Without JS the per-row forms work.
+(function () {
+  var bar = document.getElementById('selbar');
+  var all = document.getElementById('sel-all');
+  var body = document.getElementById('installed');
+  if (!bar || !all || !body) return;
+  function boxes() { return Array.prototype.slice.call(body.querySelectorAll('.sel-one')); }
+  function chosen() { return boxes().filter(function (b) { return b.checked; }); }
+  function refresh() {
+    var n = chosen().length, t = boxes().length;
+    bar.hidden = n === 0;
+    document.getElementById('selcount').textContent = n + ' selezionati';
+    all.checked = t > 0 && n === t;
+    all.indeterminate = n > 0 && n < t;
+  }
+  all.addEventListener('change', function () {
+    boxes().forEach(function (b) { b.checked = all.checked; });
+    refresh();
+  });
+  body.addEventListener('change', function (e) {
+    if (e.target.classList && e.target.classList.contains('sel-one')) refresh();
+  });
+  body.addEventListener('htmx:afterSwap', refresh);
+  document.getElementById('selclear').addEventListener('click', function () {
+    boxes().forEach(function (b) { b.checked = false; });
+    refresh();
+  });
+  var routes = {
+    'install': ['/api/v1/operations/install', 'atom'],
+    'remove': ['/api/v1/operations/remove', 'atom'],
+    'world-add': ['/api/v1/config/world', 'add'],
+    'world-remove': ['/api/v1/config/world', 'remove']
+  };
+  bar.addEventListener('click', function (e) {
+    var act = e.target.getAttribute && e.target.getAttribute('data-act');
+    if (!act) return;
+    var cps = chosen().map(function (b) { return b.value; });
+    if (act === 'remove' && !window.confirm('Rimuovere ' + cps.length + ' pacchetti?')) return;
+    var st = document.getElementById('selstatus');
+    var done = 0, failed = 0;
+    cps.reduce(function (p, cp) {
+      return p.then(function () {
+        var data = new URLSearchParams();
+        data.set(routes[act][1], cp);
+        return fetch(routes[act][0], { method: 'POST', body: data })
+          .then(function (r) { if (r.ok) { done++; } else { failed++; } })
+          .catch(function () { failed++; });
+      });
+    }, Promise.resolve()).then(function () {
+      st.textContent = done + ' in coda/applicati' + (failed ? ', ' + failed + ' falliti' : '');
+    });
+  });
+  refresh();
+})();
+</script>
 {% endblock %}

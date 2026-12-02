@@ -1,0 +1,48 @@
+<header class="ops-jobhead card" id="job-head"{% if active %} hx-get="/fragments/queue-job?job={{ id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div class="ops-jobhead-top">
+<div class="ops-jobhead-title">
+<span class="mono ops-jobcmd">{{ argv_line }}</span>
+<span class="muted">job {{ short_id }} · {{ kind }} · creato {{ created }} · <span class="{{ status_cls }}">{{ status_label }}</span></span>
+</div>
+<div class="ops-actions">
+{% if active %}
+<form method="post" action="/queue/{{ id }}/cancel" class="inline"><button class="btn danger" type="submit">Annulla</button></form>
+{% endif %}
+{% if can_retry %}
+<form method="post" action="/queue/{{ id }}/retry" class="inline"><button class="btn" type="submit">Ripeti</button></form>
+{% endif %}
+<button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Apri come terminale</button>
+<a class="btn" href="/queue/{{ id }}/log" download>Scarica log</a>
+</div>
+</div>
+{% if running %}
+<div class="ops-progress">
+<div role="progressbar" aria-label="Operazione in corso" class="bar indeterminate"><div></div></div>
+<span class="muted">Avanzamento per pacchetto e fasi: richiede portuale-agent.</span>
+</div>
+<div role="group" aria-label="Prompt --ask" class="ops-ask">
+<span class="muted">Conferme <code>--ask</code> con bottoni:</span>
+<button class="btn primary" type="button" disabled aria-disabled="true">Sì, procedi</button>
+<button class="btn" type="button" disabled aria-disabled="true">No</button>
+<span class="tg tg-soon">richiede portuale-agent</span>
+</div>
+{% endif %}
+{% if queued %}
+<p class="muted" role="status">In attesa: parte quando il job precedente termina (un job alla volta).</p>
+{% endif %}
+{% if done %}
+<div role="status" class="ops-note ops-note-ok">
+<strong>Completato</strong><span>exit {{ exit_code }}</span>
+{% if config_link %}<a href="/config?s=files">Aggiorna configurazione</a>{% endif %}
+</div>
+{% endif %}
+{% if failed %}
+<div role="alert" class="ops-note ops-note-ko">
+<strong>Fallito</strong><span>exit {{ exit_code }}</span>
+<button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Vai all'errore</button>
+</div>
+{% endif %}
+{% if cancelled %}
+<div role="status" class="ops-note"><strong>Annullato</strong></div>
+{% endif %}
+</header>
