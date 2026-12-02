@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo/ponte-logo.svg" alt="Logo ponte" width="120"></p>
+
 # ponte-daemon
 
 Web UI (HTMX server-rendered + JSON API) for Gentoo package management.
