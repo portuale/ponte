@@ -66,7 +66,7 @@
 <td class="mono">{{ v.version }}</td>
 <td class="mono">{{ v.slot }}</td>
 <td>{{ v.repo }}</td>
-<td>{% if v.masked %}<span class="badge k-ma">mascherato</span>{% else if v.keywords.starts_with("~") %}<span class="badge k-te">{{ v.keywords }}</span>{% else %}<span class="badge k-st">{{ v.keywords }}</span>{% endif %}</td>
+<td>{% if v.masked %}<span class="badge k-ma">mascherato</span>{% else %}<span class="badge k-{{ v.kw_class }}" title="{{ v.keywords }}">{{ v.kw_label }}</span>{% endif %}</td>
 <td class="muted small">{% if v.installed %}installato{% endif %}</td>
 </tr>
 {% endfor %}

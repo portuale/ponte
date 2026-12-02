@@ -388,3 +388,11 @@ a.ops-sub:hover { background: #eceef2; }
 .ops-d-a { background: #e8f6ec; color: #14532d; }
 .ops-d-r { background: #fdecec; color: #7f1d1d; }
 .ops-d-h { background: #f7f8fa; color: #565d6b; }
+
+/* Rifiniture grafica */
+.head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.k-none { background: #eceef2; color: #565d6b; }
+td .badge { white-space: nowrap; }
+.ops-group { margin-bottom: 1.25rem; }
+.ops-group h2 { margin: 0 0 0.4rem; }
+.ops-group p { margin: 0.2rem 0; }

@@ -47,6 +47,8 @@ pub(crate) async fn pretend_preview(state: &AppState, atom: &str) -> Result<Vec<
         .map_err(|e| format!("output pretend illeggibile: {e}"))?;
     Ok(entries
         .into_iter()
+        // Only what would change: the full graph is mostly `already_installed`.
+        .filter(|e| e.outcome != "already_installed")
         .map(|e| match (e.outcome.as_str(), e.from_version) {
             ("upgrade", Some(from)) => {
                 format!("U  {}/{}  {} → {}", e.category, e.package, from, e.version)
@@ -60,11 +62,28 @@ pub(crate) async fn pretend_preview(state: &AppState, atom: &str) -> Result<Vec<
         .collect())
 }
 
+/// Status of a version's keyword string for this host's arch (`amd64`):
+/// `(css class suffix, label)`.
+fn keyword_status(keywords: &str) -> (&'static str, &'static str) {
+    let has = |k: &str| keywords.split_whitespace().any(|w| w == k);
+    if has("amd64") {
+        ("st", "stabile")
+    } else if has("~amd64") {
+        ("te", "~testing")
+    } else if has("-amd64") || has("-*") {
+        ("ma", "escluso")
+    } else {
+        ("none", "non keyword")
+    }
+}
+
 struct VerRow {
     version: String,
     slot: String,
     repo: String,
     keywords: String,
+    kw_class: &'static str,
+    kw_label: &'static str,
     masked: bool,
     installed: bool,
 }
@@ -191,6 +210,8 @@ pub(crate) async fn package_page(
             page.versions = versions
                 .into_iter()
                 .map(|v| VerRow {
+                    kw_class: keyword_status(&v.keywords).0,
+                    kw_label: keyword_status(&v.keywords).1,
                     installed: d.installed_version.as_deref() == Some(v.version.as_str()),
                     version: v.version,
                     slot: v.slot,

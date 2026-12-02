@@ -6,10 +6,12 @@
 <script src="/static/xterm-addon-webgl.js"></script>
 {% endblock %}
 {% block content %}
-<header class="page-head">
+<header class="page-head head-row">
+<div>
 <h1>Terminale</h1>
 <p>Collegamento diretto al terminale di un job: per programmi interattivi e a schermo intero.</p>
-<p><button class="btn" type="button" disabled>Nuova shell root</button></p>
+</div>
+<button class="btn" type="button" disabled>Nuova shell root</button>
 </header>
 
 <section class="card" id="agent-unavailable" role="status">
