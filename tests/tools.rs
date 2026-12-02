@@ -231,6 +231,19 @@ async fn long_applets_enqueue_jobs() {
 }
 
 #[tokio::test]
+async fn elogv_page_redirects_to_logs_but_api_still_works() {
+    let t = setup().await;
+    let r = get(&t, "/tools/elogv").await;
+    assert_eq!(r.status, 303);
+    assert_eq!(r.location.as_deref(), Some("/logs"));
+    let r = get(&t, "/api/v1/tools/elogv").await;
+    assert_eq!(r.status, 200);
+    let j: Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(j["command"], "sestante elogv");
+    assert_eq!(argv_log(&t), "elogv\n");
+}
+
+#[tokio::test]
 async fn unknown_slug_is_404() {
     let t = setup().await;
     assert_eq!(get(&t, "/tools/nope").await.status, 404);
@@ -251,7 +264,6 @@ async fn tools_page_enables_only_readonly_buttons() {
         "eshowkw",
         "qsize",
         "qlop",
-        "elogv",
         "qcheck",
         "revdep-rebuild",
     ] {
@@ -260,6 +272,9 @@ async fn tools_page_enables_only_readonly_buttons() {
             "missing link {slug}"
         );
     }
+    // elogv moved to the dedicated Log page.
+    assert!(html.contains("href=\"/logs\""));
+    assert!(!html.contains("href=\"/tools/elogv\""));
     assert!(html.contains("action=\"/tools/qfile\""));
     // Root / soon cards stay disabled.
     assert!(html.matches("type=\"button\" disabled").count() >= 5);

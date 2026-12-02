@@ -55,6 +55,7 @@ async fn boot() -> String {
         use_file: d.dir.join("package.use"),
         keywords_file: d.dir.join("package.keywords"),
         mask_file: d.dir.join("package.mask"),
+        log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

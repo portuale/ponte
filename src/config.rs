@@ -38,6 +38,9 @@ pub struct Config {
     pub keywords_file: PathBuf,
     /// `package.mask` file or directory.
     pub mask_file: PathBuf,
+    /// Portage log directory (`/var/log/portage`): build logs `*.log` and
+    /// the `elog/<category>/` tree.
+    pub log_dir: PathBuf,
 }
 
 /// Resolve `path_var` from the environment, falling back to `default`.
@@ -73,6 +76,7 @@ impl Config {
             use_file: path_or("PONTE_USE_FILE", "/etc/portage/package.use"),
             keywords_file: path_or("PONTE_KEYWORDS_FILE", "/etc/portage/package.keywords"),
             mask_file: path_or("PONTE_MASK_FILE", "/etc/portage/package.mask"),
+            log_dir: path_or("PONTE_LOG_DIR", "/var/log/portage"),
         }
     }
 
@@ -106,6 +110,7 @@ mod tests {
         "PONTE_USE_FILE",
         "PONTE_KEYWORDS_FILE",
         "PONTE_MASK_FILE",
+        "PONTE_LOG_DIR",
     ];
 
     /// Holds the env lock, clears our keys, and restores them on drop.
@@ -164,6 +169,7 @@ mod tests {
             PathBuf::from("/etc/portage/package.keywords")
         );
         assert_eq!(cfg.mask_file, PathBuf::from("/etc/portage/package.mask"));
+        assert_eq!(cfg.log_dir, PathBuf::from("/var/log/portage"));
     }
 
     #[test]
@@ -194,6 +200,7 @@ mod tests {
             env::set_var("PONTE_USE_FILE", "/tmp/package.use");
             env::set_var("PONTE_KEYWORDS_FILE", "/tmp/package.keywords");
             env::set_var("PONTE_MASK_FILE", "/tmp/package.mask");
+            env::set_var("PONTE_LOG_DIR", "/tmp/logs");
         }
         let cfg = Config::from_env();
         assert_eq!(cfg.sestante_bin, "/opt/sestante");

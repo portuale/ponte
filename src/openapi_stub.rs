@@ -166,6 +166,21 @@ pub const OPENAPI_JSON: &str = r#"{
     "/api/v1/tools/{slug}": {
       "get": {"summary": "Run a short read-only applet (?arg=&flag=): {command, exit, stdout, stderr_tail}"}
     },
+    "/logs": {
+      "get": {"summary": "Log page; ?s=elog|build|emerge. elog: ?level=all|warn|error|qa&q=&page=; emerge: ?flag=&atom="}
+    },
+    "/logs/elog": {
+      "get": {"summary": "Elog message viewer: ?cpv=cat/pf&date=YYYYMMDD-HHMMSS"}
+    },
+    "/logs/build": {
+      "get": {"summary": "Build log viewer: ?f=<file name>&all=1&q=; tail by default"}
+    },
+    "/api/v1/logs/elog": {
+      "get": {"summary": "Elog listing from sestante elogv --json: { total, page, per_page, items: [{ cpv, date, counts }] }; ?level=&q=&page=; 422 invalid_arg"}
+    },
+    "/api/v1/logs/build": {
+      "get": {"summary": "Build logs, newest first: { total, items: [{ name, cpv, date, size }] }"}
+    },
     "/shell": {
       "get": {"summary": "Terminale page (xterm, agent not yet available)"}
     },

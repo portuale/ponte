@@ -408,3 +408,29 @@ td .badge { white-space: nowrap; }
 .tool-error { white-space: pre-wrap; margin: 0.75rem 0; }
 .tool-cmd { margin: 0 0 0.5rem; }
 .tool-out { margin: 0; max-height: 60vh; overflow: auto; white-space: pre; font-size: 0.8125rem; }
+
+/* --- /logs: elog, build logs, emerge history ----------------------- */
+.logtabs { gap: 0.25rem; border-bottom: 1px solid #e3e4e8; margin-bottom: 0.5rem; }
+.logtabs a { padding: 0.5rem 0.875rem; border-radius: 0.5rem 0.5rem 0 0; color: #3f4552; text-decoration: none; border: 1px solid transparent; border-bottom: 0; }
+.logtabs a:hover { background: #eef0f3; }
+.logtabs a.on { background: var(--panel); color: var(--ink); font-weight: 600; border-color: #e3e4e8; }
+.lg-counts { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.badge.lg { background: #eef0f3; color: #3f4552; font-size: 0.6875rem; }
+.badge.lg-warn, .badge.lv-warn { background: #fff4e5; color: #9a4a07; }
+.badge.lg-error, .badge.lv-error { background: #fdecec; color: #a11d1d; }
+.badge.lg-qa, .badge.lv-qa { background: #f3e8ff; color: #6b21a8; }
+.badge.lg.zero { background: transparent; color: var(--muted); font-weight: 400; }
+.lg-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem; margin: 1rem 0; }
+.lg-msg { border-left: 4px solid #d4d6dc; }
+.lg-msg.lv-warn { border-left-color: #e08a1e; }
+.lg-msg.lv-error { border-left-color: #c62828; }
+.lg-msg.lv-qa { border-left-color: #8b3fd1; }
+.lg-msg h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+.lg-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; }
+.log-pre { margin: 0; max-height: 70vh; overflow: auto; white-space: pre; font-size: 0.8125rem; background: #0f1115; color: #d1d5db; border-radius: 0.5rem; padding: 0.75rem 1rem; }
+.log-pre mark { background: #facc15; color: #111; }
+.ansi-bold { font-weight: 700; }
+.ansi-c0 { color: #6b7280; } .ansi-c1 { color: #f87171; } .ansi-c2 { color: #4ade80; } .ansi-c3 { color: #facc15; }
+.ansi-c4 { color: #60a5fa; } .ansi-c5 { color: #c084fc; } .ansi-c6 { color: #22d3ee; } .ansi-c7 { color: #e5e7eb; }
+.ansi-c8 { color: #9ca3af; } .ansi-c9 { color: #fca5a5; } .ansi-c10 { color: #86efac; } .ansi-c11 { color: #fde68a; }
+.ansi-c12 { color: #93c5fd; } .ansi-c13 { color: #d8b4fe; } .ansi-c14 { color: #67e8f9; } .ansi-c15 { color: #fff; }

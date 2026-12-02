@@ -103,6 +103,7 @@ async fn setup(cache: Option<bool>) -> TestApp {
         use_file: std::path::PathBuf::from("/nonexistent-package.use"),
         keywords_file: std::path::PathBuf::from("/nonexistent-package.keywords"),
         mask_file: std::path::PathBuf::from("/nonexistent-package.mask"),
+        log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

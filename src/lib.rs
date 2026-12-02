@@ -3,6 +3,7 @@
 //! `portuale` stays read-only: it is only ever invoked as a subprocess via
 //! `PONTE_PORTUALE_BIN`, never linked as a library.
 
+pub mod ansi;
 pub mod api;
 pub mod catalog;
 pub mod cli;
@@ -10,6 +11,7 @@ pub mod config;
 pub mod eix;
 pub mod events;
 pub mod jobs;
+pub mod logs;
 pub mod openapi_stub;
 pub mod pages_ops;
 pub mod pretend;
@@ -42,6 +44,7 @@ pub fn app(state: AppState) -> Router {
         .merge(templates::router(state.clone()))
         .merge(pages_ops::router())
         .merge(tools::router())
+        .merge(logs::router())
         .with_state(state)
 }
 

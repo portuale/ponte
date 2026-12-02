@@ -1,0 +1,98 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+<h1>Log</h1>
+<p>Messaggi elog, log di compilazione e cronologia di emerge. Sola lettura.</p>
+</header>
+
+<nav class="tabs logtabs" aria-label="Sezioni dei log">
+<a href="/logs?s=elog" class="{% if tab == "elog" %}on{% endif %}"{% if tab == "elog" %} aria-current="page"{% endif %}>Messaggi elog</a>
+<a href="/logs?s=build" class="{% if tab == "build" %}on{% endif %}"{% if tab == "build" %} aria-current="page"{% endif %}>Log di compilazione</a>
+<a href="/logs?s=emerge" class="{% if tab == "emerge" %}on{% endif %}"{% if tab == "emerge" %} aria-current="page"{% endif %}>Cronologia emerge</a>
+</nav>
+
+{% match error %}{% when Some with (e) %}
+<p class="error tool-error" role="alert">{{ e }}</p>
+{% when None %}{% endmatch %}
+
+{% match elog %}{% when Some with (t) %}
+<section class="card" aria-label="Filtri">
+<form method="get" action="/logs" class="tool-form">
+<input type="hidden" name="s" value="elog" />
+<label for="lg-level">Livello</label>
+<select id="lg-level" name="level">
+<option value="all"{% if t.level == "all" %} selected{% endif %}>tutti</option>
+<option value="warn"{% if t.level == "warn" %} selected{% endif %}>con WARN</option>
+<option value="error"{% if t.level == "error" %} selected{% endif %}>con ERROR</option>
+<option value="qa"{% if t.level == "qa" %} selected{% endif %}>con QA</option>
+</select>
+<label for="lg-q">Pacchetto</label>
+<input id="lg-q" class="mono" type="search" name="q" value="{{ t.q }}" maxlength="64" placeholder="es. nginx" />
+<button class="btn primary" type="submit">Filtra</button>
+</form>
+</section>
+<section class="card flush" aria-label="Messaggi elog">
+<table class="pkg flat">
+<thead><tr><th>Pacchetto</th><th>Data</th><th>Messaggi</th></tr></thead>
+<tbody>
+{% for r in t.rows %}<tr>
+<td>{% if r.href.is_empty() %}<span class="mono">{{ r.cpv }}</span>{% else %}<a class="rowlink mono" href="{{ r.href }}">{{ r.cpv }}</a>{% endif %}</td>
+<td class="mono small">{{ r.date }}</td>
+<td class="lg-counts">
+<span class="badge lg lg-error{% if r.counts.error == 0 %} zero{% endif %}" title="ERROR">ERROR {{ r.counts.error }}</span>
+<span class="badge lg lg-warn{% if r.counts.warn == 0 %} zero{% endif %}" title="WARN">WARN {{ r.counts.warn }}</span>
+<span class="badge lg lg-qa{% if r.counts.qa == 0 %} zero{% endif %}" title="QA">QA {{ r.counts.qa }}</span>
+<span class="badge lg{% if r.counts.info == 0 %} zero{% endif %}" title="INFO">INFO {{ r.counts.info }}</span>
+<span class="badge lg{% if r.counts.log == 0 %} zero{% endif %}" title="LOG">LOG {{ r.counts.log }}</span>
+</td>
+</tr>
+{% endfor %}{% if t.rows.is_empty() %}<tr><td colspan="3" class="muted">Nessun messaggio elog corrisponde ai filtri.</td></tr>{% endif %}
+</tbody>
+</table>
+</section>
+<nav class="lg-pager" aria-label="Pagine">
+{% match t.prev %}{% when Some with (h) %}<a class="btn" href="{{ h }}" rel="prev">&larr; Precedente</a>{% when None %}{% endmatch %}
+<span class="muted">Pagina {{ t.page }} di {{ t.pages }} &middot; {{ t.total }} messaggi</span>
+{% match t.next %}{% when Some with (h) %}<a class="btn" href="{{ h }}" rel="next">Successiva &rarr;</a>{% when None %}{% endmatch %}
+</nav>
+{% when None %}{% endmatch %}
+
+{% match build %}{% when Some with (rows) %}
+<section class="card flush" aria-label="Log di compilazione">
+<table class="pkg flat">
+<thead><tr><th>Pacchetto</th><th>Data</th><th>Dimensione</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr>
+<td><a class="rowlink mono" href="{{ r.href }}">{{ r.cpv }}</a></td>
+<td class="mono small">{{ r.date }}</td>
+<td class="mono small">{{ r.size }}</td>
+</tr>
+{% endfor %}{% if rows.is_empty() %}<tr><td colspan="3" class="muted">Nessun log di compilazione.</td></tr>{% endif %}
+</tbody>
+</table>
+</section>
+{% when None %}{% endmatch %}
+
+{% match emerge %}{% when Some with (t) %}
+<section class="card">
+<form method="get" action="/logs" class="tool-form">
+<input type="hidden" name="s" value="emerge" />
+<label for="lg-flag">Vista</label>
+<select id="lg-flag" name="flag" class="mono">
+{% for f in t.flags %}<option value="{{ f }}"{% if t.flag.as_str() == *f %} selected{% endif %}>{{ f }}</option>
+{% endfor %}</select>
+<label for="lg-atom">Pacchetto (opzionale)</label>
+<input id="lg-atom" class="mono" name="atom" value="{{ t.atom }}" placeholder="app-shells/bash" />
+<button class="btn primary" type="submit">Mostra</button>
+</form>
+<p class="muted small">-l elenco, -t durate, -a medie, -u rimozioni.</p>
+</section>
+{% if !t.command.is_empty() %}
+<section class="card" aria-label="Risultato">
+<p class="mono tool-cmd">$ {{ t.command }}{% match t.exit %}{% when Some with (x) %} <span class="muted">(uscita {{ x }})</span>{% when None %}{% endmatch %}</p>
+<pre class="mono tool-out">{{ t.output }}</pre>
+{% if t.truncated %}<p class="muted">Output troncato: mostrata la parte finale (limite 256 KB).</p>{% endif %}
+</section>
+{% endif %}
+{% when None %}{% endmatch %}
+{% endblock %}

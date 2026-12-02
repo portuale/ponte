@@ -216,7 +216,7 @@ pub fn build_argv(tool: &Tool, bin: &str, flag: &str, arg: &str) -> Result<Vec<S
 }
 
 /// Command line for display: the binary without its directory.
-fn display_cmd(argv: &[String]) -> String {
+pub(crate) fn display_cmd(argv: &[String]) -> String {
     let mut parts = argv.to_vec();
     if let Some(first) = parts.first_mut() {
         *first = FsPath::new(first.as_str())
@@ -227,7 +227,7 @@ fn display_cmd(argv: &[String]) -> String {
     parts.join(" ")
 }
 
-fn tail_str(s: &str, max: usize) -> &str {
+pub(crate) fn tail_str(s: &str, max: usize) -> &str {
     if s.len() <= max {
         return s;
     }
@@ -331,6 +331,10 @@ async fn tool_page(
     Path(slug): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
+    // elogv moved to the dedicated /logs page.
+    if slug == "elogv" {
+        return Redirect::to("/logs").into_response();
+    }
     let Some(tool) = find(&slug) else {
         return not_found();
     };

@@ -30,6 +30,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_USE_FILE` | `/etc/portage/package.use` | package.use file |
 | `PONTE_KEYWORDS_FILE` | `/etc/portage/package.keywords` | package.keywords file |
 | `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file |
+| `PONTE_LOG_DIR` | `/var/log/portage` | Portage log dir: build logs `*.log` and `elog/<cat>/` (page `/logs`) |
 
 ## systemd
 

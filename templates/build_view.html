@@ -1,0 +1,22 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+<h1 class="mono">{{ cpv }}</h1>
+<p>Log di compilazione del {{ date }} ({{ size }}). <a href="/logs?s=build">Tutti i log</a></p>
+</header>
+<section class="card">
+<form method="get" action="/logs/build" class="tool-form">
+<input type="hidden" name="f" value="{{ name }}" />
+{% if all %}<input type="hidden" name="all" value="1" />{% endif %}
+<label for="lg-find">Cerca nel log</label>
+<input id="lg-find" class="mono" type="search" name="q" value="{{ q }}" maxlength="64" />
+<button class="btn primary" type="submit">Cerca</button>
+{% if !q.is_empty() %}<a class="btn" href="/logs/build?f={{ name|urlencode }}">Azzera</a>{% endif %}
+{% if q.is_empty() %}{% if all %}<a class="btn" href="/logs/build?f={{ name|urlencode }}">Ultime 400 righe</a>{% else %}<a class="btn" href="/logs/build?f={{ name|urlencode }}&amp;all=1">Mostra tutto</a>{% endif %}{% endif %}
+</form>
+</section>
+<section class="card" aria-label="Contenuto del log">
+<p class="muted small">{{ note }}</p>
+<pre class="mono log-pre">{{ html|safe }}</pre>
+</section>
+{% endblock %}
