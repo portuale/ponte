@@ -396,3 +396,8 @@ td .badge { white-space: nowrap; }
 .ops-group { margin-bottom: 1.25rem; }
 .ops-group h2 { margin: 0 0 0.4rem; }
 .ops-group p { margin: 0.2rem 0; }
+
+.ops-conflicts { background: #fff4e5; border: 1px solid #f0c987; color: #7a3e06; border-radius: 10px; padding: 0.75rem 1rem; margin: 0 0 1rem; }
+.ops-conflicts strong { margin-right: 0.5rem; }
+.ops-conflicts ul { margin: 0.5rem 0 0; padding-left: 1.2rem; max-height: 16rem; overflow: auto; font-size: 0.85rem; }
+.ops-conflicts li { margin: 0.2rem 0; word-break: break-all; }

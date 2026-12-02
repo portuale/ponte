@@ -70,13 +70,46 @@ struct RawEntry {
 
 /// Parse pretend `--json` stdout into entries, preserving `merge_order`.
 ///
-/// Number of `slot_conflicts` the resolver reported (0 if absent/unparseable).
+/// One resolver slot conflict, reduced to what a banner needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotConflict {
+    pub cp: String,
+    pub slot: String,
+    pub resolved_version: String,
+    pub conflicting_atom: String,
+}
+
+/// The `slot_conflicts` the resolver reported (empty if absent/unparseable).
 /// `portuale emerge -p --json` exits 1 on conflicts but still prints the plan.
+pub fn slot_conflict_list(stdout: &str) -> Vec<SlotConflict> {
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(stdout.trim()) else {
+        return Vec::new();
+    };
+    let text = |v: &serde_json::Value, k: &str| {
+        v.get(k)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    doc.get("slot_conflicts")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|c| SlotConflict {
+                    cp: format!("{}/{}", text(c, "category"), text(c, "package")),
+                    slot: text(c, "slot"),
+                    resolved_version: text(c, "resolved_version"),
+                    conflicting_atom: text(c, "conflicting_atom"),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Number of `slot_conflicts` the resolver reported.
 pub fn slot_conflicts(stdout: &str) -> usize {
-    serde_json::from_str::<serde_json::Value>(stdout.trim())
-        .ok()
-        .and_then(|d| d.get("slot_conflicts")?.as_array().map(Vec::len))
-        .unwrap_or(0)
+    slot_conflict_list(stdout).len()
 }
 
 /// Accepts the full one-line document (`{"entries":[...]}`), a bare JSON

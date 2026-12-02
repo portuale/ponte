@@ -8,6 +8,18 @@
 <div class="ops-actions">
 <form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">Sincronizza repository</button></form>
 {% if has_plan %}
+{% if !conflicts.is_empty() %}
+<div class="ops-conflicts" role="alert">
+<strong>{{ conflicts.len() }} conflitti di slot nel piano.</strong>
+<span>Il resolver ha restituito un piano parziale (exit 1): le righe sotto sono indicative e un aggiornamento reale potrebbe non partire.</span>
+<details>
+<summary>Mostra i conflitti</summary>
+<ul>
+{% for c in conflicts %}<li><span class="mono">{{ c.cp }}:{{ c.slot }}</span> risolto a <span class="mono">{{ c.version }}</span> · atomo in conflitto <span class="mono">{{ c.atom }}</span></li>
+{% endfor %}</ul>
+</details>
+</div>
+{% endif %}
 <button class="btn primary" type="submit" form="updates-opts">Aggiorna tutto ({{ summary.total }})</button>
 {% else %}
 <button class="btn primary" type="submit" form="updates-opts" disabled>Aggiorna tutto</button>

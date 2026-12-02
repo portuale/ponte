@@ -83,7 +83,8 @@ async fn setup() -> TestApp {
     let stub = format!(
         r#"#!/bin/bash
 echo "$@" >> "{dir}/argv.log"
-if [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
+if [[ -f "{dir}/conflict.json" && "$*" == *--json* ]]; then cat "{dir}/conflict.json"; exit 1
+elif [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
 elif [[ "$*" == *--pretend* || "$1 $2" == "emerge -puDN" || "$2" == -p* ]]; then cat "{dir}/fixture.json"
 else echo "line one"; echo "line two"; exit 0
 fi
@@ -259,6 +260,32 @@ async fn updates_page_shows_summary_options_and_full_plan() {
     assert!(html.contains("/packages/sys-apps/portage"), "package link");
     // Pinned plan argv.
     assert!(argv_log(&t).contains("emerge -puDN @world --json"));
+}
+
+/// `portuale emerge -p --json` exits 1 on slot conflicts but still prints the
+/// plan: /updates must show the plan plus a banner, not "pretend fallito".
+#[tokio::test]
+async fn updates_shows_slot_conflict_banner_on_exit_1_plan() {
+    let t = setup().await;
+    std::fs::write(
+        t.dir.join("conflict.json"),
+        r#"{"entries":[{"category":"app-editors","package":"vim","merge_order":0,"outcome":"upgrade","version":"9.2.1302","from_version":"9.2.1229"}],"slot_conflicts":[{"category":"dev-libs","package":"openssl","slot":"0","resolved_version":"4.1.0","conflicting_atom":">=dev-libs/openssl-1.0.1h-r2:0/3=","instances":[]}]}"#,
+    )
+    .unwrap();
+    let r = get(&t.base, "/updates").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("ops-conflicts"), "{}", r.body);
+    assert!(r.body.contains("1 conflitti di slot"));
+    assert!(r.body.contains("dev-libs/openssl:0"));
+    assert!(r.body.contains("app-editors/vim"), "plan still listed");
+    assert!(!r.body.contains("pretend fallito"));
+}
+
+#[tokio::test]
+async fn updates_without_conflicts_has_no_banner() {
+    let t = setup().await;
+    let r = get(&t.base, "/updates").await;
+    assert!(!r.body.contains("ops-conflicts"));
 }
 
 #[tokio::test]

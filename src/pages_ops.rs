@@ -213,6 +213,24 @@ fn plan_rows(entries: Vec<pretend::Entry>) -> (Vec<PlanRow>, PlanSummary) {
     (rows, summary)
 }
 
+struct ConflictView {
+    cp: String,
+    slot: String,
+    version: String,
+    atom: String,
+}
+
+impl From<pretend::SlotConflict> for ConflictView {
+    fn from(c: pretend::SlotConflict) -> Self {
+        Self {
+            cp: c.cp,
+            slot: c.slot,
+            version: c.resolved_version,
+            atom: c.conflicting_atom,
+        }
+    }
+}
+
 #[derive(Template)]
 #[template(path = "updates.html")]
 struct UpdatesPage {
@@ -223,6 +241,7 @@ struct UpdatesPage {
     plan_cmd: String,
     has_plan: bool,
     plan_error: String,
+    conflicts: Vec<ConflictView>,
     rows: Vec<PlanRow>,
     summary: PlanSummary,
     news_known: bool,
@@ -241,14 +260,16 @@ async fn news_count() -> Option<usize> {
         .map(|n| n as usize)
 }
 
-async fn compute_plan(state: &AppState, tail: &[String]) -> Result<Vec<pretend::Entry>, String> {
+type Plan = (Vec<pretend::Entry>, Vec<pretend::SlotConflict>);
+
+async fn compute_plan(state: &AppState, tail: &[String]) -> Result<Plan, String> {
     let mut argv = vec![state.config.portuale_bin.clone()];
     argv.extend(tail.iter().cloned());
     argv.push("--json".to_owned());
     match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
         Err(e) => Err(format!("backend non disponibile: {e}")),
         Ok(out) => match pretend::parse_entries(&out.stdout) {
-            Ok(entries) => Ok(entries),
+            Ok(entries) => Ok((entries, pretend::slot_conflict_list(&out.stdout))),
             Err(_) if out.exit != 0 => Err(format!("pretend fallito (exit {})", out.exit)),
             Err(e) => Err(format!("output pretend illeggibile: {e}")),
         },
@@ -278,10 +299,11 @@ async fn render_updates(
             news_count().await,
         )
     };
-    let (has_plan, plan_error, entries) = match plan {
-        Ok(entries) => (true, String::new(), entries),
-        Err(e) => (false, e, Vec::new()),
+    let (has_plan, plan_error, entries, conflicts) = match plan {
+        Ok((entries, conflicts)) => (true, String::new(), entries, conflicts),
+        Err(e) => (false, e, Vec::new(), Vec::new()),
     };
+    let conflicts: Vec<ConflictView> = conflicts.into_iter().map(ConflictView::from).collect();
     let (rows, summary) = plan_rows(entries);
     render_html(UpdatesPage {
         title: "Aggiornamenti",
@@ -291,6 +313,7 @@ async fn render_updates(
         plan_cmd,
         has_plan,
         plan_error,
+        conflicts,
         rows,
         summary,
         news_known: news.is_some(),
