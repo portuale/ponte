@@ -550,7 +550,7 @@ async fn render_updates_rows(state: &AppState) -> String {
             });
         }
     };
-    if out.exit != 0 {
+    if out.exit != 0 && pretend::parse_entries(&out.stdout).is_err() {
         return render_html(UpdatesRowsTpl {
             entries: Vec::new(),
             has_error: true,

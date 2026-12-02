@@ -344,13 +344,19 @@ async fn updates(
         Ok(out) => out,
         Err(e) => return cli_spawn_error(e),
     };
-    if out.exit != 0 {
+    // exit 1 with a parseable plan = resolver conflicts, still a usable report.
+    if out.exit != 0 && pretend::parse_entries(&out.stdout).is_err() {
         return cli_error("pretend_failed", out.exit, &out.stderr);
     }
     match pretend::parse_entries(&out.stdout) {
         Ok(entries) => (
             StatusCode::OK,
-            Json(json!({ "entries": entries, "count": entries.len() })),
+            Json(json!({
+                "entries": entries,
+                "count": entries.len(),
+                "cli_exit": out.exit,
+                "slot_conflicts": pretend::slot_conflicts(&out.stdout),
+            })),
         ),
         Err(e) => error(
             "pretend_parse_error",

@@ -70,6 +70,15 @@ struct RawEntry {
 
 /// Parse pretend `--json` stdout into entries, preserving `merge_order`.
 ///
+/// Number of `slot_conflicts` the resolver reported (0 if absent/unparseable).
+/// `portuale emerge -p --json` exits 1 on conflicts but still prints the plan.
+pub fn slot_conflicts(stdout: &str) -> usize {
+    serde_json::from_str::<serde_json::Value>(stdout.trim())
+        .ok()
+        .and_then(|d| d.get("slot_conflicts")?.as_array().map(Vec::len))
+        .unwrap_or(0)
+}
+
 /// Accepts the full one-line document (`{"entries":[...]}`), a bare JSON
 /// array, or output with surrounding log lines (the line containing
 /// `"entries"` wins).

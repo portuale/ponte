@@ -247,9 +247,11 @@ async fn compute_plan(state: &AppState, tail: &[String]) -> Result<Vec<pretend::
     argv.push("--json".to_owned());
     match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
         Err(e) => Err(format!("backend non disponibile: {e}")),
-        Ok(out) if out.exit != 0 => Err(format!("pretend fallito (exit {})", out.exit)),
-        Ok(out) => pretend::parse_entries(&out.stdout)
-            .map_err(|e| format!("output pretend illeggibile: {e}")),
+        Ok(out) => match pretend::parse_entries(&out.stdout) {
+            Ok(entries) => Ok(entries),
+            Err(_) if out.exit != 0 => Err(format!("pretend fallito (exit {})", out.exit)),
+            Err(e) => Err(format!("output pretend illeggibile: {e}")),
+        },
     }
 }
 
