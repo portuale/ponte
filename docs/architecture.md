@@ -158,6 +158,41 @@ Testo UTF-8 + sequenza di intervalli di stile `(inizio, lunghezza, fg, bg, attri
 - Modulo piccolo condiviso (in `portage-util` o crate minimo), JSON a mano come `pretend/json.rs`. Output testuale invariato ⇒ contract suite pmtest intatto.
 - Fallback senza eventi: l'agent riconosce `>>> Emerging (N of M)` nelle righe congelate (best effort).
 
+### 5.1 Avanzamento del piano (bozza, 2026-12-02)
+
+Il calcolo di `emerge -puDN @world` richiede decine di secondi (circa 17 s misurati su un sistema con ~2.100 pacchetti installati) e oggi la UI può mostrare solo una rotella. Si vuole qualcosa **in movimento**, senza appesantire portuale né il trasferimento. Un evento per pacchetto è escluso (migliaia di righe, nessuna informazione in più).
+
+**Contatori monotoni nel resolver, pubblicati a bassa frequenza.**
+
+- Il resolver tiene pochi interi atomici (`Relaxed`, costo di nanosecondi) e un'etichetta di fase:
+  - `nodes`: nodi del grafo visitati;
+  - `deps`: dipendenze risolte;
+  - `restarts`: riavvii di backtracking (il massimo è già noto: `backtrack.max` nel JSON finale);
+  - `phase`: `index` (caricamento indici) → `resolve` → `order` (ordinamento di merge).
+- Un timer (thread dedicato, ~250 ms) legge i contatori e scrive **una riga** NDJSON sul canale eventi, **solo se qualcosa è cambiato** dal tick precedente:
+
+  ```json
+  {"ev":"progress","phase":"resolve","nodes":1240,"deps":3870,"restarts":2,"max_restarts":20,"elapsed_ms":8200}
+  ```
+
+  Circa 100 byte × 4 al secondo. Con `PORTUALE_EVENT_FD` assente il timer non parte: costo zero e output testuale invariato (contract suite pmtest intatta).
+- Solo `restarts / max_restarts` ha un limite noto e può diventare una barra determinata; `nodes` e `deps` non hanno un totale e si mostrano come numeri che salgono. Niente stime di percentuale inventate.
+- Non si usano cicli di CPU: non significano nulla per l'utente e dipendono dalla macchina. Come segnale di vita bastano `elapsed_ms` e, se serve, il tempo di CPU letto da ponte in `/proc/<pid>/stat` (nessuna modifica a portuale).
+
+**Lato ponte.**
+
+- *Senza agent (letture dirette, oggi):* le letture lente (`updates`, anteprima) leggono uno **stream** invece di attendere la fine del processo: ponte passa il fd degli eventi e tiene solo l'**ultimo** `progress` (mai uno storico). Un frammento `GET /fragments/plan-progress` lo mostra con polling HTMX di ~1 s; a piano pronto il frammento viene sostituito dalla tabella. Il timeout di lettura (30 s) resta, ma lo scadere mostra l'ultimo avanzamento invece di un errore generico.
+- *Con l'agent:* lo stesso evento passa per `subscribe_events` (§3.1) e arriva via WebSocket; il drawer della coda (§6.3) usa lo stesso componente.
+- Interfaccia: "1.240 pacchetti analizzati · 3.870 dipendenze · riavvio 2 di 20 · 8 s", numeri che salgono; la barra compare solo per `restarts`.
+
+**Cautele.**
+
+- I contatori stanno nel punto più caldo del resolver, la parte più delicata di portuale: **misurare prima** il tempo di `emerge -puDN @world` con e senza contatori (confronto su più esecuzioni) e rinunciare ai contatori che costano più dell'1%.
+- Il timer non deve mai bloccare il resolver: scrittura non bloccante sul fd; se il lettore è lento si salta il tick.
+- Il formato dell'evento si fissa con un test di contratto lato portuale (campi e tipi), non con lo stato interno del resolver.
+
+Lavoro da assegnare nel repo `portuale` (backlog da aprire con numero libero): contatori + timer + evento `progress`, misura del costo, test del formato. Lato ponte: lettura in streaming con ultimo evento e frammento `plan-progress`.
+
 ## 6. ponte
 
 ### 6.1 Protocolli verso il browser — REST + WebSocket, niente GraphQL
@@ -219,6 +254,7 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 2. **portuale-agent v0** (repo portuale): socket, allowlist, `run`/`list`/`get`/`cancel`, PTY, `pty.raw`, emulatore + `lines.dat/idx`, `view` con diff e `max_fps`. Probe: `emerge` reale; aprire una vista a metà di un log da 5 MB in < 50 ms.
 3. **ponte ⇄ agent**: install/remove/update/depclean/sync/world via agent; `<ponte-log>` con scroll virtuale; frequenza legata alla visibilità della scheda; campo "Argomenti extra" con `validate_argv` condiviso (§2.1) e test sui casi di rifiuto (metacaratteri, opzioni di altra classe, `--root`, assegnazioni d'ambiente).
 4. **Eventi** `PORTUALE_EVENT_FD` in portuale + progresso nel drawer + prompt `--ask` con bottoni.
+   - 4b. **Avanzamento del piano** (§5.1): evento `progress` con contatori del resolver; ponte legge lo stream delle letture lente e mostra il frammento `plan-progress`. Misura del costo prima di tenerlo.
 5. **Cache letture + inotify + `invalidate`**; updates precalcolati.
 6. **Applet sestante che scrivono**, uno alla volta: `euse -p` (USE per pacchetto), `eix-update`, `eclean`; poi `attach` + xterm.js per `dispatch-conf`/`etc-update`.
 7. **Shell root** (attach) dietro `allow_root_shell`.
@@ -239,5 +275,6 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 | D6 | Emulatore nell'agent | ✅ `vt100` (o equivalente xterm): requisito minimo 16 colori ANSI + attributi base (bold, underline, reverse); 256/truecolor non richiesti |
 | D7 | Concorrenza job | ✅ per ora un job alla volta nell'agent (coda unica FIFO). Code per classe scartate: non coprono casi reali come due `eix` insieme; si rivaluterà un modello di lock per risorsa |
 | D8 | Argomenti liberi | ✅ ammessi, divisi in token senza shell e validati per applet e opzione da `validate_argv` condiviso tra ponte e agent; l'agent rivalida sempre |
+| D9 | Avanzamento del piano | 🟡 proposta (§5.1): contatori atomici nel resolver + evento `progress` a ~4 Hz solo se cambiato; niente eventi per pacchetto, niente cicli di CPU. Da confermare dopo la misura del costo |
 
 Minori aperti: retention dei job; formato esatto di `lines.dat`; fps predefiniti; `dispatch-conf` via attach o UI diff dedicata.
