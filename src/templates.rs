@@ -294,13 +294,7 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         return render_html(tpl);
     }
     // Pinned argv mirrors `api::detail`: `sestante eix --json --exact <cp>`.
-    let argv = vec![
-        state.config.sestante_bin.clone(),
-        "eix".to_owned(),
-        "--json".to_owned(),
-        "--exact".to_owned(),
-        cp.to_owned(),
-    ];
+    let argv = crate::eix::exact_argv(&state.config.sestante_bin, cp);
     let out = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
         Ok(out) => out,
         Err(e) => {

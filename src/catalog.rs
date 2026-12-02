@@ -224,13 +224,7 @@ async fn load_versions(
         return Err(err);
     }
     // Same pinned argv as `api::detail`.
-    let argv = vec![
-        state.config.sestante_bin.clone(),
-        "eix".to_owned(),
-        "--json".to_owned(),
-        "--exact".to_owned(),
-        cp.to_owned(),
-    ];
+    let argv = crate::eix::exact_argv(&state.config.sestante_bin, cp);
     let out = cli::run_read(&argv, api::READ_TIMEOUT_MS)
         .await
         .map_err(|e| format!("backend non disponibile: {e}"))?;

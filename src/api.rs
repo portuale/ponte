@@ -233,13 +233,7 @@ async fn detail(
     if let Err(e) = require_eix_cache(&state.config) {
         return e;
     }
-    let argv = vec![
-        state.config.sestante_bin.clone(),
-        "eix".to_owned(),
-        "--json".to_owned(),
-        "--exact".to_owned(),
-        cp.clone(),
-    ];
+    let argv = crate::eix::exact_argv(&state.config.sestante_bin, &cp);
     let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
         Ok(out) => out,
         Err(e) => return cli_spawn_error(e),

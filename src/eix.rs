@@ -164,6 +164,25 @@ pub fn clamp_limit(raw: Option<&str>) -> usize {
         .clamp(1, 200)
 }
 
+/// argv for an exact `category/package` lookup. sestante's eix does not match
+/// `--exact cat/pkg` (exit 1, "No matches found"); it needs `--category cat`
+/// plus the bare package name. `cp` must already be validated.
+pub fn exact_argv(sestante_bin: &str, cp: &str) -> Vec<String> {
+    let (cat, pkg) = cp.split_once('/').unwrap_or(("", cp));
+    let mut argv = vec![
+        sestante_bin.to_owned(),
+        "eix".to_owned(),
+        "--json".to_owned(),
+    ];
+    if !cat.is_empty() {
+        argv.push("--category".to_owned());
+        argv.push(cat.to_owned());
+    }
+    argv.push("--exact".to_owned());
+    argv.push(pkg.to_owned());
+    argv
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +224,21 @@ mod tests {
         assert_eq!(clamp_limit(Some("0")), 1);
         assert_eq!(clamp_limit(Some("10")), 10);
         assert_eq!(clamp_limit(Some("1000000")), 200);
+    }
+
+    #[test]
+    fn exact_argv_splits_category() {
+        assert_eq!(
+            exact_argv("sestante", "sys-apps/portage"),
+            [
+                "sestante",
+                "eix",
+                "--json",
+                "--category",
+                "sys-apps",
+                "--exact",
+                "portage"
+            ]
+        );
     }
 }
