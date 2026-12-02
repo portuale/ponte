@@ -633,7 +633,14 @@ async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
     let queued = jobs.iter().filter(|j| j.status == "queued").count();
     Html(render_html(QueueDockTpl {
         running: running.is_some(),
-        argv: running.map(|j| j.argv.clone()).unwrap_or_default(),
+        argv: running
+            .map(|j| {
+                // Program name without its directory, as on the queue page.
+                let (prog, rest) = j.argv.split_once(' ').unwrap_or((j.argv.as_str(), ""));
+                let prog = prog.rsplit('/').next().unwrap_or(prog);
+                format!("{prog} {rest}").trim_end().to_owned()
+            })
+            .unwrap_or_default(),
         queued,
     }))
 }
