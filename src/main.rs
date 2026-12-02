@@ -6,10 +6,9 @@ use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 async fn main() {
     let config = Config::from_env();
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
-    let state = AppState {
-        config: config.clone(),
-        jobs,
-    };
+    let state = AppState::new(config.clone(), jobs);
+    state.start_watcher();
+    ponte_daemon::pages_ops::warm_default_plan(&state);
     let listener = tokio::net::TcpListener::bind(&config.listen)
         .await
         .expect("ponte: failed to bind PONTE_LISTEN");

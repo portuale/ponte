@@ -20,3 +20,12 @@ Voce di backlog: `docs/backlog.md` P2. Roadmap 5 di `docs/architecture.md`. Prer
 ## Già deciso nel backlog
 
 Chiave di cache = argv normalizzato; invalidazione con inotify; `stale-while-revalidate`.
+
+## Implementazione (2026-12-02)
+
+- `src/cache.rs`: `ReadCache` in `AppState` (`AppState::new`, `start_watcher`). `lookup(ns, argv, timeout, wait, force)` ritorna `View {value, fresh, other_argv, computing}`; un solo ricalcolo per chiave alla volta; i fallimenti (spawn/timeout) si ritentano dopo 30 s.
+- Invalidazione: contatore di generazione. Il watcher confronta ogni 2 s un'impronta (mtime e dimensione) di `/var/db/pkg` (profondità 1), `/etc/portage`, world, `package.use/keywords/mask`, cache eix, `timestamp.chk`. Variabili di test: `PONTE_VDB_DIR`, `PONTE_PORTAGE_DIR`, `PONTE_TIMESTAMP_CHK`.
+- Perché polling e non inotify: nessuna dipendenza nuova, funziona con percorsi non ancora esistenti, nessun evento perso; costo trascurabile rispetto a ~17 s di `emerge -pu`.
+- Pagina: `src/pages_ops.rs` (`plan_view`, `fragment_updates_plan`), template `updates_plan.html` (blocco con `data-stale`, `aria-busy`, polling ogni 2 s solo se obsoleto) e `updates_apply.html` (conflitti e "Aggiorna tutto", aggiornato fuori banda dal frammento). Un piano mai calcolato si attende fino a 1,5 s, poi "calcolo in corso". All'avvio il piano predefinito si precalcola (`warm_default_plan`).
+- Test: `src/cache.rs` (unit) e `tests/frontend_ops.rs` (`updates_cached_list_turns_obsolete_after_a_system_change`, `updates_reopen_is_served_from_cache`, `updates_fragment_*`).
+- Non fatto, in P17: API e altre letture, ricalcolo eager, invalidazione a fine job.

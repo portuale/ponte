@@ -34,7 +34,7 @@ async fn spawn_app() -> String {
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     tokio::spawn(async move {
-        axum::serve(listener, app(AppState { config, jobs }))
+        axum::serve(listener, app(AppState::new(config, jobs)))
             .await
             .expect("serve test app");
     });

@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
+use std::time::Duration;
 
 use askama::Template;
 use axum::{
@@ -24,7 +25,7 @@ use serde_json::Value;
 use crate::{
     AppState,
     api::{self, JsonOrForm},
-    cli,
+    cache, cli,
     jobs::{Job, Status},
     pretend,
     update_plan::UpdateOpts,
@@ -35,6 +36,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/updates", get(updates_page).post(updates_start))
         .route("/updates/sync", post(updates_sync))
+        .route("/fragments/updates-plan", get(fragment_updates_plan))
         .route("/queue", get(queue_page))
         .route("/queue/{id}/cancel", post(queue_cancel))
         .route("/queue/{id}/retry", post(queue_retry))
@@ -231,6 +233,27 @@ impl From<pretend::SlotConflict> for ConflictView {
     }
 }
 
+/// Plan-dependent part of the page: tiles, table, conflicts and the state
+/// of the list (fresh / obsolete / computing). Also rendered alone by
+/// `/fragments/updates-plan` (htmx polling and checkbox changes).
+struct PlanView {
+    has_plan: bool,
+    /// First computation still running: nothing to show yet (not an error).
+    pending: bool,
+    plan_error: String,
+    conflicts: Vec<ConflictView>,
+    rows: Vec<PlanRow>,
+    summary: PlanSummary,
+    /// The list is not the current one: the system changed, the options
+    /// differ, or a recomputation is running. Greys the list out, disables
+    /// "Aggiorna tutto" and makes the wrapper poll the fragment.
+    stale: bool,
+    /// Line above the list saying how old / how obsolete it is.
+    status: String,
+    /// The fragment also carries the "Aggiorna tutto" block out of band.
+    oob: bool,
+}
+
 #[derive(Template)]
 #[template(path = "updates.html")]
 struct UpdatesPage {
@@ -239,14 +262,16 @@ struct UpdatesPage {
     opts: OptsView,
     arg_error: Option<ArgErrView>,
     plan_cmd: String,
-    has_plan: bool,
-    plan_error: String,
-    conflicts: Vec<ConflictView>,
-    rows: Vec<PlanRow>,
-    summary: PlanSummary,
+    plan: PlanView,
     news_known: bool,
     news_count: usize,
     notice: String,
+}
+
+#[derive(Template)]
+#[template(path = "updates_plan_fragment.html")]
+struct UpdatesPlanFragment {
+    plan: PlanView,
 }
 
 async fn news_count() -> Option<usize> {
@@ -262,11 +287,29 @@ async fn news_count() -> Option<usize> {
 
 type Plan = (Vec<pretend::Entry>, Vec<pretend::SlotConflict>);
 
-async fn compute_plan(state: &AppState, tail: &[String]) -> Result<Plan, String> {
+/// Cache namespace of the update plan.
+const PLAN_NS: &str = "updates-plan";
+/// How long a request waits for a never-computed plan before answering
+/// with "calcolo in corso" and letting the page poll.
+const PLAN_WAIT: Duration = Duration::from_millis(1500);
+
+/// `emerge -puDN [options] [extra] @world` (the pinned plan argv).
+fn plan_tail(opts: &UpdateOpts) -> Vec<String> {
+    let mut tail = vec!["emerge".to_owned()];
+    tail.extend(opts.argv_tail(true));
+    tail.push("@world".to_owned());
+    tail
+}
+
+fn plan_argv(state: &AppState, tail: &[String]) -> Vec<String> {
     let mut argv = vec![state.config.portuale_bin.clone()];
     argv.extend(tail.iter().cloned());
     argv.push("--json".to_owned());
-    match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+    argv
+}
+
+fn plan_from_result(result: &cache::ReadResult) -> Result<Plan, String> {
+    match result {
         Err(e) => Err(format!("backend non disponibile: {e}")),
         Ok(out) => match pretend::parse_entries(&out.stdout) {
             Ok(entries) => Ok((entries, pretend::slot_conflict_list(&out.stdout))),
@@ -276,50 +319,138 @@ async fn compute_plan(state: &AppState, tail: &[String]) -> Result<Plan, String>
     }
 }
 
-async fn render_updates(
-    state: &AppState,
-    opts: Result<UpdateOpts, (InvalidArg, UpdateOpts)>,
-    notice: String,
-) -> String {
-    let (opts, arg_error) = match opts {
-        Ok(o) => (o, None),
-        Err((e, o)) => (o, Some(ArgErrView::from(&e))),
-    };
-    // `emerge -puDN [options] [extra] @world` (the pinned plan argv).
-    let mut tail = vec!["emerge".to_owned()];
-    tail.extend(opts.argv_tail(true));
-    tail.push("@world".to_owned());
-    let plan_cmd = format!("portuale {}", tail.join(" "));
+/// Compute the first plan in the background at startup so the first visit
+/// of `/updates` already finds a value.
+pub fn warm_default_plan(state: &AppState) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        let argv = plan_argv(&state, &plan_tail(&UpdateOpts::default()));
+        state
+            .cache
+            .lookup(PLAN_NS, &argv, api::READ_TIMEOUT_MS, Duration::ZERO, false)
+            .await;
+    });
+}
 
-    let (plan, news) = if arg_error.is_none() {
-        tokio::join!(compute_plan(state, &tail), news_count())
+fn plan_view_error(message: String, oob: bool) -> PlanView {
+    PlanView {
+        has_plan: false,
+        pending: false,
+        plan_error: message,
+        conflicts: Vec::new(),
+        rows: Vec::new(),
+        summary: PlanSummary::default(),
+        stale: false,
+        status: String::new(),
+        oob,
+    }
+}
+
+/// Plan for `opts` from the read cache: the cached list is shown at once,
+/// flagged obsolete when it no longer matches (see `LLM/backlog-P2.md`).
+async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) -> PlanView {
+    let tail = plan_tail(opts);
+    let argv = plan_argv(state, &tail);
+    let view = state
+        .cache
+        .lookup(PLAN_NS, &argv, api::READ_TIMEOUT_MS, PLAN_WAIT, force)
+        .await;
+    let Some(value) = view.value.clone() else {
+        return PlanView {
+            pending: true,
+            stale: true,
+            status: "Calcolo del piano in corso…".to_owned(),
+            ..plan_view_error(
+                "Il primo calcolo del piano può richiedere diversi secondi.".to_owned(),
+                oob,
+            )
+        };
+    };
+    let age = cache::format_age(value.age_secs());
+    let status = if view.fresh {
+        format!("Piano calcolato {age} fa.")
+    } else if view.other_argv {
+        format!(
+            "Elenco calcolato {age} fa con altre opzioni (`{}`): obsoleto, ricalcolo in corso…",
+            display_argv(&value.argv)
+        )
+    } else if force {
+        format!("Ricalcolo richiesto: elenco di {age} fa, ricalcolo in corso…")
     } else {
-        (
-            Err("Piano non ricalcolato: correggi gli argomenti extra.".to_owned()),
-            news_count().await,
+        format!(
+            "Elenco di {age} fa: il sistema è cambiato dopo il calcolo, obsoleto. Ricalcolo in corso…"
         )
     };
-    let (has_plan, plan_error, entries, conflicts) = match plan {
+    let (has_plan, plan_error, entries, conflicts) = match plan_from_result(&value.result) {
         Ok((entries, conflicts)) => (true, String::new(), entries, conflicts),
         Err(e) => (false, e, Vec::new(), Vec::new()),
     };
     let conflicts: Vec<ConflictView> = conflicts.into_iter().map(ConflictView::from).collect();
     let (rows, summary) = plan_rows(entries);
+    PlanView {
+        has_plan,
+        pending: false,
+        plan_error,
+        conflicts,
+        rows,
+        summary,
+        stale: !view.fresh,
+        status,
+        oob,
+    }
+}
+
+async fn render_updates(
+    state: &AppState,
+    opts: Result<UpdateOpts, (InvalidArg, UpdateOpts)>,
+    notice: String,
+    force: bool,
+) -> String {
+    let (opts, arg_error) = match opts {
+        Ok(o) => (o, None),
+        Err((e, o)) => (o, Some(ArgErrView::from(&e))),
+    };
+    let plan_cmd = format!("portuale {}", plan_tail(&opts).join(" "));
+    let (plan, news) = if arg_error.is_none() {
+        tokio::join!(plan_view(state, &opts, force, false), news_count())
+    } else {
+        (
+            plan_view_error(
+                "Piano non ricalcolato: correggi gli argomenti extra.".to_owned(),
+                false,
+            ),
+            news_count().await,
+        )
+    };
     render_html(UpdatesPage {
         title: "Aggiornamenti",
         active: "updates",
         opts: OptsView::from(&opts),
         arg_error,
         plan_cmd,
-        has_plan,
-        plan_error,
-        conflicts,
-        rows,
-        summary,
+        plan,
         news_known: news.is_some(),
         news_count: news.unwrap_or(0),
         notice,
     })
+}
+
+/// `GET /fragments/updates-plan`: the plan block for the form's current
+/// options (htmx: checkbox change after a debounce, and polling while the
+/// shown list is obsolete). Invalid extra text answers 200 with the message
+/// in place of the list, so htmx swaps it.
+async fn fragment_updates_plan(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let plan = match opts_from_map(&params) {
+        Ok(opts) => plan_view(&state, &opts, false, true).await,
+        Err((e, _)) => plan_view_error(
+            format!("Argomento {}: {} — {}", e.index + 1, e.token, e.reason),
+            true,
+        ),
+    };
+    Html(render_html(UpdatesPlanFragment { plan })).into_response()
 }
 
 /// Options from a string map; on invalid extra text keep the checkbox
@@ -342,6 +473,7 @@ async fn updates_page(
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     let opts = opts_from_map(&params);
+    let force = params.contains_key("refresh");
     let status = if opts.is_err() {
         StatusCode::UNPROCESSABLE_ENTITY
     } else {
@@ -349,7 +481,7 @@ async fn updates_page(
     };
     (
         status,
-        Html(render_updates(&state, opts, String::new()).await),
+        Html(render_updates(&state, opts, String::new(), force).await),
     )
         .into_response()
 }
@@ -366,7 +498,7 @@ async fn updates_start(
         Err(err) => {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Html(render_updates(&state, Err(err), String::new()).await),
+                Html(render_updates(&state, Err(err), String::new(), false).await),
             )
                 .into_response();
         }
@@ -379,7 +511,7 @@ async fn updates_start(
             Err(e) => {
                 return (
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    Html(render_updates(&state, Ok(opts), e).await),
+                    Html(render_updates(&state, Ok(opts), e, false).await),
                 )
                     .into_response();
             }

@@ -111,7 +111,7 @@ async fn setup(cache: Option<bool>) -> TestApp {
         .expect("bind ephemeral port");
     let addr = listener.local_addr().expect("local addr");
     tokio::spawn(async move {
-        axum::serve(listener, app(AppState { config, jobs }))
+        axum::serve(listener, app(AppState::new(config, jobs)))
             .await
             .expect("serve test app");
     });

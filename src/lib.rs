@@ -5,6 +5,7 @@
 
 pub mod ansi;
 pub mod api;
+pub mod cache;
 pub mod catalog;
 pub mod cli;
 pub mod config;
@@ -33,6 +34,32 @@ use jobs::JobManager;
 pub struct AppState {
     pub config: Config,
     pub jobs: JobManager,
+    /// Cache of slow reads (`/updates` plan), see [`cache`].
+    pub cache: cache::ReadCache,
+}
+
+impl AppState {
+    /// State with an empty read cache and no file watcher (tests); the
+    /// daemon calls [`AppState::start_watcher`] after building it.
+    pub fn new(config: Config, jobs: JobManager) -> Self {
+        Self {
+            config,
+            jobs,
+            cache: cache::ReadCache::new(),
+        }
+    }
+
+    /// Invalidate the read cache whenever the VDB, world, `/etc/portage`,
+    /// the eix cache or the repo timestamp change. Needs a tokio runtime.
+    pub fn start_watcher(&self) {
+        self.start_watcher_every(Duration::from_secs(2));
+    }
+
+    /// [`AppState::start_watcher`] with an explicit poll interval (tests).
+    pub fn start_watcher_every(&self, interval: Duration) {
+        self.cache
+            .spawn_watcher(cache::watch_roots(&self.config), interval);
+    }
 }
 
 /// Build the daemon router. Pages, fragments, and `/static/*` are served

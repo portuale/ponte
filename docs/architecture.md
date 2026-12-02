@@ -255,7 +255,7 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 3. **ponte ⇄ agent**: install/remove/update/depclean/sync/world via agent; `<ponte-log>` con scroll virtuale; frequenza legata alla visibilità della scheda; campo "Argomenti extra" con `validate_argv` condiviso (§2.1) e test sui casi di rifiuto (metacaratteri, opzioni di altra classe, `--root`, assegnazioni d'ambiente).
 4. **Eventi** `PORTUALE_EVENT_FD` in portuale + progresso nel drawer + prompt `--ask` con bottoni.
    - 4b. **Avanzamento del piano** (§5.1): evento `progress` con contatori del resolver; ponte legge lo stream delle letture lente e mostra il frammento `plan-progress`. Misura del costo prima di tenerlo.
-5. **Cache letture + inotify + `invalidate`**; updates precalcolati.
+5. **Cache letture + `invalidate`** (fatto per il piano di `/updates`, `src/cache.rs`; l'invalidazione è un polling di mtime ogni 2 s, non inotify; il resto delle letture è P17).
 6. **Applet sestante che scrivono**, uno alla volta: `euse -p` (USE per pacchetto), `eix-update`, `eclean`; poi `attach` + xterm.js per `dispatch-conf`/`etc-update`.
 7. **Shell root** (attach) dietro `allow_root_shell`.
 8. **catalyst** (job lunghi, multi-fase: eventi per fase).

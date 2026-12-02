@@ -434,3 +434,15 @@ td .badge { white-space: nowrap; }
 .ansi-c4 { color: #60a5fa; } .ansi-c5 { color: #c084fc; } .ansi-c6 { color: #22d3ee; } .ansi-c7 { color: #e5e7eb; }
 .ansi-c8 { color: #9ca3af; } .ansi-c9 { color: #fca5a5; } .ansi-c10 { color: #86efac; } .ansi-c11 { color: #fde68a; }
 .ansi-c12 { color: #93c5fd; } .ansi-c13 { color: #d8b4fe; } .ansi-c14 { color: #67e8f9; } .ansi-c15 { color: #fff; }
+
+/* P2: elenco in cache. Obsoleto = grigio a basso contrasto + avviso testuale. */
+.ops-fresh { margin: 0.5rem 0; font-size: 0.8125rem; color: #565d6b; }
+.ops-fresh.is-stale { font-style: italic; }
+.ops-apply { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.ops-plan-wrap[data-stale="true"] .ops-tile b,
+.ops-plan-wrap[data-stale="true"] .ops-tile span,
+.ops-plan-wrap[data-stale="true"] table.pkg td,
+.ops-plan-wrap[data-stale="true"] table.pkg th,
+.ops-plan-wrap[data-stale="true"] table.pkg a,
+.ops-plan-wrap[data-stale="true"] .ops-o,
+.ops-plan-wrap[data-stale="true"] .ops-legend { color: #a3a9b4; }

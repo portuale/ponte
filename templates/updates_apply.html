@@ -1,0 +1,23 @@
+<div id="ops-apply" class="ops-apply"{% if plan.oob %} hx-swap-oob="outerHTML"{% endif %}>
+{% if plan.has_plan %}
+{% if !plan.conflicts.is_empty() %}
+<div class="ops-conflicts" role="alert">
+<strong>{{ plan.conflicts.len() }} conflitti di slot nel piano.</strong>
+<span>Il resolver ha restituito un piano parziale (exit 1): le righe sotto sono indicative e un aggiornamento reale potrebbe non partire.</span>
+<details>
+<summary>Mostra i conflitti</summary>
+<ul>
+{% for c in plan.conflicts %}<li><span class="mono">{{ c.cp }}:{{ c.slot }}</span> risolto a <span class="mono">{{ c.version }}</span> · atomo in conflitto <span class="mono">{{ c.atom }}</span></li>
+{% endfor %}</ul>
+</details>
+</div>
+{% endif %}
+{% if plan.stale %}
+<button class="btn primary" type="submit" form="updates-opts" disabled title="Elenco obsoleto: attendi il ricalcolo">Aggiorna tutto ({{ plan.summary.total }})</button>
+{% else %}
+<button class="btn primary" type="submit" form="updates-opts">Aggiorna tutto ({{ plan.summary.total }})</button>
+{% endif %}
+{% else %}
+<button class="btn primary" type="submit" form="updates-opts" disabled>Aggiorna tutto</button>
+{% endif %}
+</div>

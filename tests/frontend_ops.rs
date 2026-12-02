@@ -31,6 +31,9 @@ const KEYS: &[&str] = &[
     "PONTE_KEYWORDS_FILE",
     "PONTE_MASK_FILE",
     "PONTE_CONFIG_PROTECT",
+    "PONTE_VDB_DIR",
+    "PONTE_PORTAGE_DIR",
+    "PONTE_TIMESTAMP_CHK",
     "PATH",
 ];
 
@@ -85,6 +88,7 @@ async fn setup() -> TestApp {
 echo "$@" >> "{dir}/argv.log"
 if [[ -f "{dir}/conflict.json" && "$*" == *--json* ]]; then cat "{dir}/conflict.json"; exit 1
 elif [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
+elif [[ "$*" == *"--jobs 9"* ]]; then sleep 3; cat "{dir}/fixture.json"
 elif [[ "$*" == *--pretend* || "$1 $2" == "emerge -puDN" || "$2" == -p* ]]; then cat "{dir}/fixture.json"
 else echo "line one"; echo "line two"; exit 0
 fi
@@ -119,15 +123,22 @@ fi
         std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
         std::env::set_var("PONTE_USE_FILE", dir.join("package.use").to_str().unwrap());
         std::env::set_var("PONTE_CONFIG_PROTECT", dir.join("etc").to_str().unwrap());
+        // Hermetic read-cache watcher: never look at the host's VDB.
+        std::env::set_var("PONTE_VDB_DIR", dir.join("vdb").to_str().unwrap());
+        std::env::set_var("PONTE_PORTAGE_DIR", dir.join("portage").to_str().unwrap());
+        std::env::set_var(
+            "PONTE_TIMESTAMP_CHK",
+            dir.join("timestamp.chk").to_str().unwrap(),
+        );
     }
     let config = Config::from_env();
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let state = AppState::new(config, jobs);
+    state.start_watcher_every(Duration::from_millis(100));
     tokio::spawn(async move {
-        axum::serve(listener, app(AppState { config, jobs }))
-            .await
-            .unwrap();
+        axum::serve(listener, app(state)).await.unwrap();
     });
     TestApp {
         base: format!("http://{addr}"),
@@ -279,6 +290,96 @@ async fn updates_shows_slot_conflict_banner_on_exit_1_plan() {
     assert!(r.body.contains("dev-libs/openssl:0"));
     assert!(r.body.contains("app-editors/vim"), "plan still listed");
     assert!(!r.body.contains("pretend fallito"));
+}
+
+/// P2: after the system changed the cached list is still served at once,
+/// greyed out and marked obsolete with "Aggiorna tutto" disabled; once the
+/// background recompute lands the page is fresh again.
+#[tokio::test]
+async fn updates_cached_list_turns_obsolete_after_a_system_change() {
+    let t = setup().await;
+    let first = get(&t.base, "/updates").await;
+    assert!(
+        first.body.contains("data-stale=\"false\""),
+        "{}",
+        first.body
+    );
+    assert!(first.body.contains("Piano calcolato"));
+    assert!(first.body.contains("Aggiorna tutto (2)"));
+    assert!(!first.body.contains("title=\"Elenco obsoleto"));
+    tokio::time::sleep(Duration::from_millis(250)).await; // watcher baseline
+    std::fs::write(t.dir.join("world"), "sys-apps/portage\n").unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await; // watcher notices
+    let runs_before = argv_log(&t).matches("--json").count();
+    let stale = get(&t.base, "/updates").await;
+    assert!(
+        stale.body.contains("sys-apps/portage"),
+        "old list still shown"
+    );
+    assert!(stale.body.contains("data-stale=\"true\""), "{}", stale.body);
+    assert!(
+        stale
+            .body
+            .contains("il sistema è cambiato dopo il calcolo, obsoleto")
+    );
+    assert!(
+        stale.body.contains("hx-trigger=\"every 2s\""),
+        "polls while stale"
+    );
+    assert!(
+        stale.body.contains("title=\"Elenco obsoleto"),
+        "apply disabled"
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let fresh = get(&t.base, "/updates").await;
+    assert!(
+        fresh.body.contains("data-stale=\"false\""),
+        "{}",
+        fresh.body
+    );
+    assert!(!fresh.body.contains("hx-trigger=\"every 2s\""));
+    // One recompute for the invalidation, shared by every request.
+    assert_eq!(argv_log(&t).matches("--json").count(), runs_before + 1);
+}
+
+/// Unchanged system: reopening the page does not run the resolver again.
+#[tokio::test]
+async fn updates_reopen_is_served_from_cache() {
+    let t = setup().await;
+    get(&t.base, "/updates").await;
+    get(&t.base, "/updates").await;
+    get(&t.base, "/fragments/updates-plan?opts=1&deep=on&newuse=on").await;
+    assert_eq!(argv_log(&t).matches("--json").count(), 1);
+}
+
+/// Changing a checkbox: until the list for the new options exists the
+/// previous one is shown greyed out, labelled as computed with other
+/// options; the "Aggiorna tutto" block travels out of band, disabled.
+#[tokio::test]
+async fn updates_fragment_shows_other_options_list_as_obsolete() {
+    let t = setup().await;
+    get(&t.base, "/updates").await; // caches the default plan
+    let r = get(
+        &t.base,
+        "/fragments/updates-plan?opts=1&deep=on&newuse=on&extra=--jobs%209",
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("data-stale=\"true\""), "{}", r.body);
+    assert!(r.body.contains("con altre opzioni"), "{}", r.body);
+    assert!(r.body.contains("sys-apps/portage"), "previous list shown");
+    assert!(r.body.contains("hx-swap-oob=\"outerHTML\""));
+    assert!(r.body.contains("title=\"Elenco obsoleto"));
+    assert!(!r.body.contains("<html"), "fragment only");
+}
+
+#[tokio::test]
+async fn updates_fragment_reports_invalid_extra_inline() {
+    let t = setup().await;
+    let r = get(&t.base, "/fragments/updates-plan?opts=1&extra=--sync").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("Argomento 1"), "{}", r.body);
+    assert!(!argv_log(&t).contains("--sync"));
 }
 
 #[tokio::test]

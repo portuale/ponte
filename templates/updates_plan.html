@@ -1,0 +1,38 @@
+<div id="ops-plan-wrap" class="ops-plan-wrap" data-stale="{{ plan.stale }}" aria-live="polite" aria-busy="{{ plan.stale }}"{% if plan.stale %} hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+{% if plan.status != "" %}<p class="ops-fresh{% if plan.stale %} is-stale{% endif %}" role="status">{{ plan.status }}</p>{% endif %}
+<div class="ops-tiles" aria-label="Riepilogo del piano">
+<div class="ops-tile"><b>{{ plan.summary.upgrades }}</b><span>aggiornamenti</span></div>
+<div class="ops-tile"><b>{{ plan.summary.news }}</b><span>nuovi pacchetti</span></div>
+<div class="ops-tile"><b>{{ plan.summary.new_slots }}</b><span>nuovo slot</span></div>
+<div class="ops-tile"><b>{{ plan.summary.rebuilds }}</b><span>ricompilazioni (USE cambiate)</span></div>
+<div class="ops-tile"><b>{{ plan.summary.binaries }}</b><span>da binario</span></div>
+</div>
+
+<section class="ops-plan" aria-label="Piano di aggiornamento">
+{% if plan.has_plan %}
+{% if plan.rows.is_empty() %}
+<p class="ops-empty">Sistema aggiornato: nessun merge da fare.</p>
+{% else %}
+<table class="pkg ops-tbl">
+<thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th></tr></thead>
+<tbody>
+{% for r in plan.rows %}
+<tr>
+<td class="muted">{{ r.n }}</td>
+<td><span class="ops-o ops-o-{{ r.code }}" title="{{ r.title }}">{{ r.code }}</span></td>
+<td><a class="ops-pkg" href="/packages/{{ r.cp }}">{{ r.cp }}</a></td>
+<td class="mono muted">{{ r.from }}</td>
+<td class="mono">{{ r.to }}</td>
+<td class="mono"><span class="ops-useadd">{{ r.use_add }}</span> <span class="ops-usedel">{{ r.use_del }}</span></td>
+<td class="ops-why">{{ r.why }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% else %}
+<p class="{% if plan.pending %}muted{% else %}error{% endif %} ops-empty">{{ plan.plan_error }}</p>
+{% endif %}
+</section>
+<p class="muted ops-legend">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Il progresso per pacchetto durante l'esecuzione richiede portuale-agent.</p>
+</div>
