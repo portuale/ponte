@@ -275,6 +275,7 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 | D6 | Emulatore nell'agent | ✅ `vt100` (o equivalente xterm): requisito minimo 16 colori ANSI + attributi base (bold, underline, reverse); 256/truecolor non richiesti |
 | D7 | Concorrenza job | ✅ per ora un job alla volta nell'agent (coda unica FIFO). Code per classe scartate: non coprono casi reali come due `eix` insieme; si rivaluterà un modello di lock per risorsa |
 | D8 | Argomenti liberi | ✅ ammessi, divisi in token senza shell e validati per applet e opzione da `validate_argv` condiviso tra ponte e agent; l'agent rivalida sempre |
-| D9 | Avanzamento del piano | 🟡 proposta (§5.1): contatori atomici nel resolver + evento `progress` a ~4 Hz solo se cambiato; niente eventi per pacchetto, niente cicli di CPU. Da confermare dopo la misura del costo |
+| D9 | Avanzamento del piano | ✅ (2026-12-03) contatori in una piccola struct di `portage-util` passata nel `ResolveCtx` (se gli atomici condivisi costano: contatori per thread sommati dal timer) + evento `progress` a ~4 Hz solo se cambiato, **solo sul fd** `PORTUALE_EVENT_FD`; niente eventi per pacchetto, niente cicli di CPU. Resta subordinato alla misura (S0 di portuale #977). La copia nella fotografia `FEATURES=observability`, scritta come utente `portage`, è portuale #978 |
+| D10 | ponte in un altro container | 🟡 da tenere possibile (2026-12-03): il protocollo ponte ⇄ agent non dipende dal socket Unix e l'autorizzazione è uno strato separato; v0 usa solo il socket Unix, il trasporto di rete (TCP + mTLS o token) è portuale #979 |
 
 Minori aperti: retention dei job; formato esatto di `lines.dat`; fps predefiniti; `dispatch-conf` via attach o UI diff dedicata.
