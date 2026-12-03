@@ -643,7 +643,7 @@ struct BuildRow {
 struct EmergeTab {
     flag: String,
     atom: String,
-    flags: Vec<&'static str>,
+    flags: &'static [tools::Flag],
     command: String,
     exit: Option<i32>,
     output: String,
@@ -801,9 +801,9 @@ async fn emerge_tab(state: &AppState, q: &HashMap<String, String>) -> Response {
     let atom = q.get("atom").cloned().unwrap_or_default();
     let tool = tools::find("qlop").expect("qlop applet exists");
     let mut view = EmergeTab {
-        flag: flag.clone(),
+        flag: tools::find_flag(tool, &flag).map_or_else(|| flag.clone(), |f| f.long.to_owned()),
         atom: atom.clone(),
-        flags: tool.flags.to_vec(),
+        flags: tool.flags,
         command: String::new(),
         exit: None,
         output: String::new(),

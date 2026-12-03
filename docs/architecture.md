@@ -191,7 +191,7 @@ Il calcolo di `emerge -puDN @world` richiede decine di secondi (circa 17 s misur
 - Il timer non deve mai bloccare il resolver: scrittura non bloccante sul fd; se il lettore è lento si salta il tick.
 - Il formato dell'evento si fissa con un test di contratto lato portuale (campi e tipi), non con lo stato interno del resolver.
 
-Lavoro da assegnare nel repo `portuale` (backlog da aprire con numero libero): contatori + timer + evento `progress`, misura del costo, test del formato. Lato ponte: lettura in streaming con ultimo evento e frammento `plan-progress`.
+Lavoro nel repo `portuale`, voce #977: contatori + timer + evento `progress`, misura del costo, test del formato. Lato ponte: lettura in streaming con ultimo evento e frammento `plan-progress`.
 
 ## 6. ponte
 
@@ -251,10 +251,10 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 ## 8. Roadmap a fette
 
 1. **ponte rinominato e non-root**: letture invariate, scritture disattivate (UI in sola lettura). Base pulita.
-2. **portuale-agent v0** (repo portuale): socket, allowlist, `run`/`list`/`get`/`cancel`, PTY, `pty.raw`, emulatore + `lines.dat/idx`, `view` con diff e `max_fps`. Probe: `emerge` reale; aprire una vista a metà di un log da 5 MB in < 50 ms.
+2. **portuale-agent v0** (repo portuale, #976, piano `LLM/02.976-portuale-agent-v0.opus.md`): socket, allowlist, `run`/`list`/`get`/`cancel`, PTY, `pty.raw`, emulatore + `lines.dat/idx`, `view` con diff e `max_fps`. Probe: `emerge` reale; aprire una vista a metà di un log da 5 MB in < 50 ms.
 3. **ponte ⇄ agent**: install/remove/update/depclean/sync/world via agent; `<ponte-log>` con scroll virtuale; frequenza legata alla visibilità della scheda; campo "Argomenti extra" con `validate_argv` condiviso (§2.1) e test sui casi di rifiuto (metacaratteri, opzioni di altra classe, `--root`, assegnazioni d'ambiente).
 4. **Eventi** `PORTUALE_EVENT_FD` in portuale + progresso nel drawer + prompt `--ask` con bottoni.
-   - 4b. **Avanzamento del piano** (§5.1): evento `progress` con contatori del resolver; ponte legge lo stream delle letture lente e mostra il frammento `plan-progress`. Misura del costo prima di tenerlo.
+   - 4b. **Avanzamento del piano** (§5.1; portuale #977, piano `LLM/02.977-resolver-progress-event.opus.md`): evento `progress` con contatori del resolver; ponte legge lo stream delle letture lente e mostra il frammento `plan-progress`. Misura del costo prima di tenerlo.
 5. **Cache letture + `invalidate`** (fatto per il piano di `/updates`, `src/cache.rs`; l'invalidazione è un polling di mtime ogni 2 s, non inotify; il resto delle letture è P17).
 6. **Applet sestante che scrivono**, uno alla volta: `euse -p` (USE per pacchetto), `eix-update`, `eclean`; poi `attach` + xterm.js per `dispatch-conf`/`etc-update`.
 7. **Shell root** (attach) dietro `allow_root_shell`.

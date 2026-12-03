@@ -78,7 +78,7 @@
 <input type="hidden" name="s" value="emerge" />
 <label for="lg-flag">Vista</label>
 <select id="lg-flag" name="flag" class="mono">
-{% for f in t.flags %}<option value="{{ f }}"{% if t.flag.as_str() == *f %} selected{% endif %}>{{ f }}</option>
+{% for f in t.flags %}<option value="{{ f.long }}"{% if t.flag.as_str() == f.long %} selected{% endif %}>{% if f.long.is_empty() %}(nessuna){% else %}{{ f.long }}{% endif %} — {{ f.desc }}</option>
 {% endfor %}</select>
 <label for="lg-atom">Pacchetto (opzionale)</label>
 <input id="lg-atom" class="mono" name="atom" value="{{ t.atom }}" placeholder="app-shells/bash" />

@@ -15,7 +15,7 @@
 {% if !flags.is_empty() %}
 <label for="tf-flag">Opzione</label>
 <select id="tf-flag" name="flag" class="mono">
-{% for f in flags %}<option value="{{ f }}"{% if flag.as_str() == *f %} selected{% endif %}>{% if f.is_empty() %}(nessuna){% else %}{{ f }}{% endif %}</option>
+{% for f in flags %}<option value="{{ f.long }}"{% if flag.as_str() == f.long %} selected{% endif %}>{% if f.long.is_empty() %}(nessuna){% else %}{{ f.long }}{% endif %} — {{ f.desc }}</option>
 {% endfor %}</select>
 {% endif %}
 {% if takes_arg %}

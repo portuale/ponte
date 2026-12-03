@@ -38,7 +38,7 @@
 {% endif %}
 {% if failed %}
 <div role="alert" class="ops-note ops-note-ko">
-<strong>Fallito</strong><span>exit {{ exit_code }}</span>
+<strong>Fallito</strong>{% if error != "" %}<span class="mono">non avviato: {{ error }}</span>{% else %}<span>exit {{ exit_code }}</span>{% endif %}
 <button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Vai all'errore</button>
 </div>
 {% endif %}

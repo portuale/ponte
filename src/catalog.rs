@@ -62,15 +62,54 @@ pub(crate) async fn pretend_preview(state: &AppState, atom: &str) -> Result<Vec<
         .collect())
 }
 
-/// Status of a version's keyword string for this host's arch (`amd64`):
-/// `(css class suffix, label)`.
-fn keyword_status(keywords: &str) -> (&'static str, &'static str) {
+/// Keyword arch of this host (`ARCH` of the profile, e.g. `amd64`), read
+/// once from `portuale portageq envvar ARCH`; falls back to the kernel
+/// machine name mapped to Gentoo's arch names.
+async fn host_arch(state: &AppState) -> &'static str {
+    static ARCH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if let Some(a) = ARCH.get() {
+        return a;
+    }
+    let argv = vec![
+        state.config.portuale_bin.clone(),
+        "portageq".to_owned(),
+        "envvar".to_owned(),
+        "ARCH".to_owned(),
+    ];
+    let from_profile = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+        Ok(out) if out.exit == 0 => Some(out.stdout.trim().to_owned())
+            .filter(|a| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')),
+        _ => None,
+    };
+    let arch = from_profile.unwrap_or_else(|| arch_from_machine(std::env::consts::ARCH).to_owned());
+    ARCH.get_or_init(|| arch)
+}
+
+/// Rust/kernel machine name → Gentoo keyword arch.
+fn arch_from_machine(machine: &str) -> &str {
+    match machine {
+        "x86_64" => "amd64",
+        "x86" | "i686" | "i586" => "x86",
+        "aarch64" => "arm64",
+        "powerpc64" => "ppc64",
+        "powerpc" => "ppc",
+        "riscv64" => "riscv",
+        "loongarch64" => "loong",
+        "s390x" => "s390",
+        "sparc64" => "sparc",
+        other => other,
+    }
+}
+
+/// Status of a version's keyword string for `arch`:
+/// `(css class suffix, label)`. `*`/`~*` (any arch) count like the arch.
+fn keyword_status(keywords: &str, arch: &str) -> (&'static str, &'static str) {
     let has = |k: &str| keywords.split_whitespace().any(|w| w == k);
-    if has("amd64") {
+    if has(arch) || has("*") {
         ("st", "stabile")
-    } else if has("~amd64") {
+    } else if has(&format!("~{arch}")) || has("~*") {
         ("te", "~testing")
-    } else if has("-amd64") || has("-*") {
+    } else if has(&format!("-{arch}")) || has("-*") {
         ("ma", "escluso")
     } else {
         ("none", "non keyword")
@@ -91,6 +130,42 @@ struct VerRow {
 struct UseFlag {
     name: String,
     off: bool,
+    /// Set for this package in `package.use`.
+    pinned: bool,
+}
+
+/// `sestante equery uses <cp>` output: one `+flag` / `-flag` per line
+/// (final setting). Other lines are ignored.
+fn parse_equery_uses(stdout: &str) -> Vec<(String, bool)> {
+    stdout
+        .lines()
+        .map(str::trim)
+        .filter_map(|l| {
+            let (off, name) = match l.as_bytes().first()? {
+                b'+' => (false, &l[1..]),
+                b'-' => (true, &l[1..]),
+                _ => return None,
+            };
+            valid_flag(name).then(|| (name.to_owned(), off))
+        })
+        .collect()
+}
+
+/// Effective USE flags of `cp` from `sestante equery uses`.
+async fn effective_uses(state: &AppState, cp: &str) -> Result<Vec<(String, bool)>, String> {
+    let argv = vec![
+        state.config.sestante_bin.clone(),
+        "equery".to_owned(),
+        "uses".to_owned(),
+        cp.to_owned(),
+    ];
+    let out = cli::run_read(&argv, api::READ_TIMEOUT_MS)
+        .await
+        .map_err(|e| format!("flag effettive non disponibili: {e}"))?;
+    if out.exit != 0 {
+        return Err(format!("equery uses fallito (exit {})", out.exit));
+    }
+    Ok(parse_equery_uses(&out.stdout))
 }
 
 #[derive(Template)]
@@ -110,7 +185,11 @@ struct PackagePage {
     best: String,
     in_world: bool,
     versions: Vec<VerRow>,
+    arch: String,
     use_flags: Vec<UseFlag>,
+    /// Empty when `use_flags` holds the effective list; else why only the
+    /// `package.use` settings are shown.
+    use_note: String,
     use_input: String,
     use_cmd: String,
     use_error: String,
@@ -175,7 +254,9 @@ pub(crate) async fn package_page(
         best: String::new(),
         in_world: world_set(&state).contains(&cp),
         versions: Vec::new(),
+        arch: String::new(),
         use_flags: Vec::new(),
+        use_note: String::new(),
         use_input,
         use_cmd,
         use_error,
@@ -183,16 +264,42 @@ pub(crate) async fn package_page(
         preview: Vec::new(),
         preview_error: String::new(),
     };
-    // Current `package.use` lines for this atom (read-only view).
+    // Current `package.use` settings for this atom.
+    let mut pinned: Vec<(String, bool)> = Vec::new();
     if let Ok(lines) = api::read_config_lines(&state.config.use_file, Some(&cp)) {
         for line in lines {
             let mut it = line.split_whitespace();
             if it.next() == Some(cp.as_str()) {
-                page.use_flags.extend(it.map(|f| UseFlag {
-                    name: f.trim_start_matches('-').to_owned(),
-                    off: f.starts_with('-'),
-                }));
+                pinned
+                    .extend(it.map(|f| (f.trim_start_matches('-').to_owned(), f.starts_with('-'))));
             }
+        }
+    }
+    let is_pinned = |name: &str| pinned.iter().any(|(n, _)| n == name);
+    match effective_uses(&state, &cp).await {
+        Ok(flags) if !flags.is_empty() => {
+            page.use_flags = flags
+                .into_iter()
+                .map(|(name, off)| UseFlag {
+                    pinned: is_pinned(&name),
+                    name,
+                    off,
+                })
+                .collect();
+        }
+        res => {
+            page.use_note = match res {
+                Err(e) => e,
+                Ok(_) => "il pacchetto non ha flag USE".to_owned(),
+            };
+            page.use_flags = pinned
+                .iter()
+                .map(|(name, off)| UseFlag {
+                    name: name.clone(),
+                    off: *off,
+                    pinned: true,
+                })
+                .collect();
         }
     }
     match load_versions(&state, &cp).await {
@@ -207,11 +314,13 @@ pub(crate) async fn package_page(
                 .find(|v| !v.masked)
                 .map(|v| v.version.clone())
                 .unwrap_or_default();
+            let arch = host_arch(&state).await;
+            page.arch = arch.to_owned();
             page.versions = versions
                 .into_iter()
                 .map(|v| VerRow {
-                    kw_class: keyword_status(&v.keywords).0,
-                    kw_label: keyword_status(&v.keywords).1,
+                    kw_class: keyword_status(&v.keywords, arch).0,
+                    kw_label: keyword_status(&v.keywords, arch).1,
                     installed: d.installed_version.as_deref() == Some(v.version.as_str()),
                     version: v.version,
                     slot: v.slot,
@@ -255,4 +364,34 @@ async fn load_versions(
     let detail = eix::parse_detail(&out.stdout, cp)?;
     let versions = eix::parse_versions(&out.stdout)?;
     Ok((detail, versions))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyword_status_follows_the_host_arch() {
+        assert_eq!(keyword_status("amd64 ~arm64", "arm64").1, "~testing");
+        assert_eq!(keyword_status("amd64 ~arm64", "amd64").1, "stabile");
+        assert_eq!(keyword_status("-* ~arm64", "amd64").1, "escluso");
+        assert_eq!(keyword_status("-arm64 amd64", "arm64").1, "escluso");
+        assert_eq!(keyword_status("*", "ppc64").1, "stabile");
+        assert_eq!(keyword_status("~*", "riscv").1, "~testing");
+        assert_eq!(keyword_status("x86", "amd64").1, "non keyword");
+        assert_eq!(arch_from_machine("aarch64"), "arm64");
+    }
+
+    #[test]
+    fn parses_equery_uses_lines() {
+        let out = "+net\n-nls\n!!! noise\n\n+python_targets_python3_14\n-\n";
+        assert_eq!(
+            parse_equery_uses(out),
+            vec![
+                ("net".to_owned(), false),
+                ("nls".to_owned(), true),
+                ("python_targets_python3_14".to_owned(), false),
+            ]
+        );
+    }
 }

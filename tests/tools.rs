@@ -156,7 +156,7 @@ async fn qfile_and_qlop_argv() {
     );
     assert_eq!(
         argv_log(&t),
-        "qfile /usr/bin/ssh\nqlop -l\nqlop -t app-shells/bash\n"
+        "qfile /usr/bin/ssh\nqlop --lastmerge\nqlop --time app-shells/bash\n"
     );
 }
 
@@ -207,7 +207,7 @@ async fn long_applets_enqueue_jobs() {
     let t = setup().await;
     for (slug, body, expect) in [
         ("qcheck", "arg=app-shells/bash", "qcheck app-shells/bash\n"),
-        ("revdep-rebuild", "", "revdep-rebuild -p\n"),
+        ("revdep-rebuild", "", "revdep-rebuild --pretend\n"),
     ] {
         let r = request(&t.base, "POST", &format!("/tools/{slug}/job"), body).await;
         assert_eq!(r.status, 303, "{slug}");

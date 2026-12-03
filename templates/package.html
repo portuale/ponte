@@ -54,7 +54,7 @@
 <div class="cols">
 <div class="col-main">
 <section class="card" aria-labelledby="h-ver">
-<div class="card-head"><h2 id="h-ver">Versioni</h2><span class="muted small">keyword da eix</span></div>
+<div class="card-head"><h2 id="h-ver">Versioni</h2><span class="muted small">keyword da eix · {{ arch }}</span></div>
 <table class="pkg">
 <thead><tr><th>Versione</th><th>Slot</th><th>Repo</th><th>Keyword</th><th></th></tr></thead>
 <tbody>
@@ -97,11 +97,13 @@
 </div>
 
 <section class="card col-side" aria-labelledby="h-use">
-<div class="card-head"><h2 id="h-use">USE flag</h2><span class="muted small">da package.use</span></div>
-<p class="muted small">Elenco completo delle flag e del loro valore effettivo: richiede portuale-agent. Qui sono mostrate le impostazioni già in package.use.</p>
-<div class="uses">
+{% if use_note == "" %}<div class="card-head"><h2 id="h-use">USE flag</h2><span class="muted small">valore effettivo</span></div>
+<p class="muted small">Valore finale di ogni flag (<code>equery uses</code>); quelle impostate in package.use sono bordate.</p>
+{% else %}<div class="card-head"><h2 id="h-use">USE flag</h2><span class="muted small">da package.use</span></div>
+<p class="muted small">{{ use_note }}. Qui sono mostrate le impostazioni già in package.use.</p>
+{% endif %}<div class="uses">
 {% if use_flags.is_empty() %}<span class="muted">(nessuna impostazione per questo pacchetto)</span>{% endif %}
-{% for f in use_flags %}<span class="use{% if f.off %} off{% endif %}">{% if f.off %}-{% endif %}{{ f.name }}</span>{% endfor %}
+{% for f in use_flags %}<span class="use{% if f.off %} off{% endif %}{% if f.pinned %} pinned{% endif %}"{% if f.pinned %} title="in package.use"{% endif %}>{% if f.off %}-{% endif %}{{ f.name }}</span>{% endfor %}
 </div>
 <form method="get" action="/packages/{{ cat }}/{{ pkg }}" class="flagform">
 <label for="use">Flag da modificare (es. <code>net -nls</code>)</label>

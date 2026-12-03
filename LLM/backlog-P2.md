@@ -1,5 +1,7 @@
 # P2 — Cache delle letture: appunti e decisioni
 
+Status: done
+
 Voce di backlog: `docs/backlog.md` P2. Roadmap 5 di `docs/architecture.md`. Prerequisito utile di P3.
 
 ## Decisioni sulla vista (UX), concordate con l'utente

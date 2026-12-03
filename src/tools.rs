@@ -5,7 +5,7 @@
 //! optional flag allowlist. Nothing from the browser reaches an argv
 //! without passing [`build_argv`]; there is never a shell. Short applets
 //! run inline through [`cli::run_read`]; long ones (`qcheck`,
-//! `revdep-rebuild -p`) are enqueued on the [`crate::jobs::JobManager`].
+//! `revdep-rebuild --pretend`) are enqueued on the [`crate::jobs::JobManager`].
 //! Applets print plain text (no `--json`).
 
 use std::collections::HashMap;
@@ -32,9 +32,24 @@ pub enum ArgSpec {
     Path,
 }
 
+/// One allowed option of an applet. The browser may send either form; the
+/// applet always receives `long` (checked by hand against `sestante`: the
+/// help text does not list long forms). `long == ""` means "no option".
+#[derive(Debug)]
+pub struct Flag {
+    pub short: &'static str,
+    pub long: &'static str,
+    /// Italian description shown next to the option.
+    pub desc: &'static str,
+}
+
+const fn flag(short: &'static str, long: &'static str, desc: &'static str) -> Flag {
+    Flag { short, long, desc }
+}
+
 /// One applet. `flags` is the allowlist for the optional `flag` field; an
-/// empty-string entry means "no flag" is allowed, otherwise the first
-/// entry is the default.
+/// entry with an empty `long` means "no flag" is allowed, otherwise the first entry
+/// is the default.
 #[derive(Debug)]
 pub struct Tool {
     pub slug: &'static str,
@@ -43,7 +58,7 @@ pub struct Tool {
     /// argv after the sestante binary, before flag/argument.
     pub prefix: &'static [&'static str],
     pub arg: ArgSpec,
-    pub flags: &'static [&'static str],
+    pub flags: &'static [Flag],
     /// Long applets run as a job instead of inline.
     pub long: bool,
     /// Truncate the head (keep the end) when the display cap is exceeded.
@@ -54,10 +69,17 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         slug: "qlist",
         title: "qlist",
-        desc: "File installati da un pacchetto (con -I: pacchetti installati che corrispondono).",
+        desc: "File installati da un pacchetto, o i pacchetti installati che corrispondono.",
         prefix: &["qlist"],
         arg: ArgSpec::Atom,
-        flags: &["", "-I"],
+        flags: &[
+            flag("", "", "file installati dal pacchetto"),
+            flag(
+                "-I",
+                "--installed",
+                "pacchetti installati che corrispondono",
+            ),
+        ],
         long: false,
         keep_tail: false,
     },
@@ -94,10 +116,16 @@ pub static TOOLS: &[Tool] = &[
     Tool {
         slug: "qlop",
         title: "qlop",
-        desc: "Storico e durata delle compilazioni (-l elenco, -t durate, -a medie, -u rimozioni).",
+        desc: "Storico e durata delle compilazioni.",
         prefix: &["qlop"],
         arg: ArgSpec::OptAtom,
-        flags: &["-l", "-t", "-a", "-u"],
+        flags: &[
+            flag("-l", "--lastmerge", "solo l'ultima esecuzione di emerge"),
+            flag("-t", "--time", "durata di ogni compilazione"),
+            flag("-a", "--average", "durata media per pacchetto"),
+            flag("-u", "--unmerge", "rimozioni"),
+            flag("-r", "--running", "compilazioni in corso"),
+        ],
         long: false,
         keep_tail: true,
     },
@@ -133,9 +161,9 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         slug: "revdep-rebuild",
-        title: "revdep-rebuild -p",
+        title: "revdep-rebuild --pretend",
         desc: "Trova pacchetti con librerie rotte (anteprima).",
-        prefix: &["revdep-rebuild", "-p"],
+        prefix: &["revdep-rebuild", "--pretend"],
         arg: ArgSpec::None,
         flags: &[],
         long: true,
@@ -179,6 +207,14 @@ pub fn validate_path(s: &str) -> Result<String, String> {
     Ok(s.to_owned())
 }
 
+/// The allowed option matching `flag` in either form.
+pub fn find_flag(tool: &Tool, flag: &str) -> Option<&'static Flag> {
+    let flag = flag.trim();
+    tool.flags
+        .iter()
+        .find(|f| f.long == flag || (!f.short.is_empty() && f.short == flag))
+}
+
 /// Build `[bin, prefix.., flag?, arg?]` or the validation message.
 pub fn build_argv(tool: &Tool, bin: &str, flag: &str, arg: &str) -> Result<Vec<String>, String> {
     let mut argv = vec![bin.to_owned()];
@@ -188,14 +224,15 @@ pub fn build_argv(tool: &Tool, bin: &str, flag: &str, arg: &str) -> Result<Vec<S
         if !flag.is_empty() {
             return Err(format!("opzione {flag:?} non ammessa"));
         }
-    } else if flag.is_empty() {
-        if !tool.flags.contains(&"") {
-            argv.push(tool.flags[0].to_owned());
-        }
-    } else if tool.flags.contains(&flag) {
-        argv.push(flag.to_owned());
     } else {
-        return Err(format!("opzione {flag:?} non ammessa"));
+        let chosen = if flag.is_empty() {
+            find_flag(tool, "").unwrap_or(&tool.flags[0])
+        } else {
+            find_flag(tool, flag).ok_or_else(|| format!("opzione {flag:?} non ammessa"))?
+        };
+        if !chosen.long.is_empty() {
+            argv.push(chosen.long.to_owned());
+        }
     }
     let arg = arg.trim();
     match tool.arg {
@@ -296,7 +333,7 @@ struct ToolPage {
     takes_arg: bool,
     arg_required: bool,
     is_path: bool,
-    flags: Vec<&'static str>,
+    flags: &'static [Flag],
     arg: String,
     flag: String,
     error: Option<String>,
@@ -314,9 +351,9 @@ fn page(tool: &'static Tool, form: &ToolForm) -> ToolPage {
         takes_arg: tool.arg != ArgSpec::None,
         arg_required: matches!(tool.arg, ArgSpec::Atom | ArgSpec::Path),
         is_path: tool.arg == ArgSpec::Path,
-        flags: tool.flags.to_vec(),
+        flags: tool.flags,
         arg: form.arg().to_owned(),
-        flag: form.flag.clone(),
+        flag: find_flag(tool, &form.flag).map_or_else(|| form.flag.clone(), |f| f.long.to_owned()),
         error: None,
         result: None,
     }
@@ -467,7 +504,19 @@ mod tests {
         );
         assert_eq!(
             argv("qlist", "-I", "app-shells/bash").unwrap(),
-            v(&["/x/sestante", "qlist", "-I", "app-shells/bash"])
+            v(&["/x/sestante", "qlist", "--installed", "app-shells/bash"])
+        );
+        assert_eq!(
+            argv("qlist", "--installed", "app-shells/bash").unwrap(),
+            v(&["/x/sestante", "qlist", "--installed", "app-shells/bash"])
+        );
+        assert_eq!(
+            argv("qlop", "-r", "").unwrap(),
+            v(&["/x/sestante", "qlop", "--running"])
+        );
+        assert_eq!(
+            argv("qlop", "--average", "app-shells/bash").unwrap(),
+            v(&["/x/sestante", "qlop", "--average", "app-shells/bash"])
         );
         assert_eq!(
             argv("depends", "", "app-shells/bash").unwrap(),
@@ -476,11 +525,11 @@ mod tests {
         assert_eq!(argv("qsize", "", "").unwrap(), v(&["/x/sestante", "qsize"]));
         assert_eq!(
             argv("qlop", "", "").unwrap(),
-            v(&["/x/sestante", "qlop", "-l"])
+            v(&["/x/sestante", "qlop", "--lastmerge"])
         );
         assert_eq!(
             argv("revdep-rebuild", "", "").unwrap(),
-            v(&["/x/sestante", "revdep-rebuild", "-p"])
+            v(&["/x/sestante", "revdep-rebuild", "--pretend"])
         );
         assert_eq!(
             argv("qfile", "", "/usr/bin/ssh").unwrap(),
@@ -530,6 +579,8 @@ mod tests {
     fn rejects_bad_flags_and_args() {
         assert!(argv("qlop", "-n", "").is_err());
         assert!(argv("qlop", "-l; ls", "").is_err());
+        assert!(argv("qlop", "--last", "").is_err());
+        assert!(argv("qlop", "--running=1", "").is_err());
         assert!(argv("qlist", "-v", "a/b").is_err());
         assert!(argv("eshowkw", "-I", "a/b").is_err());
         assert!(argv("elogv", "", "a/b").is_err());

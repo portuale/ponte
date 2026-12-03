@@ -374,15 +374,19 @@ async fn emerge_tab_runs_qlop_validated() {
     let t = setup().await;
     let r = get(&t, "/logs?s=emerge").await;
     assert_eq!(r.status, 200);
-    assert!(r.body.contains("$ sestante qlop -l"));
+    assert!(r.body.contains("$ sestante qlop --lastmerge"));
     assert!(
-        r.body.contains("qlop out &#60;i&#62;qlop -l&#60;/i&#62;"),
+        r.body
+            .contains("qlop out &#60;i&#62;qlop --lastmerge&#60;/i&#62;"),
         "{}",
         r.body
     );
     let r = get(&t, "/logs?s=emerge&flag=-t&atom=app-shells/bash").await;
     assert_eq!(r.status, 200);
-    assert!(argv_log(&t).contains("qlop -t app-shells/bash\n"));
+    assert!(argv_log(&t).contains("qlop --time app-shells/bash\n"));
+    let r = get(&t, "/logs?s=emerge&flag=--running").await;
+    assert_eq!(r.status, 200);
+    assert!(argv_log(&t).contains("qlop --running\n"));
     let before = argv_log(&t);
     for p in [
         "/logs?s=emerge&atom=a%3Bb",

@@ -47,6 +47,10 @@ pub struct Job {
     pub status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
+    /// Why the job could not start (log not writable, program missing):
+    /// kept here because the log itself may be what failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     pub created_at: u64,
 }
 
@@ -127,6 +131,7 @@ impl JobManager {
                         argv,
                         status: Status::Queued,
                         exit_code: None,
+                        error: None,
                         created_at: Self::now_secs(),
                     },
                     cancel_tx: None,
@@ -161,6 +166,7 @@ impl JobManager {
                     argv,
                     status: Status::Done,
                     exit_code: Some(0),
+                    error: None,
                     created_at: Self::now_secs(),
                 },
                 cancel_tx: None,
@@ -308,7 +314,11 @@ impl JobManager {
         let mut child = match spawn_result {
             Ok(child) => child,
             Err(cause) => {
+                eprintln!("ponte: job {id} could not start: {cause}");
                 let _ = std::fs::write(&log_path, format!("ponte: spawn failed: {cause}\n"));
+                if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(&id) {
+                    r.job.error = Some(cause);
+                }
                 self.settle(&id, Status::Failed, None);
                 return;
             }
@@ -405,8 +415,12 @@ impl JobManager {
 /// `sestante qcheck` exits 1 when it *found* modified files: that is its
 /// result, not a failure of the job (exit >= 2 stays a failure).
 fn verdict_exit_is_ok(argv: &[String], exit: Option<i32>) -> bool {
+    // `qcheck` (files changed) and `revdep-rebuild` (broken libraries
+    // found) answer 1 as a verdict; their errors are 2.
     exit == Some(1)
-        && argv.get(1).is_some_and(|a| a == "qcheck")
+        && argv
+            .get(1)
+            .is_some_and(|a| a == "qcheck" || a == "revdep-rebuild")
         && argv.first().is_some_and(|p| p.ends_with("sestante"))
 }
 
@@ -460,6 +474,28 @@ mod tests {
         assert_eq!(job.exit_code, Some(1));
     }
 
+    #[tokio::test]
+    async fn unwritable_log_dir_keeps_the_cause_on_the_job() {
+        let dir = std::env::temp_dir().join(format!("ponte-jobs-ro-{}", Ulid::new()));
+        std::fs::write(&dir, "a file, not a directory").expect("blocker file");
+        let manager = JobManager::new(dir.join("jobs"), 1);
+        let id = manager.create("tool", s(&["echo", "x"]));
+        let job = wait_terminal(&manager, &id).await;
+        let _ = std::fs::remove_file(&dir);
+        assert_eq!(job.status, Status::Failed);
+        let err = job.error.expect("cause recorded");
+        assert!(err.contains("cannot open log"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn missing_program_keeps_the_cause_on_the_job() {
+        let (manager, _) = manager();
+        let id = manager.create("tool", s(&["/nonexistent/ponte-test-bin"]));
+        let job = wait_terminal(&manager, &id).await;
+        assert_eq!(job.status, Status::Failed);
+        assert!(job.error.is_some());
+    }
+
     #[test]
     fn qcheck_exit_1_is_a_verdict_not_a_failure() {
         let q = |p: &str| s(&[p, "qcheck", "sys-apps/portage"]);
@@ -468,6 +504,9 @@ mod tests {
         assert!(!verdict_exit_is_ok(&q("/usr/bin/sestante"), Some(0)));
         assert!(!verdict_exit_is_ok(&q("/usr/bin/other"), Some(1)));
         assert!(!verdict_exit_is_ok(&s(&["false"]), Some(1)));
+        let r = s(&["/usr/bin/sestante", "revdep-rebuild", "--pretend"]);
+        assert!(verdict_exit_is_ok(&r, Some(1)));
+        assert!(!verdict_exit_is_ok(&r, Some(2)));
     }
 
     #[tokio::test]
