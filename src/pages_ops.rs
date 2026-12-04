@@ -1035,6 +1035,8 @@ struct EffectiveRow {
 struct TokenRow {
     text: String,
     from_make_conf: bool,
+    /// `-flag` of make.conf absent from the effective value.
+    inert: bool,
 }
 
 /// One available profile of the read-only list.
@@ -1119,6 +1121,12 @@ struct ConfigPage {
     /// `content` of the no-JS `<meta http-equiv="refresh">`, or empty.
     refresh: String,
     profiles: Vec<ProfileRow>,
+    /// Profiles of `profiles_arch` shown out of `profiles_total`.
+    profiles_total: usize,
+    profiles_arch: String,
+    profiles_all: bool,
+    /// Ignored `source` lines of make.conf.
+    make_conf_notes: Vec<String>,
     news_available: bool,
     news: Vec<NewsRow>,
     cfg_files: Vec<CfgFile>,
@@ -1336,6 +1344,7 @@ async fn effective_block(
                         .map(|t| TokenRow {
                             text: t.token,
                             from_make_conf: t.from_make_conf,
+                            inert: t.inert,
                         })
                         .collect(),
                     name: e.name,
@@ -1447,13 +1456,32 @@ async fn render_config(
     let mask_rows = config_line_rows(mask_lines);
     let (unmask_lines, unmask_is_dir) = read_package_lines(&state.config.unmask_file);
     let unmask_rows = config_line_rows(unmask_lines);
-    let (make_conf_present, make_conf_vars) =
-        api::read_make_conf_vars(&state.config.make_conf).unwrap_or((false, Vec::new()));
+    let api::MakeConfRead {
+        present: make_conf_present,
+        vars: make_conf_vars,
+        notes: make_conf_notes,
+        ..
+    } = api::read_make_conf(&state.config.make_conf).unwrap_or(api::MakeConfRead {
+        present: false,
+        vars: Vec::new(),
+        notes: Vec::new(),
+        sourced: Vec::new(),
+    });
+    let profiles_all = page_params.is_some_and(|p| p.get("all").is_some_and(|v| v == "1"));
+    let mut profiles_total = 0;
+    let mut profiles_arch = String::new();
     let (effective_html, profiles) = if section == Section::MakeConf {
+        let list = crate::profile::list_profiles(&state.config.make_profile);
+        profiles_total = list.len();
+        profiles_arch = crate::profile::host_arch(&list);
+        let list = if profiles_all {
+            list
+        } else {
+            crate::profile::filter_by_arch(list, &profiles_arch)
+        };
         (
             effective_block(state, &make_conf_vars, CONFIG_PAGE_WAIT).await,
-            crate::profile::list_profiles(&state.config.make_profile)
-                .into_iter()
+            list.into_iter()
                 .map(|p| ProfileRow {
                     name: p.name,
                     arch: p.arch,
@@ -1524,6 +1552,10 @@ async fn render_config(
         effective_html,
         refresh,
         profiles,
+        profiles_total,
+        profiles_arch,
+        profiles_all,
+        make_conf_notes,
         news_available,
         news,
         cfg_files: if section == Section::Files {

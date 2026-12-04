@@ -1047,11 +1047,81 @@ pub(crate) fn parse_make_conf_line(line: &str) -> Option<(String, String)> {
 const MAX_SOURCE_DEPTH: usize = 5;
 /// Most variables collected over make.conf and its sourced files.
 const MAX_MAKE_CONF_VARS: usize = 500;
+/// Most sourced paths remembered (for the watcher) and notes kept.
+const MAX_SOURCED_FILES: usize = 64;
+const MAX_NOTES: usize = 20;
+/// A sourced file larger than this is not read.
+const MAX_SOURCED_BYTES: u64 = 1 << 20;
 
-/// Path of a `source FILE` / `. FILE` line; `None` for other lines and for
-/// paths that need shell expansion (`$VAR`, backticks), which are not
-/// followed.
-fn parse_source_line(line: &str) -> Option<String> {
+/// What a `source` line asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum SourceLine {
+    /// A path, with the supported `$VAR`/`${VAR}` already expanded.
+    Path(String),
+    /// A `source` line that needs a shell expansion ponte does not
+    /// perform (backticks, `$(...)`, `${A:-b}`, an unassigned variable...).
+    /// Never executed and never followed.
+    Unsupported,
+}
+
+/// Variables assigned so far while reading make.conf, used only to expand
+/// `source` paths. Seeded with `PORTAGE_CONFIGROOT` and `EPREFIX`.
+type ShellEnv = std::collections::HashMap<String, String>;
+
+fn seed_env() -> ShellEnv {
+    let mut env = ShellEnv::new();
+    env.insert(
+        "PORTAGE_CONFIGROOT".to_owned(),
+        std::env::var("PORTAGE_CONFIGROOT").unwrap_or_else(|_| "/".to_owned()),
+    );
+    env.insert(
+        "EPREFIX".to_owned(),
+        std::env::var("EPREFIX").unwrap_or_default(),
+    );
+    env
+}
+
+/// Expand only `$NAME` and `${NAME}` from `env`. Backticks, backslashes,
+/// `$(`, `${..:-..}`, positional parameters and unassigned names make the
+/// whole word unsupported (`None`); nothing is ever executed. The result
+/// must not hold `$`, backticks or control characters (an assigned value
+/// is not expanded twice).
+fn expand_vars(word: &str, env: &ShellEnv) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = word.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' | '\\' => return None,
+            '$' => {
+                let braced = chars.peek() == Some(&'{');
+                if braced {
+                    chars.next();
+                }
+                let mut name = String::new();
+                while let Some(&n) = chars.peek() {
+                    if n.is_ascii_alphanumeric() || n == '_' {
+                        name.push(n);
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                if braced && chars.next() != Some('}') {
+                    return None;
+                }
+                if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
+                    return None;
+                }
+                out.push_str(env.get(&name)?);
+            }
+            c => out.push(c),
+        }
+    }
+    (!out.contains(['$', '`']) && !out.chars().any(char::is_control)).then_some(out)
+}
+
+/// A `source FILE` / `. FILE` line. `None` for any other line.
+fn parse_source_line(line: &str, env: &ShellEnv) -> Option<SourceLine> {
     let line = line.trim();
     let rest = line
         .strip_prefix("source")
@@ -1061,83 +1131,155 @@ fn parse_source_line(line: &str) -> Option<String> {
         return None;
     }
     let rest = rest.trim();
-    let word = if let Some(inner) = rest.strip_prefix('"') {
-        inner.split('"').next()?
+    let (word, literal) = if let Some(inner) = rest.strip_prefix('"') {
+        (inner.split('"').next()?, false)
     } else if let Some(inner) = rest.strip_prefix('\'') {
-        inner.split('\'').next()?
+        (inner.split('\'').next()?, true)
     } else {
-        rest.split(char::is_whitespace).next()?
+        (rest.split(char::is_whitespace).next()?, false)
     };
-    if word.is_empty() || word.contains(['$', '`']) {
+    if word.is_empty() {
         return None;
     }
-    Some(word.to_owned())
+    let path = if literal {
+        // Single quotes: no expansion; a `$` or backtick is not followed.
+        (!word.contains(['$', '`']) && !word.chars().any(char::is_control)).then(|| word.to_owned())
+    } else {
+        expand_vars(word, env)
+    };
+    Some(path.map_or(SourceLine::Unsupported, SourceLine::Path))
+}
+
+/// Remember an assignment for later `source` expansions (the value itself
+/// is expanded first; when that is unsupported the name becomes unknown).
+fn remember(env: &mut ShellEnv, name: &str, value: &str) {
+    match expand_vars(value, env) {
+        Some(v) if !value.contains(['$', '`']) || v != value => {
+            env.insert(name.to_owned(), v);
+        }
+        _ => {
+            env.remove(name);
+        }
+    }
+}
+
+/// Everything read from make.conf and the files it sources.
+pub(crate) struct MakeConfRead {
+    pub(crate) present: bool,
+    pub(crate) vars: Vec<MakeConfVar>,
+    /// Visible notes, e.g. `source` lines ignored for their expansion.
+    pub(crate) notes: Vec<String>,
+    /// Every path a `source` line resolved to (also missing ones), for the
+    /// watcher. Sourced files are read with ponte's own permissions.
+    pub(crate) sourced: Vec<PathBuf>,
+}
+
+struct Walk<'a> {
+    env: &'a mut ShellEnv,
+    vars: &'a mut Vec<MakeConfVar>,
+    notes: &'a mut Vec<String>,
+    sourced: &'a mut Vec<PathBuf>,
 }
 
 /// Append the assignments of `content` (the text of `file`) to `vars`,
 /// following `source` lines in place (read-only). Relative paths are
-/// resolved against the directory of the including file; missing or
-/// unreadable sourced files are ignored, `stack` (the files being read)
-/// breaks cycles and `depth` caps the nesting.
+/// resolved against the directory of the including file; missing,
+/// non-regular, oversized or unreadable sourced files are ignored, `stack`
+/// (the files being read) breaks cycles and `depth` caps the nesting.
 fn collect_assignments(
     file: &std::path::Path,
     content: &str,
     label: &str,
     depth: usize,
     stack: &mut Vec<PathBuf>,
-    vars: &mut Vec<MakeConfVar>,
+    w: &mut Walk<'_>,
 ) {
     for line in content.lines() {
-        if vars.len() >= MAX_MAKE_CONF_VARS {
+        if w.vars.len() >= MAX_MAKE_CONF_VARS {
             break;
         }
-        if let Some(target) = parse_source_line(line) {
-            if depth >= MAX_SOURCE_DEPTH {
-                continue;
+        match parse_source_line(line, w.env) {
+            Some(SourceLine::Path(target)) => {
+                if depth >= MAX_SOURCE_DEPTH {
+                    continue;
+                }
+                let target = file
+                    .parent()
+                    .map_or_else(|| PathBuf::from(&target), |d| d.join(&target));
+                if w.sourced.len() < MAX_SOURCED_FILES && !w.sourced.contains(&target) {
+                    w.sourced.push(target.clone());
+                }
+                let key = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+                if stack.contains(&key) {
+                    continue;
+                }
+                // A FIFO or a device would block the read.
+                if !std::fs::metadata(&target)
+                    .is_ok_and(|m| m.is_file() && m.len() <= MAX_SOURCED_BYTES)
+                {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&target) else {
+                    continue;
+                };
+                stack.push(key);
+                let sub_label = target.to_string_lossy().into_owned();
+                collect_assignments(&target, &text, &sub_label, depth + 1, stack, w);
+                stack.pop();
             }
-            let target = file
-                .parent()
-                .map_or_else(|| PathBuf::from(&target), |d| d.join(&target));
-            let key = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
-            if stack.contains(&key) {
-                continue;
+            Some(SourceLine::Unsupported) => {
+                if w.notes.len() < MAX_NOTES {
+                    let shown: String = line.trim().chars().take(120).collect();
+                    w.notes.push(format!(
+                        "{label}: riga ignorata, espansione non supportata (solo $VAR e ${{VAR}} già assegnate): {shown}"
+                    ));
+                }
             }
-            let Ok(text) = std::fs::read_to_string(&target) else {
-                continue;
-            };
-            stack.push(key);
-            let sub_label = target.to_string_lossy().into_owned();
-            collect_assignments(&target, &text, &sub_label, depth + 1, stack, vars);
-            stack.pop();
-        } else if let Some((name, raw_value)) = parse_make_conf_line(line) {
-            let hidden = is_secret_var(&name);
-            vars.push(MakeConfVar {
-                name,
-                value: if hidden {
-                    HIDDEN_VALUE.to_owned()
-                } else {
-                    raw_value
-                },
-                file: label.to_owned(),
-                hidden,
-            });
+            None => {
+                if let Some((name, raw_value)) = parse_make_conf_line(line) {
+                    remember(w.env, &name, &raw_value);
+                    let hidden = is_secret_var(&name);
+                    w.vars.push(MakeConfVar {
+                        name,
+                        value: if hidden {
+                            HIDDEN_VALUE.to_owned()
+                        } else {
+                            raw_value
+                        },
+                        file: label.to_owned(),
+                        hidden,
+                    });
+                }
+            }
         }
     }
 }
 
 /// Read `make.conf` assignments from a file or a directory of files,
-/// following `source`/`.` lines (backlog P27). A
-/// missing path is `(false, [])`, never an error. Variables whose name
-/// contains PASSWORD/TOKEN/SECRET/KEY are returned with the hidden
-/// placeholder as `value`.
+/// following `source`/`.` lines (backlog P27, P30). A missing path is
+/// `(false, [])`, never an error. Variables whose name contains
+/// PASSWORD/TOKEN/SECRET/KEY are returned with the hidden placeholder as
+/// `value`.
 pub(crate) fn read_make_conf_vars(
     path: &std::path::Path,
 ) -> Result<(bool, Vec<MakeConfVar>), String> {
+    read_make_conf(path).map(|r| (r.present, r.vars))
+}
+
+/// [`read_make_conf_vars`] plus the notes and the sourced paths.
+pub(crate) fn read_make_conf(path: &std::path::Path) -> Result<MakeConfRead, String> {
+    let mut out = MakeConfRead {
+        present: false,
+        vars: Vec::new(),
+        notes: Vec::new(),
+        sourced: Vec::new(),
+    };
     let meta = match std::fs::metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((false, Vec::new())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
         Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
         Ok(meta) => meta,
     };
+    out.present = true;
     let is_dir = meta.is_dir();
     let files: Vec<PathBuf> = if is_dir {
         let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
@@ -1156,7 +1298,7 @@ pub(crate) fn read_make_conf_vars(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let mut vars = Vec::new();
+    let mut env = seed_env();
     for file in files {
         let content = match std::fs::read_to_string(&file) {
             Ok(content) => content,
@@ -1173,18 +1315,29 @@ pub(crate) fn read_make_conf_vars(
             name
         };
         let key = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
-        collect_assignments(&file, &content, &label, 0, &mut vec![key], &mut vars);
+        let mut walk = Walk {
+            env: &mut env,
+            vars: &mut out.vars,
+            notes: &mut out.notes,
+            sourced: &mut out.sourced,
+        };
+        collect_assignments(&file, &content, &label, 0, &mut vec![key], &mut walk);
     }
-    Ok((true, vars))
+    Ok(out)
 }
 
-/// `GET /api/v1/config/make-conf` → `{ path, present, variables, profile,
+/// `GET /api/v1/config/make-conf` → `{ path, present, variables, notes, profile,
 /// effective_available, effective }`. Secret
 /// values are replaced before serialization, so they never reach the wire.
 async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let path = &state.config.make_conf;
-    match read_make_conf_vars(path) {
-        Ok((present, variables)) => {
+    match read_make_conf(path) {
+        Ok(MakeConfRead {
+            present,
+            vars: variables,
+            notes,
+            ..
+        }) => {
             let effective = crate::profile::effective_fresh(&state, &variables).await;
             let profile = crate::profile::read_profile(&state.config.make_profile)
                 .map(|p| json!({ "name": p.name, "target": p.target }));
@@ -1205,6 +1358,7 @@ async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Jso
                     "path": path.to_string_lossy(),
                     "present": present,
                     "variables": variables,
+                    "notes": notes,
                     "profile": profile,
                     "effective_available": effective.is_some(),
                     "effective": effective.unwrap_or_default().into_iter().map(|e| {
@@ -1223,7 +1377,7 @@ async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Jso
                         if let Some(tokens) = e.tokens {
                             row["tokens"] = tokens
                                 .into_iter()
-                                .map(|t| json!({ "token": t.token, "from_make_conf": t.from_make_conf }))
+                                .map(|t| json!({ "token": t.token, "from_make_conf": t.from_make_conf, "inert": t.inert }))
                                 .collect();
                         }
                         row
@@ -1591,17 +1745,100 @@ async fn events(
 
 #[cfg(test)]
 mod source_tests {
-    use super::{parse_source_line, read_make_conf_vars};
+    use super::{
+        ShellEnv, SourceLine, parse_source_line, read_make_conf, read_make_conf_vars, remember,
+    };
+
+    fn path(s: &str) -> Option<SourceLine> {
+        Some(SourceLine::Path(s.to_owned()))
+    }
 
     #[test]
     fn source_lines_are_recognised() {
-        assert_eq!(parse_source_line("source /a/b"), Some("/a/b".into()));
-        assert_eq!(parse_source_line("  . \"x y\"  # c"), Some("x y".into()));
-        assert_eq!(parse_source_line("source 'z'"), Some("z".into()));
-        assert_eq!(parse_source_line("source $HOME/x"), None);
-        assert_eq!(parse_source_line(".hidden=1"), None);
-        assert_eq!(parse_source_line("sourcefoo=1"), None);
-        assert_eq!(parse_source_line("USE=a"), None);
+        let env = ShellEnv::new();
+        assert_eq!(parse_source_line("source /a/b", &env), path("/a/b"));
+        assert_eq!(parse_source_line("  . \"x y\"  # c", &env), path("x y"));
+        assert_eq!(parse_source_line("source 'z'", &env), path("z"));
+        assert_eq!(parse_source_line(".hidden=1", &env), None);
+        assert_eq!(parse_source_line("sourcefoo=1", &env), None);
+        assert_eq!(parse_source_line("USE=a", &env), None);
+    }
+
+    #[test]
+    fn only_assigned_variables_are_expanded() {
+        let mut env = ShellEnv::new();
+        env.insert("ROOT".into(), "/etc/portage".into());
+        env.insert("EVIL".into(), "$(rm -rf x)".into());
+        let un = Some(SourceLine::Unsupported);
+        assert_eq!(
+            parse_source_line("source $ROOT/a.conf", &env),
+            path("/etc/portage/a.conf")
+        );
+        assert_eq!(
+            parse_source_line("source \"${ROOT}/b\"", &env),
+            path("/etc/portage/b")
+        );
+        // Unassigned, defaults, command substitution, backticks, positional
+        // parameters, backslashes, single-quoted `$` and a value with `$`.
+        for line in [
+            "source $NOPE/a",
+            "source ${ROOT:-/x}/a",
+            "source $(echo /a)",
+            "source `echo /a`",
+            "source \"`id`\"",
+            "source $1",
+            "source /a\\ b",
+            "source '$ROOT/a'",
+            "source $EVIL",
+            "source ${ROOT",
+        ] {
+            assert_eq!(parse_source_line(line, &env), un, "{line}");
+        }
+        // Assignments feed the expansion, chained ones too.
+        remember(&mut env, "BASE", "$ROOT/conf.d");
+        remember(&mut env, "BAD", "`id`");
+        assert_eq!(
+            env.get("BASE").map(String::as_str),
+            Some("/etc/portage/conf.d")
+        );
+        assert!(!env.contains_key("BAD"));
+    }
+
+    #[test]
+    fn expanded_sources_are_followed_and_unsupported_ones_are_noted() {
+        let dir = std::env::temp_dir().join(format!("ponte-exp-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        let d = dir.join("d");
+        std::fs::write(
+            dir.join("make.conf"),
+            format!(
+                "CONF={}\nsource $CONF/x.conf\nsource `echo y`\nsource $UNSET/z\nA=1\n",
+                d.display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(d.join("x.conf"), "B=2\n").unwrap();
+        let r = read_make_conf(&dir.join("make.conf")).unwrap();
+        let names: Vec<&str> = r.vars.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(names, vec!["CONF", "B", "A"]);
+        assert_eq!(r.notes.len(), 2);
+        assert!(r.notes[0].contains("source `echo y`"));
+        assert_eq!(r.sourced, vec![d.join("x.conf")]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_fifo_is_not_read() {
+        let dir = std::env::temp_dir().join(format!("ponte-fifo-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("pipe");
+        let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        std::fs::write(dir.join("make.conf"), "source pipe\nA=1\n").unwrap();
+        let (_, vars) = read_make_conf_vars(&dir.join("make.conf")).unwrap();
+        assert_eq!(vars.len(), 1);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

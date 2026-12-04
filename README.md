@@ -34,9 +34,9 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_UNMASK_FILE` | `/etc/portage/package.unmask` | package.unmask file or directory |
 | `PONTE_PACKAGE_ENV_FILE` | `/etc/portage/package.env` | package.env file or directory: only `ACCEPT_KEYWORDS` assignments are used, to decide the «Aggiornabile» badge per package (replaces the host's global keywords for the covered packages; nothing is executed) |
 | `PONTE_ENV_DIR` | `/etc/portage/env` | directory of the env files named by package.env |
-| `PONTE_MAKE_CONF` | `/etc/portage/make.conf` | make.conf file or `make.conf/` directory |
-| `PONTE_MAKE_PROFILE` | `/etc/portage/make.profile` | symlink to the active Portage profile (read, never followed by a process) |
-| `PONTE_PROFILE_REPOS` | `/var/db/repos/gentoo` | colon-separated repository roots whose `profiles/profiles.desc` feeds the read-only list of available profiles in `/config?s=make-conf` (the active profile's own repository is always read) |
+| `PONTE_MAKE_CONF` | `/etc/portage/make.conf` | make.conf file or `make.conf/` directory; `source`/`.` lines are followed (5 levels, read with ponte's own permissions, watched for changes). Only `$VAR`/`${VAR}` already assigned in make.conf (plus `PORTAGE_CONFIGROOT`, default `/`, and `EPREFIX`, default empty, from ponte's environment) are expanded in the path; backticks and any other expansion make the line ignored, with a note in the page and in `notes` of `GET /api/v1/config/make-conf`. Nothing is ever executed |
+| `PONTE_MAKE_PROFILE` | `/etc/portage/make.profile` | symlink to the active Portage profile (read, never followed by a process); the watcher also follows its `parent` chain (profile files edited => effective values recomputed) |
+| `PONTE_PROFILE_REPOS` | `/var/db/repos/gentoo` | colon-separated repository roots whose `profiles/profiles.desc` feeds the read-only list of available profiles in `/config?s=make-conf` (the active profile's own repository is always read); the list shows the host arch only, `?all=1` shows all |
 | `PONTE_LOG_DIR` | `/var/log/portage` | Portage log dir: build logs `*.log` and `elog/<cat>/` (page `/logs`) |
 | `PONTE_EAGER_REFRESH` | `1` | `0` turns off the eager recompute of the hot cache entries after a change (2 s quiet period, never while a write job is queued or running); reads are then recomputed on the next visit; the `PONTE_EAGER_*` below tune it (a non-numeric or zero value keeps the default) |
 | `PONTE_EAGER_QUIET_MS` | `2000` | quiet time after the last change before the eager recompute starts |

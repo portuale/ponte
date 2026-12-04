@@ -1491,10 +1491,13 @@ async fn config_make_conf_survives_portageq_failure() {
 async fn config_make_conf_follows_source_and_lists_profiles() {
     let t = setup().await;
     let repo = t.dir.join("repo/profiles");
+    // Keep the host's own repository out of the list.
+    // SAFETY: only this binary's tests read the variable, none writes it.
+    unsafe { std::env::set_var("PONTE_PROFILE_REPOS", t.dir.join("none")) };
     std::fs::create_dir_all(repo.join("default/linux/amd64/23.0")).unwrap();
     std::fs::write(
         repo.join("profiles.desc"),
-        "amd64 default/linux/amd64/23.0 stable\namd64 default/linux/amd64/23.0/desktop exp\n",
+        "amd64 default/linux/amd64/23.0 stable\namd64 default/linux/amd64/23.0/desktop exp\narm64 default/linux/arm64/23.0 stable\n",
     )
     .unwrap();
     std::os::unix::fs::symlink(
@@ -1523,4 +1526,10 @@ async fn config_make_conf_follows_source_and_lists_profiles() {
     assert!(html.contains("default/linux/amd64/23.0/desktop"), "{html}");
     assert!(html.contains("<strong>(attivo)</strong>"), "{html}");
     assert!(html.contains("exp"), "{html}");
+    // Default: only the host arch; `all=1` lists the others too.
+    assert!(!html.contains("default/linux/arm64/23.0"), "{html}");
+    assert!(html.contains("mostra tutti (3)"), "{html}");
+    let all = get(&t.base, "/config?s=make-conf&all=1").await.body;
+    assert!(all.contains("default/linux/arm64/23.0"), "{all}");
+    assert!(all.contains("solo arch amd64"), "{all}");
 }

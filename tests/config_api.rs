@@ -637,8 +637,8 @@ async fn config_make_conf_get_effective_has_tokens_and_source_file() {
     assert_eq!(
         use_row["tokens"],
         serde_json::json!([
-            { "token": "alsa", "from_make_conf": true },
-            { "token": "dbus", "from_make_conf": false },
+            { "token": "alsa", "from_make_conf": true, "inert": false },
+            { "token": "dbus", "from_make_conf": false, "inert": false },
         ])
     );
     // Not incremental: source_file but no tokens.
@@ -653,5 +653,34 @@ async fn config_make_conf_get_effective_has_tokens_and_source_file() {
             .iter()
             .any(|v| v["name"] == "USE" && v["file"].as_str().unwrap().ends_with("extra.conf")),
         "{body}"
+    );
+}
+
+#[tokio::test]
+async fn config_make_conf_get_notes_unsupported_source_and_inert_minus_flags() {
+    let t = setup(NewsStub::Absent).await;
+    let bin = t.dir.join("portuale");
+    std::fs::write(&bin, "#!/bin/bash\nprintf '%s\\n' \"USE='alsa'\"\n").unwrap();
+    std::fs::write(t.dir.join("extra.conf"), "B=2\n").unwrap();
+    std::fs::write(
+        t.dir.join("make.conf"),
+        "D=\".\"\nsource $D/extra.conf\nsource `touch pwned`\nUSE=\"${USE} -gtk\"\n",
+    )
+    .unwrap();
+    let (_, body) = get_json(&t.base, "/api/v1/config/make-conf").await;
+    let vars = body["variables"].as_array().unwrap();
+    assert!(vars.iter().any(|v| v["name"] == "B"), "{body}");
+    let notes = body["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{body}");
+    assert!(notes[0].as_str().unwrap().contains("source `touch pwned`"));
+    assert!(!t.dir.join("pwned").exists(), "a command was executed");
+    let rows = body["effective"].as_array().unwrap();
+    let use_row = rows.iter().find(|r| r["name"] == "USE").unwrap();
+    assert_eq!(
+        use_row["tokens"],
+        serde_json::json!([
+            { "token": "alsa", "from_make_conf": false, "inert": false },
+            { "token": "-gtk", "from_make_conf": true, "inert": true },
+        ])
     );
 }

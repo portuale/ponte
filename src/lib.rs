@@ -80,8 +80,12 @@ impl AppState {
 
     /// [`AppState::start_watcher`] with an explicit poll interval (tests).
     pub fn start_watcher_every(&self, interval: Duration) {
-        self.cache
-            .spawn_watcher(cache::watch_roots(&self.config), interval);
+        let config = self.config.clone();
+        self.cache.spawn_watcher_dyn(
+            cache::watch_roots(&self.config),
+            move || cache::dynamic_config_roots(&config),
+            interval,
+        );
     }
 }
 

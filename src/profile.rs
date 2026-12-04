@@ -160,6 +160,89 @@ pub(crate) fn list_profiles(make_profile: &Path) -> Vec<ProfileEntry> {
     out
 }
 
+/// Architecture of the host: the arch of the active profile when
+/// `profiles.desc` lists it, else the one of the running binary.
+pub(crate) fn host_arch(list: &[ProfileEntry]) -> String {
+    list.iter()
+        .find(|e| e.active && e.arch != "-")
+        .map(|e| e.arch.clone())
+        .unwrap_or_else(|| {
+            match std::env::consts::ARCH {
+                "x86_64" => "amd64",
+                "x86" => "x86",
+                "aarch64" => "arm64",
+                "powerpc64" => "ppc64",
+                other => other,
+            }
+            .to_owned()
+        })
+}
+
+/// The profiles of `arch` plus the active one, whatever its arch.
+pub(crate) fn filter_by_arch(list: Vec<ProfileEntry>, arch: &str) -> Vec<ProfileEntry> {
+    list.into_iter()
+        .filter(|e| e.active || e.arch == arch)
+        .collect()
+}
+
+/// Directories of the profile chain read for the watcher.
+const MAX_PROFILE_DIRS: usize = 24;
+/// Most paths the profile chain contributes.
+const MAX_PROFILE_PATHS: usize = 256;
+
+/// Paths of the active profile and of its `parent` chain whose change
+/// alters the effective values: each profile directory, its plain files
+/// (`make.defaults`, `parent`, `package.use`...) and the `package.*`
+/// directories one level down. Sub-profiles are not scanned. Caps: 24
+/// directories, 256 paths; `repo:path` parents are not resolved. Cheap
+/// enough to recompute at every watcher poll (one `read_dir` plus one
+/// `parent` read per directory).
+pub(crate) fn profile_chain_roots(make_profile: &Path) -> Vec<(std::path::PathBuf, usize)> {
+    let Ok(start) = std::fs::canonicalize(make_profile) else {
+        return Vec::new();
+    };
+    let mut seen: Vec<std::path::PathBuf> = Vec::new();
+    let mut queue = vec![start];
+    let mut out = Vec::new();
+    while let Some(dir) = queue.pop() {
+        if seen.len() >= MAX_PROFILE_DIRS || out.len() >= MAX_PROFILE_PATHS {
+            break;
+        }
+        if seen.contains(&dir) {
+            continue;
+        }
+        seen.push(dir.clone());
+        out.push((dir.clone(), 0));
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::metadata(&path) else {
+                    continue;
+                };
+                if meta.is_file() {
+                    out.push((path, 0));
+                } else if meta.is_dir()
+                    && entry.file_name().to_string_lossy().starts_with("package.")
+                {
+                    out.push((path, 1));
+                }
+            }
+        }
+        if let Ok(text) = std::fs::read_to_string(dir.join("parent")) {
+            for line in text.lines() {
+                let line = line.split('#').next().unwrap_or("").trim();
+                if line.is_empty() || line.contains(':') {
+                    continue;
+                }
+                if let Ok(parent) = std::fs::canonicalize(dir.join(line)) {
+                    queue.push(parent);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Parse `portageq envvar -v` output: `NAME=value` where the value is
 /// single-quoted when it is empty or has special characters (embedded
 /// quotes appear as `'\''`, values may span lines). Unparsable text is
@@ -239,6 +322,9 @@ pub(crate) struct Token {
     /// The token is in a value assigned in make.conf (`-flag` included);
     /// otherwise it comes from the profile or the environment.
     pub(crate) from_make_conf: bool,
+    /// A `-flag` of make.conf that the effective value does not contain
+    /// (the profile never had it, or removed it already): shown anyway.
+    pub(crate) inert: bool,
 }
 
 /// Variables that stack over the profile instead of replacing it.
@@ -253,17 +339,36 @@ const INCREMENTAL_VARS: &[&str] = &[
 ];
 
 /// Split the effective value of an incremental variable and mark the tokens
-/// that also appear in a make.conf assignment of the same variable.
-fn tokenize(effective: &str, make_conf: &[&crate::api::MakeConfVar]) -> Vec<Token> {
-    effective
+/// that also appear in a make.conf assignment of the same variable. A
+/// reference to the variable itself (`${USE}`, `$USE`) is not a token: the
+/// effective value already stacks the profile's. A `-flag` of make.conf
+/// missing from the effective value is appended, marked `inert`.
+fn tokenize(name: &str, effective: &str, make_conf: &[&crate::api::MakeConfVar]) -> Vec<Token> {
+    let braced = format!("${{{name}}}");
+    let plain = format!("${name}");
+    let conf: Vec<&str> = make_conf
+        .iter()
+        .flat_map(|v| v.value.split_whitespace())
+        .filter(|t| *t != braced && *t != plain)
+        .collect();
+    let mut out: Vec<Token> = effective
         .split_whitespace()
         .map(|t| Token {
             token: t.to_owned(),
-            from_make_conf: make_conf
-                .iter()
-                .any(|v| v.value.split_whitespace().any(|c| c == t)),
+            from_make_conf: conf.contains(&t),
+            inert: false,
         })
-        .collect()
+        .collect();
+    for t in conf {
+        if t.starts_with('-') && !out.iter().any(|o| o.token == t) {
+            out.push(Token {
+                token: t.to_owned(),
+                from_make_conf: true,
+                inert: true,
+            });
+        }
+    }
+    out
 }
 
 fn env_argv(state: &AppState) -> Vec<String> {
@@ -314,7 +419,7 @@ fn build_rows(
                     .iter()
                     .filter(|v| v.name == *name && !v.hidden)
                     .collect();
-                tokenize(raw, &all)
+                tokenize(name, raw, &all)
             });
             Some(EffectiveVar {
                 name: (*name).to_owned(),
@@ -441,6 +546,7 @@ mod tests {
             flags,
             vec![("alsa", true), ("-gtk", true), ("wayland", false)]
         );
+        assert!(tokens.iter().all(|t| !t.inert));
         assert_eq!(
             rows[0].source_file.as_deref(),
             Some("/etc/portage/use.conf")
@@ -483,6 +589,85 @@ mod tests {
         assert!(list[0].active && list[0].status == "non elencato");
         assert_eq!(list.len(), 3);
         assert!(list_profiles(&dir.join("absent")).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn make_conf_minus_flags_are_kept_and_self_references_dropped() {
+        let conf = |value: &str| crate::api::MakeConfVar {
+            name: "USE".to_owned(),
+            value: value.to_owned(),
+            file: "make.conf".to_owned(),
+            hidden: false,
+        };
+        let all = [conf("${USE} -gtk -qt5 wayland $USE")];
+        let refs: Vec<&crate::api::MakeConfVar> = all.iter().collect();
+        let t = tokenize("USE", "alsa wayland", &refs);
+        let got: Vec<(&str, bool, bool)> = t
+            .iter()
+            .map(|t| (t.token.as_str(), t.from_make_conf, t.inert))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("alsa", false, false),
+                ("wayland", true, false),
+                ("-gtk", true, true),
+                ("-qt5", true, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn profiles_are_filtered_by_arch_keeping_the_active_one() {
+        let e = |name: &str, arch: &str, active: bool| ProfileEntry {
+            name: name.into(),
+            arch: arch.into(),
+            status: "stable".into(),
+            active,
+        };
+        let list = vec![
+            e("a", "amd64", true),
+            e("b", "arm64", false),
+            e("c", "amd64", false),
+        ];
+        assert_eq!(host_arch(&list), "amd64");
+        let f = filter_by_arch(list, "amd64");
+        assert_eq!(
+            f.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["a", "c"]
+        );
+        // Unlisted active profile on another arch stays visible.
+        let f = filter_by_arch(vec![e("x", "-", true), e("y", "arm64", false)], "amd64");
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].name, "x");
+        // Unlisted active profile: arch of the binary.
+        assert_eq!(host_arch(&[e("x", "-", true)]), host_arch(&[]));
+    }
+
+    #[test]
+    fn profile_chain_follows_parents_with_a_cap() {
+        let dir = std::env::temp_dir().join(format!("ponte-chain-{}", ulid::Ulid::new()));
+        let base = dir.join("profiles/base");
+        let mid = dir.join("profiles/arch/mid");
+        let top = dir.join("profiles/top");
+        for d in [&base, &mid, &top, &top.join("package.use.d")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(top.join("parent"), "../arch/mid\n# c\nother:x\n").unwrap();
+        std::fs::write(mid.join("parent"), "../../base\n../../top\n").unwrap();
+        std::fs::write(base.join("make.defaults"), "USE=a\n").unwrap();
+        std::fs::write(top.join("package.use.d/f"), "x\n").unwrap();
+        let link = dir.join("make.profile");
+        std::os::unix::fs::symlink(&top, &link).unwrap();
+        let roots = profile_chain_roots(&link);
+        let has = |p: std::path::PathBuf| roots.iter().any(|(r, _)| *r == p);
+        assert!(has(top.clone()) && has(mid.clone()) && has(base.clone()));
+        assert!(has(base.join("make.defaults")) && has(mid.join("parent")));
+        assert!(roots.contains(&(top.join("package.use.d"), 1)));
+        // The cycle top -> mid -> top does not repeat a directory.
+        assert_eq!(roots.iter().filter(|(r, _)| *r == top).count(), 1);
+        assert!(profile_chain_roots(&dir.join("absent")).is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

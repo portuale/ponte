@@ -591,15 +591,31 @@ impl ReadCache {
     /// Start the background fingerprint watcher. It ends by itself when the
     /// cache is dropped. The first poll only records the baseline.
     pub fn spawn_watcher(&self, roots: Vec<(PathBuf, usize)>, interval: Duration) {
+        self.spawn_watcher_dyn(roots, Vec::new, interval);
+    }
+
+    /// [`ReadCache::spawn_watcher`] plus `dynamic`, called at every poll
+    /// for roots that depend on file contents (files `source`-d by
+    /// make.conf, the profile chain: [`dynamic_config_roots`]).
+    pub fn spawn_watcher_dyn(
+        &self,
+        roots: Vec<(PathBuf, usize)>,
+        dynamic: impl Fn() -> Vec<(PathBuf, usize)> + Send + Sync + 'static,
+        interval: Duration,
+    ) {
         let weak: Weak<Inner> = Arc::downgrade(&self.inner);
+        let dynamic = Arc::new(dynamic);
         tokio::spawn(async move {
             let mut last: Option<u64> = None;
             loop {
                 let Some(inner) = weak.upgrade() else { return };
                 let r = roots.clone();
-                let fp = tokio::task::spawn_blocking(move || fingerprint(&r))
-                    .await
-                    .unwrap_or(0);
+                let d = dynamic.clone();
+                let fp = tokio::task::spawn_blocking(move || {
+                    fingerprint(&r).wrapping_add(fingerprint(&d()))
+                })
+                .await
+                .unwrap_or(0);
                 if last.is_some_and(|prev| prev != fp) {
                     inner.bump();
                 }
@@ -781,6 +797,17 @@ pub fn config_roots(config: &Config) -> Vec<(PathBuf, usize)> {
         (config.make_conf.clone(), 4),
         (config.make_profile.clone(), 0),
     ]
+}
+
+/// Roots that depend on file contents, recomputed at every poll: the files
+/// make.conf `source`s (read with the same parser as the page) and the
+/// active profile with its `parent` chain.
+pub fn dynamic_config_roots(config: &Config) -> Vec<(PathBuf, usize)> {
+    let mut roots: Vec<(PathBuf, usize)> = crate::api::read_make_conf(&config.make_conf)
+        .map(|r| r.sourced.into_iter().map(|p| (p, 0)).collect())
+        .unwrap_or_default();
+    roots.extend(crate::profile::profile_chain_roots(&config.make_profile));
+    roots
 }
 
 fn stat_hash(path: &Path, depth: usize, acc: &mut u64) {
@@ -1169,6 +1196,65 @@ mod tests {
         std::fs::write(cfg.make_conf.join("x.conf"), "A=1\n").unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(cache.generation() > g2, "make.conf/ entry not seen");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn watcher_sees_sourced_files_and_the_profile_chain() {
+        let dir = std::env::temp_dir().join(format!("ponte-dynwatch-{}", ulid::Ulid::new()));
+        let top = dir.join("profiles/top");
+        let base = dir.join("profiles/base");
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(dir.join("extra")).unwrap();
+        let cfg = config_in(&dir);
+        let ext = dir.join("extra/ext.conf");
+        std::fs::write(&ext, "A=1\n").unwrap();
+        std::fs::write(
+            &cfg.make_conf,
+            format!("D={}/extra\nsource $D/ext.conf\n", dir.display()),
+        )
+        .unwrap();
+        std::fs::write(top.join("parent"), "../base\n").unwrap();
+        std::fs::write(base.join("make.defaults"), "USE=\"a\"\n").unwrap();
+        std::os::unix::fs::symlink(&top, &cfg.make_profile).unwrap();
+        let cache = ReadCache::new();
+        let c = cfg.clone();
+        // Only the dynamic roots: the static ones would hide a miss.
+        cache.spawn_watcher_dyn(
+            Vec::new(),
+            move || dynamic_config_roots(&c),
+            Duration::from_millis(30),
+        );
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let g0 = cache.generation();
+        std::fs::write(&ext, "A=1\nB=2\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let g1 = cache.generation();
+        assert!(g1 > g0, "sourced file edit not seen");
+
+        std::fs::write(base.join("make.defaults"), "USE=\"a b\"\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let g2 = cache.generation();
+        assert!(g2 > g1, "parent profile edit not seen");
+
+        // A new file in the active profile directory.
+        std::fs::write(top.join("package.use"), "x/y z\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let g3 = cache.generation();
+        assert!(g3 > g2, "new profile file not seen");
+
+        // A sourced file that did not exist yet.
+        let late = dir.join("extra/late.conf");
+        let mut conf = std::fs::read_to_string(&cfg.make_conf).unwrap();
+        conf.push_str(&format!("source {}\n", late.display()));
+        std::fs::write(&cfg.make_conf, conf).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let g4 = cache.generation();
+        std::fs::write(&late, "C=3\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(cache.generation() > g4, "late sourced file not seen");
         std::fs::remove_dir_all(&dir).ok();
     }
 

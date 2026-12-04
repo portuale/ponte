@@ -460,6 +460,7 @@ td .badge { white-space: nowrap; }
 .ops-excluded li { display: inline-flex; align-items: center; gap: 0.5rem; }
 
 /* make.conf tab: tokens that come from make.conf (backlog P27) */
+.tok-off { color: #6b7280; text-decoration: line-through; border-radius: 0.25rem; padding: 0 0.25rem; border: 1px dashed #9ca3af; }
 .tok-conf { font-weight: 700; background: #e8f0fe; border-radius: 0.25rem; padding: 0 0.25rem; text-decoration: underline; }
 .ops-profiles { margin-top: 0.5rem; }
 .ops-profiles table { margin-top: 0.5rem; }

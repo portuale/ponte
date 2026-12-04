@@ -156,7 +156,7 @@
 <p class="muted">profilo non rilevato (<span class="mono">{{ make_profile_path }}</span> manca o non è un link).</p>
 {% endif %}
 {% if !profiles.is_empty() %}
-<details class="ops-profiles"><summary>Profili disponibili ({{ profiles.len() }}, sola lettura)</summary>
+<details class="ops-profiles"{% if profiles_all %} open{% endif %}><summary>Profili disponibili ({% if profiles_all %}{{ profiles.len() }}, tutte le architetture{% else %}{{ profiles.len() }} di {{ profiles_total }}, arch {{ profiles_arch }}{% endif %}, sola lettura)</summary>
 <table class="pkg">
 <thead><tr><th>Profilo</th><th>Arch</th><th>Stato</th></tr></thead>
 <tbody>
@@ -165,14 +165,16 @@
 {% endfor %}
 </tbody>
 </table>
-<p class="muted">Da <span class="mono">profiles.desc</span>; il cambio di profilo si fa con <code class="mono">eselect profile set</code> in un terminale.</p>
+<p class="muted">{% if profiles_all %}<a href="/config?s=make-conf">solo arch {{ profiles_arch }}</a>{% else %}<a href="/config?s=make-conf&amp;all=1">mostra tutti ({{ profiles_total }})</a>{% endif %} · Da <span class="mono">profiles.desc</span>; il cambio di profilo si fa con <code class="mono">eselect profile set</code> in un terminale.</p>
 </details>
 {% endif %}
 </div>
 <h3>Valori effettivi</h3>
 <div id="config-effective">{{ effective_html|safe }}</div>
 <h3>File</h3>
-<p class="muted">Variabili di <span class="mono">{{ make_conf_path }}</span>, in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti.</p>
+<p class="muted">Variabili di <span class="mono">{{ make_conf_path }}</span>, in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti. Le righe <code class="mono">source</code> sono seguite (5 livelli) con i permessi di ponte; nei percorsi si espandono solo <code class="mono">$VAR</code> e <code class="mono">${VAR}</code> già assegnate, nulla viene eseguito.</p>
+{% for n in make_conf_notes %}<p class="muted ops-note mono">{{ n }}</p>
+{% endfor %}
 {% if make_conf_present %}
 {% if make_conf_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
 <div class="card">
