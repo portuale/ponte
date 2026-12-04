@@ -190,6 +190,9 @@ pub const OPENAPI_JSON: &str = r#"{
     "/shell": {
       "get": {"summary": "Terminale page (xterm, agent not yet available)"}
     },
+    "/fragments/sidebar-status": {
+      "get": {"summary": "Sidebar status HTML (eix cache mtime, last sync from timestamp.chk; polled)"}
+    },
     "/fragments/queue-dock": {
       "get": {"summary": "Queue dock HTML (bottom bar, polled)"}
     },

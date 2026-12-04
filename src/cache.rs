@@ -384,13 +384,7 @@ pub fn watch_roots(config: &Config) -> Vec<(PathBuf, usize)> {
         (config.keywords_file.clone(), 4),
         (config.mask_file.clone(), 4),
         (config.eix_cache(), 0),
-        (
-            env_path(
-                "PONTE_TIMESTAMP_CHK",
-                "/var/db/repos/gentoo/metadata/timestamp.chk",
-            ),
-            0,
-        ),
+        (config.sync_timestamp(), 0),
     ]
 }
 

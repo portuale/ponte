@@ -77,6 +77,8 @@ body {
   font-size: 0.75rem;
   color: #a3a8b3;
 }
+.sidebar-status-live { display: flex; flex-direction: column; gap: 0.5rem; }
+.sidebar-status .warn { color: #fbbf24; }
 .status-line { display: flex; align-items: center; gap: 0.5rem; }
 .dot { width: 0.625rem; height: 0.625rem; border-radius: 50%; background: #4ade80; }
 .dot-off { background: #f87171; }

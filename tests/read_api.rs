@@ -351,6 +351,7 @@ async fn openapi_lists_every_mounted_route() {
         "/api/v1/logs/build",
         "/shell",
         "/fragments/queue-dock",
+        "/fragments/sidebar-status",
         "/static/ponte.js",
         "/static/xterm.js",
         "/updates/sync",

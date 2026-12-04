@@ -45,8 +45,10 @@ Log</a>
 Terminale</a>
 <div class="sidebar-status" aria-label="Stato">
 <div class="status-line"><span class="dot dot-off" aria-hidden="true"></span><span>portuale-agent non disponibile</span></div>
-<span>eix: stato sconosciuto</span>
-<span>ultimo sync: sconosciuto</span>
+<div class="sidebar-status-live" hx-get="/fragments/sidebar-status" hx-trigger="load, every 30s" hx-swap="innerHTML">
+<span>eix: …</span>
+<span>ultimo sync: …</span>
+</div>
 </div>
 </nav>
 <div class="main-col">

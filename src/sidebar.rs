@@ -1,0 +1,149 @@
+//! Sidebar status (eix cache, last sync): read from file metadata only,
+//! no subprocess, so it is cheap enough for the polled fragment on every
+//! page (two `stat` calls and one tiny read). The agent line stays static
+//! until P15/P19.
+
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use askama::Template;
+use axum::{extract::State, response::Html};
+
+use crate::templates::render_html;
+use crate::{AppState, cache::format_age, installed::parse_stamp, pages_ops::fmt_ts};
+
+fn mtime_secs(path: &Path) -> Option<u64> {
+    let m = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(m.duration_since(UNIX_EPOCH).ok()?.as_secs())
+}
+
+fn month(name: &str) -> Option<u32> {
+    const M: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let n = name.to_ascii_lowercase();
+    M.iter().position(|m| *m == n).map(|i| i as u32 + 1)
+}
+
+/// Epoch seconds of a `timestamp.chk` body such as
+/// `Thu, 04 Dec 2026 06:08:01 +0000` (weekday optional, numeric offset
+/// honoured, missing offset read as UTC). `None` when not in that shape.
+pub fn parse_timestamp_chk(s: &str) -> Option<u64> {
+    let line = s.lines().next()?.trim();
+    let line = line.split_once(',').map_or(line, |(_, r)| r);
+    let mut it = line.split_whitespace();
+    let day: u32 = it.next()?.parse().ok()?;
+    let mon = month(it.next()?)?;
+    let year: u32 = it.next()?.parse().ok()?;
+    let time = it.next()?;
+    let tz = it.next().unwrap_or("+0000");
+    if it.next().is_some() || !(1..=31).contains(&day) || !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let base = parse_stamp(&format!("{year:04}-{mon:02}-{day:02}T{time}"))?;
+    let off = match tz {
+        "GMT" | "UT" | "UTC" | "Z" => 0,
+        _ => {
+            let (sign, d) = match tz.split_at_checked(1)? {
+                ("+", d) => (1i64, d),
+                ("-", d) => (-1i64, d),
+                _ => return None,
+            };
+            if d.len() != 4 || !d.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let (h, m): (i64, i64) = (d[..2].parse().ok()?, d[2..].parse().ok()?);
+            sign * (h * 3600 + m * 60)
+        }
+    };
+    u64::try_from(i64::try_from(base).ok()? - off).ok()
+}
+
+/// Last sync: the date inside the file, else the file's mtime.
+fn sync_secs(path: &Path) -> Option<u64> {
+    std::fs::metadata(path).ok()?;
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|b| parse_timestamp_chk(&b))
+        .or_else(|| mtime_secs(path))
+}
+
+#[derive(Template)]
+#[template(path = "sidebar_status.html")]
+struct SidebarStatusTpl {
+    eix_ok: bool,
+    eix_text: String,
+    sync_text: String,
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Html<String> {
+    let now = now_secs();
+    let eix = mtime_secs(&state.config.eix_cache());
+    let sync = sync_secs(&state.config.sync_timestamp());
+    Html(render_html(SidebarStatusTpl {
+        eix_ok: eix.is_some(),
+        eix_text: eix.map_or_else(
+            || "eix: cache assente".to_owned(),
+            |t| format!("eix: aggiornata il {}", fmt_ts(t)),
+        ),
+        sync_text: sync.map_or_else(
+            || "ultimo sync: sconosciuto".to_owned(),
+            |t| {
+                format!(
+                    "ultimo sync: {} ({} fa)",
+                    fmt_ts(t),
+                    format_age(now.saturating_sub(t))
+                )
+            },
+        ),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_rfc2822_like() {
+        // 2026-12-04T06:08:01Z
+        let want = parse_stamp("2026-12-04T06:08:01").unwrap();
+        assert_eq!(
+            parse_timestamp_chk("Fri, 04 Dec 2026 06:08:01 +0000\n"),
+            Some(want)
+        );
+        assert_eq!(parse_timestamp_chk("04 Dec 2026 06:08:01 GMT"), Some(want));
+    }
+
+    #[test]
+    fn honours_offset() {
+        let utc = parse_stamp("2026-12-04T06:08:01").unwrap();
+        assert_eq!(
+            parse_timestamp_chk("Fri, 04 Dec 2026 08:08:01 +0200"),
+            Some(utc)
+        );
+        assert_eq!(
+            parse_timestamp_chk("Fri, 03 Dec 2026 22:38:01 -0730"),
+            Some(utc)
+        );
+    }
+
+    #[test]
+    fn invalid_is_none() {
+        for bad in [
+            "",
+            "garbage",
+            "Fri, 04 Foo 2026 06:08:01 +0000",
+            "Fri, 04 Dec 2026 06:08:01 +00",
+            "Fri, 99 Dec 2026 06:08:01 +0000",
+            "Fri, 04 Dec 2026 6am +0000",
+        ] {
+            assert_eq!(parse_timestamp_chk(bad), None, "{bad}");
+        }
+    }
+}

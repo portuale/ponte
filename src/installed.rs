@@ -47,7 +47,7 @@ pub fn parse_qlist(stdout: &str) -> HashMap<String, SlotRepo> {
 /// Epoch seconds of a naive `YYYY-MM-DDTHH:MM:SS` stamp, read as UTC
 /// (qlop prints the server's local time; ponte labels dates UTC like the
 /// rest of the UI, which is exact on a UTC host).
-fn parse_stamp(s: &str) -> Option<u64> {
+pub(crate) fn parse_stamp(s: &str) -> Option<u64> {
     let (date, time) = s.split_once('T')?;
     let mut d = date.split('-').map(str::parse::<i64>);
     let (y, m, day) = (d.next()?.ok()?, d.next()?.ok()?, d.next()?.ok()?);

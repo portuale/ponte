@@ -22,7 +22,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-const KEYS: &[&str] = &["PONTE_EIX_CACHE"];
+const KEYS: &[&str] = &["PONTE_EIX_CACHE", "PONTE_TIMESTAMP_CHK"];
 
 struct TestApp {
     base: String,
@@ -430,4 +430,46 @@ async fn ponte_js_and_xterm_assets_are_served() {
     }
     let html = get_html(&t.base, "/").await;
     assert!(html.contains("type=\"module\" src=\"/static/ponte.js\""));
+}
+
+fn set_mtime(path: &str, secs: u64) {
+    let f = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn sidebar_status_reads_eix_mtime_and_timestamp_chk() {
+    let t = setup(Some(true)).await;
+    let eix = std::env::var("PONTE_EIX_CACHE").unwrap();
+    set_mtime(&eix, 1_780_000_000); // 2026-05-28 20:26 UTC
+    let chk = format!("{eix}.timestamp.chk");
+    std::fs::write(&chk, "Fri, 04 Dec 2026 08:08:01 +0200\n").unwrap();
+    // SAFETY: env locked by the TestApp guard; restored on drop.
+    unsafe { std::env::set_var("PONTE_TIMESTAMP_CHK", &chk) };
+    let html = get_html(&t.base, "/fragments/sidebar-status").await;
+    assert!(
+        html.contains("eix: aggiornata il 2026-05-28 20:26 UTC"),
+        "{html}"
+    );
+    assert!(html.contains("ultimo sync: 2026-12-04 06:08 UTC"), "{html}");
+    assert!(html.contains(" fa)"), "{html}");
+
+    // Unparseable body: fall back to the file mtime.
+    std::fs::write(&chk, "not a date").unwrap();
+    set_mtime(&chk, 1_780_000_000);
+    let html = get_html(&t.base, "/fragments/sidebar-status").await;
+    assert!(html.contains("ultimo sync: 2026-05-28 20:26 UTC"), "{html}");
+}
+
+#[tokio::test]
+async fn sidebar_status_missing_files() {
+    let t = setup(Some(false)).await;
+    unsafe { std::env::set_var("PONTE_TIMESTAMP_CHK", "/nonexistent-ponte-timestamp.chk") };
+    let html = get_html(&t.base, "/fragments/sidebar-status").await;
+    assert!(html.contains("eix: cache assente"), "{html}");
+    assert!(html.contains("class=\"warn\""), "{html}");
+    assert!(html.contains("ultimo sync: sconosciuto"), "{html}");
+    let page = get_html(&t.base, "/").await;
+    assert!(page.contains("hx-get=\"/fragments/sidebar-status\""));
 }

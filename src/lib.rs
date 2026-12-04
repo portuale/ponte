@@ -18,6 +18,7 @@ pub mod openapi_stub;
 pub mod pages_ops;
 pub mod pretend;
 pub mod progress;
+pub mod sidebar;
 pub mod templates;
 pub mod tools;
 pub mod update_plan;

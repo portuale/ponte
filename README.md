@@ -26,6 +26,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_MAX_JOBS` | `1` | max concurrently running write jobs |
 | `PONTE_JOB_DIR` | `/run/ponte/jobs` | per-job log files |
 | `PONTE_EIX_CACHE` | `/var/cache/eix/portage.eix` | eix cache (409 + `run eix-update` hint when absent) |
+| `PONTE_TIMESTAMP_CHK` | `/var/db/repos/gentoo/metadata/timestamp.chk` | last sync date in the sidebar (also invalidates the plan cache) |
 | `PONTE_WORLD_FILE` | `/var/lib/portage/world` | world file |
 | `PONTE_USE_FILE` | `/etc/portage/package.use` | package.use file |
 | `PONTE_KEYWORDS_FILE` | `/etc/portage/package.accept_keywords` | package.accept_keywords file or directory |

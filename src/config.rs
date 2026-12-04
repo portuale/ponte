@@ -13,6 +13,7 @@ const DEFAULT_PORTUALE_BIN: &str = "target/release/portuale";
 const DEFAULT_MAX_JOBS: usize = 1;
 const DEFAULT_JOB_DIR: &str = "/run/ponte/jobs";
 /// Sestante `eix-update` cache location (`eix_update::default_file`, `/` root).
+const DEFAULT_SYNC_TIMESTAMP: &str = "/var/db/repos/gentoo/metadata/timestamp.chk";
 const DEFAULT_EIX_CACHE: &str = "/var/cache/eix/portage.eix";
 
 /// Daemon configuration sourced from the environment.
@@ -97,6 +98,14 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from(DEFAULT_EIX_CACHE))
     }
+
+    /// `metadata/timestamp.chk` of the main repo (last sync, sidebar and
+    /// plan cache invalidation). Overridable via `PONTE_TIMESTAMP_CHK`.
+    pub fn sync_timestamp(&self) -> PathBuf {
+        env::var("PONTE_TIMESTAMP_CHK")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from(DEFAULT_SYNC_TIMESTAMP))
+    }
 }
 
 #[cfg(test)]
@@ -115,6 +124,7 @@ mod tests {
         "PONTE_MAX_JOBS",
         "PONTE_JOB_DIR",
         "PONTE_EIX_CACHE",
+        "PONTE_TIMESTAMP_CHK",
         "PONTE_WORLD_FILE",
         "PONTE_USE_FILE",
         "PONTE_KEYWORDS_FILE",

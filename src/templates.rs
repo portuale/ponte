@@ -34,6 +34,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/packages/{cat}/{pkg}", get(crate::catalog::package_page))
         .route("/tools", get(tools))
         .route("/shell", get(terminal))
+        .route(
+            "/fragments/sidebar-status",
+            get(crate::sidebar::fragment_sidebar_status),
+        )
         .route("/fragments/queue-dock", get(fragment_queue_dock))
         .route("/fragments/search-rows", get(fragment_search_rows))
         .route("/fragments/package-detail", get(fragment_package_detail))
