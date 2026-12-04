@@ -13,7 +13,7 @@ use axum::{
     response::Html,
 };
 
-use crate::templates::{eix_cache_error, render_html};
+use crate::templates::{PendingKind, eix_cache_error, pending_html, render_html, url_encode};
 use crate::{AppState, api, cli, eix, pretend, validate};
 
 /// Atoms listed in the world file (blank/`#` lines skipped).
@@ -28,18 +28,9 @@ pub(crate) fn world_set(state: &AppState) -> HashSet<String> {
 }
 
 /// `portuale emerge --pretend --json <atom>`: one display line per merge
-/// entry (`N`/`U`/`R` as in emerge), or a human-readable reason.
-pub(crate) async fn pretend_preview(state: &AppState, atom: &str) -> Result<Vec<String>, String> {
-    let result = state
-        .cache
-        .lookup_fresh("preview", &preview_argv(state, atom), api::READ_TIMEOUT_MS)
-        .await;
-    preview_lines(result)
-}
-
-/// Like [`pretend_preview`] for the detail panel: waits at most `wait`,
-/// then hands back the [`crate::cache::View`] of the running computation so
-/// the panel can show the progress (backlog P23).
+/// entry (`N`/`U`/`R` as in emerge), or a human-readable reason; waits at
+/// most `wait`, then hands back the [`crate::cache::View`] of the running
+/// computation so the page can show the progress (backlog P23).
 pub(crate) async fn pretend_preview_ready(
     state: &AppState,
     atom: &str,
@@ -55,6 +46,112 @@ pub(crate) async fn pretend_preview_ready(
         )
         .await
         .map(preview_lines)
+}
+
+/// Cache namespace of the `eix --exact` reads behind the detail panel and
+/// the package page (one slot per package, see `cache::MAX_SLOTS`).
+const EXACT_NS: &str = "exact";
+
+/// `sestante eix --json --exact <cp>` through the read cache, waiting at
+/// most `wait` for a fresh value (the detail panel shows "calcolo in
+/// corso" past that). Same pinned argv as `api::detail`.
+pub(crate) async fn exact_ready(
+    state: &AppState,
+    cp: &str,
+    wait: std::time::Duration,
+) -> Result<crate::cache::ReadResult, crate::cache::View> {
+    let argv = eix::exact_argv(&state.config.sestante_bin, cp);
+    state
+        .cache
+        .lookup_ready(EXACT_NS, &argv, api::READ_TIMEOUT_MS, wait)
+        .await
+}
+
+/// [`exact_ready`] for the package page, which waits for the fresh value.
+async fn exact_fresh(state: &AppState, cp: &str) -> crate::cache::ReadResult {
+    let argv = eix::exact_argv(&state.config.sestante_bin, cp);
+    state
+        .cache
+        .lookup_fresh(EXACT_NS, &argv, api::READ_TIMEOUT_MS)
+        .await
+}
+
+/// How the preview is laid out: a section of the package page, or the
+/// `cmdbox` of the Discover detail panel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreviewStyle {
+    Page,
+    Box,
+}
+
+#[derive(Template)]
+#[template(path = "package_preview.html")]
+struct PreviewTpl {
+    boxed: bool,
+    has_preview: bool,
+    preview: Vec<String>,
+    preview_error: String,
+}
+
+/// The `emerge --pretend` preview of `cp` for a page or panel: the preview
+/// itself when it is ready (or cached) within `wait`, else the "calcolo in
+/// corso" block polling `/fragments/package-preview/<cat>/<pkg>`, which
+/// replaces only that block (backlog P26).
+pub(crate) async fn render_preview(
+    state: &AppState,
+    cp: &str,
+    style: PreviewStyle,
+    wait: std::time::Duration,
+) -> String {
+    let boxed = style == PreviewStyle::Box;
+    match pretend_preview_ready(state, cp, wait).await {
+        Ok(res) => {
+            let (has_preview, preview, preview_error) = match res {
+                Ok(lines) => (true, lines, String::new()),
+                Err(e) => (false, Vec::new(), e),
+            };
+            render_html(PreviewTpl {
+                boxed,
+                has_preview,
+                preview,
+                preview_error,
+            })
+        }
+        Err(view) => {
+            let (cat, pkg) = cp.split_once('/').unwrap_or((cp, ""));
+            let url = format!(
+                "/fragments/package-preview/{}/{}{}",
+                url_encode(cat),
+                url_encode(pkg),
+                if boxed { "?v=box" } else { "" }
+            );
+            pending_html(&view, url, PendingKind::Block)
+        }
+    }
+}
+
+/// `GET /fragments/package-preview/{cat}/{pkg}[?v=box]`: the preview block
+/// alone, polled while it computes.
+pub(crate) async fn package_preview(
+    State(state): State<AppState>,
+    Path((cat, pkg)): Path<(String, String)>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Html<String> {
+    let cp = format!("{cat}/{pkg}");
+    let style = if params.get("v").is_some_and(|v| v == "box") {
+        PreviewStyle::Box
+    } else {
+        PreviewStyle::Page
+    };
+    if let Err(e) = validate::validate_atom(&cp) {
+        return Html(render_html(PreviewTpl {
+            boxed: style == PreviewStyle::Box,
+            has_preview: false,
+            preview: Vec::new(),
+            preview_error: e,
+        }));
+    }
+    Html(render_preview(&state, &cp, style, crate::pages_ops::PLAN_WAIT).await)
 }
 
 fn preview_argv(state: &AppState, atom: &str) -> Vec<String> {
@@ -282,9 +379,10 @@ struct PackagePage {
     use_input: String,
     use_cmd: String,
     use_error: String,
-    has_preview: bool,
-    preview: Vec<String>,
-    preview_error: String,
+    /// Preview block (or its "calcolo in corso" placeholder), rendered HTML.
+    preview_html: String,
+    /// `content` of the no-JS `<meta http-equiv="refresh">`, or empty.
+    refresh: String,
 }
 
 /// `package.use` flag tokens only: no whitespace tricks, no options.
@@ -350,9 +448,8 @@ pub(crate) async fn package_page(
         use_input,
         use_cmd,
         use_error,
-        has_preview: false,
-        preview: Vec::new(),
-        preview_error: String::new(),
+        preview_html: String::new(),
+        refresh: String::new(),
     };
     // Current `package.use` settings for this atom.
     let mut pinned: Vec<(String, bool)> = Vec::new();
@@ -422,21 +519,27 @@ pub(crate) async fn package_page(
                     masked: v.masked,
                 })
                 .collect();
-            match pretend_preview(&state, &cp).await {
-                Ok(lines) => {
-                    page.has_preview = true;
-                    page.preview = lines;
-                }
-                Err(e) => page.preview_error = e,
-            }
+            // Short wait: a cached value is inlined, a slow one is polled
+            // by its own fragment instead of holding the page back.
+            page.preview_html =
+                render_preview(&state, &cp, PreviewStyle::Page, PREVIEW_PAGE_WAIT).await;
         }
         Err(e) => {
             page.has_error = true;
             page.error = e;
         }
     }
+    page.refresh = crate::templates::refresh_content(
+        &format!("/packages/{}", page.cp),
+        &params,
+        crate::templates::is_pending(&page.preview_html),
+    );
     Html(render_html(page))
 }
+
+/// How long the package page waits for the preview before leaving it to
+/// its own polling fragment.
+const PREVIEW_PAGE_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 async fn load_versions(
     state: &AppState,
@@ -446,9 +549,7 @@ async fn load_versions(
     if let Some(err) = eix_cache_error(state) {
         return Err(err);
     }
-    // Same pinned argv as `api::detail`.
-    let argv = crate::eix::exact_argv(&state.config.sestante_bin, cp);
-    let out = cli::run_read(&argv, api::READ_TIMEOUT_MS)
+    let out = exact_fresh(state, cp)
         .await
         .map_err(|e| format!("backend non disponibile: {e}"))?;
     if out.exit != 0 {

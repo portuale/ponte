@@ -14,14 +14,7 @@
 <p class="muted small">Versioni: {{ versions }}</p>
 <div class="cmdbox">
 <span class="muted small">Anteprima (emerge --pretend, senza root)</span>
-{% if preview_pending != "" %}
-{{ preview_pending|safe }}
-{% else if has_preview %}
-{% if preview.is_empty() %}<span class="mono small">niente da fare</span>{% endif %}
-{% for l in preview %}<span class="mono small">{{ l }}</span>{% endfor %}
-{% else %}
-<span class="muted small">{{ preview_error }}</span>
-{% endif %}
+{{ preview_html|safe }}
 </div>
 {% endif %}
 <div class="actions">

@@ -174,6 +174,42 @@ impl Default for EagerConfig {
     }
 }
 
+impl EagerConfig {
+    /// Defaults overridden by `PONTE_EAGER_QUIET_MS`, `PONTE_EAGER_POLL_MS`,
+    /// `PONTE_EAGER_WINDOW_SECS`, `PONTE_EAGER_MAX_SLOTS` and
+    /// `PONTE_EAGER_PARALLEL`. A value that is not a positive integer is
+    /// ignored (the default stays).
+    pub fn from_env() -> Self {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// [`EagerConfig::from_env`] over any variable source (tests).
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Self {
+        let num = |name: &str| {
+            get(name)
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .filter(|n| *n > 0)
+        };
+        let mut cfg = Self::default();
+        if let Some(n) = num("PONTE_EAGER_QUIET_MS") {
+            cfg.debounce = Duration::from_millis(n);
+        }
+        if let Some(n) = num("PONTE_EAGER_POLL_MS") {
+            cfg.poll = Duration::from_millis(n);
+        }
+        if let Some(n) = num("PONTE_EAGER_WINDOW_SECS") {
+            cfg.hot_window = Duration::from_secs(n);
+        }
+        if let Some(n) = num("PONTE_EAGER_MAX_SLOTS") {
+            cfg.max_slots = usize::try_from(n).unwrap_or(cfg.max_slots);
+        }
+        if let Some(n) = num("PONTE_EAGER_PARALLEL") {
+            cfg.max_parallel = usize::try_from(n).unwrap_or(cfg.max_parallel);
+        }
+        cfg
+    }
+}
+
 /// Shared handle; cloning is cheap.
 #[derive(Debug, Clone, Default)]
 pub struct ReadCache {
@@ -292,7 +328,7 @@ impl ReadCache {
         let start = {
             let mut st = self.inner.state.lock().expect("cache lock");
             if !st.slots.contains_key(&key) {
-                evict_idle(&mut st.slots);
+                evict_idle(&mut st);
             }
             let slot = st.slots.entry(key.clone()).or_default();
             if slot.ns.is_empty() {
@@ -591,16 +627,31 @@ async fn eager_scheduler<R, Fut>(
     }
 }
 
-/// Drop the oldest idle values when the table is full (before adding one).
-fn evict_idle(slots: &mut HashMap<String, Slot>) {
-    while slots.len() >= MAX_SLOTS {
-        let oldest = slots
+/// Make room (before adding a slot) by dropping the slot idle for the
+/// longest, idle meaning "since it was last asked for or computed". Slots
+/// being computed and pinned reads (the default plan, ~20 s to rebuild) are
+/// never dropped: a burst of one-off keys, such as one detail page per
+/// package, can only displace other cheap entries.
+fn evict_idle(st: &mut State) {
+    while st.slots.len() >= MAX_SLOTS {
+        let pinned: Vec<String> = st.pinned.iter().map(|p| key_of(&p.argv)).collect();
+        let idle = |s: &Slot| {
+            let used = s.used.map(|u| u.elapsed());
+            let made = s.value.as_ref().map(|v| v.at.elapsed().unwrap_or_default());
+            match (used, made) {
+                (Some(a), Some(b)) => a.min(b),
+                (Some(a), None) | (None, Some(a)) => a,
+                (None, None) => Duration::MAX,
+            }
+        };
+        let victim = st
+            .slots
             .iter()
-            .filter(|(_, s)| !s.computing)
-            .min_by_key(|(_, s)| s.value.as_ref().map(|v| v.at))
+            .filter(|(k, s)| !s.computing && !pinned.contains(k))
+            .max_by_key(|(_, s)| idle(s))
             .map(|(k, _)| k.clone());
-        match oldest {
-            Some(k) => slots.remove(&k),
+        match victim {
+            Some(k) => st.slots.remove(&k),
             None => return,
         };
     }
@@ -853,6 +904,78 @@ mod tests {
             cache.lookup_fresh("t", &slow, 200).await.unwrap_err(),
             CliError::Timeout
         );
+    }
+
+    #[tokio::test]
+    async fn pinned_and_recent_slots_survive_slot_pressure() {
+        let cache = ReadCache::new();
+        let plan = argv("echo plan");
+        cache.pin("plan", &plan, 5_000);
+        cache
+            .lookup("plan", &plan, 5_000, Duration::from_secs(5), false)
+            .await;
+        let cold = argv("echo cold");
+        cache
+            .lookup("t", &cold, 5_000, Duration::from_secs(5), false)
+            .await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        // One detail page per package: far more keys than slots.
+        for i in 0..(MAX_SLOTS + 20) {
+            cache
+                .lookup(
+                    "exact",
+                    &argv(&format!("echo pkg{i}")),
+                    5_000,
+                    Duration::from_secs(5),
+                    false,
+                )
+                .await;
+        }
+        assert!(cache.peek_fresh("plan", &plan).is_some(), "pinned evicted");
+        assert!(cache.inner.state.lock().unwrap().slots.len() <= MAX_SLOTS);
+        // The oldest unpinned one went first.
+        assert!(cache.peek_fresh("t", &cold).is_none());
+        // The most recently used one is still there.
+        let last = argv(&format!("echo pkg{}", MAX_SLOTS + 19));
+        assert!(cache.peek_fresh("exact", &last).is_some());
+    }
+
+    #[test]
+    fn eager_config_reads_the_environment() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            EagerConfig::from_lookup(move |n| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == n)
+                    .map(|(_, v)| (*v).to_owned())
+            })
+        };
+        let d = EagerConfig::default();
+        let c = env(&[]);
+        assert_eq!((c.debounce, c.poll, c.max_slots), (d.debounce, d.poll, 6));
+        let c = env(&[
+            ("PONTE_EAGER_QUIET_MS", "250"),
+            ("PONTE_EAGER_POLL_MS", " 1000 "),
+            ("PONTE_EAGER_WINDOW_SECS", "30"),
+            ("PONTE_EAGER_MAX_SLOTS", "3"),
+            ("PONTE_EAGER_PARALLEL", "1"),
+        ]);
+        assert_eq!(c.debounce, Duration::from_millis(250));
+        assert_eq!(c.poll, Duration::from_secs(1));
+        assert_eq!(c.hot_window, Duration::from_secs(30));
+        assert_eq!((c.max_slots, c.max_parallel), (3, 1));
+        // Not numeric, zero or negative: the defaults stay.
+        let c = env(&[
+            ("PONTE_EAGER_QUIET_MS", "abc"),
+            ("PONTE_EAGER_POLL_MS", "0"),
+            ("PONTE_EAGER_WINDOW_SECS", "-5"),
+            ("PONTE_EAGER_MAX_SLOTS", ""),
+            ("PONTE_EAGER_PARALLEL", "2.5"),
+        ]);
+        assert_eq!(c.debounce, d.debounce);
+        assert_eq!(c.poll, d.poll);
+        assert_eq!(c.hot_window, d.hot_window);
+        assert_eq!((c.max_slots, c.max_parallel), (d.max_slots, d.max_parallel));
     }
 
     #[tokio::test]

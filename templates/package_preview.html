@@ -1,0 +1,21 @@
+{% if boxed %}
+{% if has_preview %}
+{% if preview.is_empty() %}<span class="mono small">niente da fare</span>{% endif %}
+{% for l in preview %}<span class="mono small">{{ l }}</span>{% endfor %}
+{% else %}
+<span class="muted small">{{ preview_error }}</span>
+{% endif %}
+{% else %}
+{% if has_preview %}
+{% if preview.is_empty() %}
+<p class="muted">Niente da fare: già soddisfatto.</p>
+{% else %}
+<pre class="mono preview">{% for l in preview %}{{ l }}
+{% endfor %}</pre>
+{% endif %}
+{% else if preview_error != "" %}
+<p class="muted">{{ preview_error }}</p>
+{% else %}
+<p class="muted">Anteprima non disponibile.</p>
+{% endif %}
+{% endif %}

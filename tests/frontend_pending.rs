@@ -20,9 +20,11 @@ fn write_exec(path: &PathBuf, body: &str) {
 /// Boot the app with a slow `portuale` and a slow `sestante`. `slow_secs`
 /// is how long they take; the eix cache file exists.
 async fn setup(slow_secs: u32) -> (String, PathBuf) {
+    static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "ponte-pending-{}-{}",
+        "ponte-pending-{}-{}-{}",
         std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -137,11 +139,13 @@ async fn package_detail_preview_shows_progress_while_the_rest_renders() {
     assert!(t.elapsed() < Duration::from_secs(3), "did not block");
     assert!(body.contains("Bourne-Again SHell"), "{body}");
     assert!(body.contains("Calcolo in corso"), "{body}");
+    // Only the preview block polls, not the whole panel.
     assert!(
-        body.contains("hx-get=\"/fragments/package-detail?cp=app-shells%2Fbash\""),
+        body.contains("hx-get=\"/fragments/package-preview/app-shells/bash?v=box\""),
         "{body}"
     );
-    assert!(body.contains("hx-target=\"#detail\""), "{body}");
+    assert!(!body.contains("package-detail"), "{body}");
+    assert!(body.contains("hx-target=\"this\""), "{body}");
 }
 
 #[tokio::test]
@@ -152,4 +156,119 @@ async fn pending_resolves_once_the_computation_finishes() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let later = get(&host, "/fragments/installed-rows").await;
     assert!(!later.contains("Calcolo in corso"), "{later}");
+}
+
+/// A fast `sestante` answering the exact search (each call appends a line
+/// to `eix-calls`) and a slow `portuale` for the `emerge --pretend` preview.
+fn package_stubs(dir: &std::path::Path, preview_secs: u32) {
+    let eix = r#"{"category":"app-shells","name":"bash","description":"Bourne-Again SHell","versions":[{"version":"5.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false}],"installed":[{"version":"5.1","slot":"0"}]}"#;
+    let calls = dir.join("eix-calls");
+    write_exec(
+        &dir.join("sestante"),
+        &format!(
+            "#!/bin/bash\ncase \"$1\" in eix) echo x >> {}; echo '{eix}';; *) echo amd64;; esac\n",
+            calls.display()
+        ),
+    );
+    write_exec(
+        &dir.join("portuale"),
+        &format!(
+            "#!/bin/bash\n[ \"$1\" = portageq ] && {{ echo amd64; exit 0; }}\necho '[gentoo] Local <copy>' >&2\nsleep {preview_secs}\necho '{{}}'\n"
+        ),
+    );
+}
+
+#[tokio::test]
+async fn package_page_renders_at_once_and_only_the_preview_polls() {
+    let (host, dir) = setup(4).await;
+    package_stubs(&dir, 3);
+    let t = std::time::Instant::now();
+    let body = get(&host, "/packages/app-shells/bash?use=net").await;
+    assert!(t.elapsed() < Duration::from_secs(2), "did not block");
+    assert!(body.contains("Bourne-Again SHell"), "{body}");
+    assert!(body.contains("Calcolo in corso"), "{body}");
+    assert!(
+        body.contains("hx-get=\"/fragments/package-preview/app-shells/bash\""),
+        "{body}"
+    );
+    assert!(body.contains("hx-target=\"this\""), "{body}");
+    // No-JS fallback: bounded meta refresh that keeps the query.
+    assert!(
+        body.contains("<noscript><meta http-equiv=\"refresh\" content=\"2;url=/packages/app-shells/bash?use=net&#38;r=1\""),
+        "{body}"
+    );
+    // The fragment alone, still pending.
+    let frag = get(&host, "/fragments/package-preview/app-shells/bash").await;
+    assert_pending(&frag, "/fragments/package-preview/app-shells/bash");
+    assert!(!frag.contains("http-equiv"), "{frag}");
+    // After the cap the page stops reloading, the link stays.
+    let capped = get(&host, "/packages/app-shells/bash?r=15").await;
+    assert!(capped.contains("Calcolo in corso"), "{capped}");
+    assert!(!capped.contains("http-equiv=\"refresh\""), "{capped}");
+    assert!(capped.contains("Ricarica"), "{capped}");
+    // Once computed, the whole page carries the preview: no polling.
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    let done = get(&host, "/packages/app-shells/bash").await;
+    assert!(!done.contains("Calcolo in corso"), "{done}");
+    assert!(!done.contains("package-preview"), "{done}");
+    assert!(!done.contains("http-equiv=\"refresh\""), "{done}");
+    let frag = get(&host, "/fragments/package-preview/app-shells/bash").await;
+    assert!(!frag.contains("Calcolo in corso"), "{frag}");
+}
+
+#[tokio::test]
+async fn package_preview_fragment_rejects_a_bad_atom() {
+    let (host, _dir) = setup(4).await;
+    let body = get(&host, "/fragments/package-preview/BAD/%3Bx").await;
+    assert!(body.starts_with("HTTP/1.1 200"), "{body}");
+    assert!(!body.contains("Calcolo in corso"), "{body}");
+}
+
+#[tokio::test]
+async fn detail_reads_the_exact_search_through_the_cache() {
+    let (host, dir) = setup(4).await;
+    package_stubs(&dir, 0);
+    let cp = "/fragments/package-detail?cp=app-shells%2Fbash";
+    get(&host, cp).await;
+    get(&host, cp).await;
+    get(&host, "/packages/app-shells/bash").await;
+    let calls = std::fs::read_to_string(dir.join("eix-calls")).unwrap();
+    assert_eq!(calls.lines().count(), 1, "eix ran again: {calls}");
+}
+
+#[tokio::test]
+async fn detail_panel_shows_progress_while_the_exact_search_computes() {
+    let (host, _dir) = setup(4).await;
+    let body = get(&host, "/fragments/package-detail?cp=app-shells%2Fbash").await;
+    assert_pending(&body, "/fragments/package-detail?cp=app-shells%2Fbash");
+    assert!(body.contains("hx-target=\"#detail\""), "{body}");
+}
+
+#[tokio::test]
+async fn updates_rows_show_progress_instead_of_blocking() {
+    let (host, _dir) = setup(4).await;
+    let t = std::time::Instant::now();
+    let body = get(&host, "/fragments/updates-rows").await;
+    assert!(t.elapsed() < Duration::from_secs(3), "did not block");
+    assert_pending(&body, "/fragments/updates-rows");
+    assert!(body.contains("<tr class=\"ops-progress\""), "{body}");
+}
+
+#[tokio::test]
+async fn whole_pages_get_a_bounded_noscript_refresh() {
+    let (host, _dir) = setup(4).await;
+    let body = get(&host, "/installed").await;
+    assert!(body.contains("Calcolo in corso"), "{body}");
+    assert!(
+        body.contains("<noscript><meta http-equiv=\"refresh\" content=\"2;url=/installed?r=1\""),
+        "{body}"
+    );
+    let body = get(&host, "/discover?q=a%20b&r=3").await;
+    assert!(
+        body.contains("content=\"2;url=/discover?q=a%20b&#38;r=4\""),
+        "{body}"
+    );
+    // Fragments never carry a meta refresh.
+    let frag = get(&host, "/fragments/installed-rows").await;
+    assert!(!frag.contains("http-equiv"), "{frag}");
 }

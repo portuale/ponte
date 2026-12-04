@@ -22,7 +22,7 @@ use axum::{
 };
 
 use crate::pages_ops::PLAN_WAIT as PAGE_WAIT;
-use crate::{AppState, api, cli, eix, pretend, validate};
+use crate::{AppState, api, eix, pretend, validate};
 
 // Portage: no CLI here renders HTML; the argv pins below mirror `api.rs`
 // (`sestante eix --json`, `portuale emerge -puDN @world --json`).
@@ -42,6 +42,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/fragments/queue-dock", get(fragment_queue_dock))
         .route("/fragments/search-rows", get(fragment_search_rows))
         .route("/fragments/package-detail", get(fragment_package_detail))
+        .route(
+            "/fragments/package-preview/{cat}/{pkg}",
+            get(crate::catalog::package_preview),
+        )
         .route("/fragments/jobs", get(fragment_jobs))
         .route("/fragments/installed-rows", get(fragment_installed_rows))
         .route(
@@ -152,12 +156,13 @@ pub(crate) fn eix_cache_error(state: &AppState) -> Option<String> {
 
 /// Where the "calcolo in corso" block sits, which decides its markup and
 /// how the polling request replaces it.
-enum PendingKind {
+pub(crate) enum PendingKind {
     /// A table row spanning `cols` columns, replaced by the rows.
     Row(usize),
     /// A block replaced by the content it stands for.
     Block,
-    /// A block inside the `#detail` panel, which is swapped as a whole.
+    /// The whole `#detail` panel, swapped as a whole (nothing else of it is
+    /// known yet).
     Detail,
 }
 
@@ -174,7 +179,7 @@ struct ReadPendingTpl {
 }
 
 /// Percent-encode a query value (RFC 3986 unreserved characters stay).
-fn url_encode(s: &str) -> String {
+pub(crate) fn url_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -187,10 +192,47 @@ fn url_encode(s: &str) -> String {
     out
 }
 
+/// Marker class of every "calcolo in corso" block.
+pub(crate) fn is_pending(html: &str) -> bool {
+    html.contains("class=\"ops-progress\"")
+}
+
+/// Most no-JS automatic reloads of a page whose reads are still computing.
+const MAX_REFRESHES: u32 = 15;
+
+/// `content` of a `<meta http-equiv="refresh">` for a page that still has
+/// a pending block, so that without JS it reloads itself every 2 s; empty
+/// when nothing is pending. The attempt number travels in `?r=N`: past
+/// [`MAX_REFRESHES`] the page stops reloading (a stuck computation must
+/// not reload forever) and only the manual «Ricarica» link remains. Only
+/// used inside `<noscript>` of whole pages, never of fragments.
+pub(crate) fn refresh_content(
+    path: &str,
+    params: &HashMap<String, String>,
+    pending: bool,
+) -> String {
+    let tries = params
+        .get("r")
+        .and_then(|r| r.parse::<u32>().ok())
+        .unwrap_or(0);
+    if !pending || tries >= MAX_REFRESHES {
+        return String::new();
+    }
+    let mut rest: Vec<(&String, &String)> = params.iter().filter(|(k, _)| *k != "r").collect();
+    rest.sort();
+    let mut url = String::from(path);
+    url.push('?');
+    for (k, v) in rest {
+        url.push_str(&format!("{}={}&", url_encode(k), url_encode(v)));
+    }
+    url.push_str(&format!("r={}", tries + 1));
+    format!("2;url={url}")
+}
+
 /// "In calcolo… N s · ultima riga di stderr" for a read that is not ready
 /// yet, polling `url` every second (the same scheme as the plan fragment,
 /// backlog P23). Without JS the link reloads the page.
-fn pending_html(view: &crate::cache::View, url: String, kind: PendingKind) -> String {
+pub(crate) fn pending_html(view: &crate::cache::View, url: String, kind: PendingKind) -> String {
     let (row, cols, target, swap) = match kind {
         PendingKind::Row(cols) => (true, cols, "this", "outerHTML"),
         PendingKind::Block => (false, 0, "this", "outerHTML"),
@@ -347,11 +389,9 @@ struct PackageDetailTpl {
     in_world: bool,
     has_error: bool,
     error: String,
-    has_preview: bool,
-    preview: Vec<String>,
-    preview_error: String,
-    /// "Calcolo in corso" block replacing the preview while it computes.
-    preview_pending: String,
+    /// Preview block, or its "calcolo in corso" placeholder polling only
+    /// `/fragments/package-preview` (backlog P26).
+    preview_html: String,
 }
 
 /// Detail panel: always renders the Installa/Rimuovi plain `POST` forms
@@ -369,10 +409,7 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         in_world: crate::catalog::world_set(state).contains(cp),
         has_error: false,
         error: String::new(),
-        has_preview: false,
-        preview: Vec::new(),
-        preview_error: String::new(),
-        preview_pending: String::new(),
+        preview_html: String::new(),
     };
     if let Err(e) = validate::validate_atom(cp) {
         tpl.has_error = true;
@@ -384,14 +421,18 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         tpl.error = err;
         return render_html(tpl);
     }
-    // Pinned argv mirrors `api::detail`: `sestante eix --json --exact <cp>`.
-    let argv = crate::eix::exact_argv(&state.config.sestante_bin, cp);
-    let out = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
-        Ok(out) => out,
-        Err(e) => {
+    // `sestante eix --json --exact <cp>` through the cache (same argv as
+    // `api::detail`): cached, and recomputed eagerly after a change.
+    let out = match crate::catalog::exact_ready(state, cp, PAGE_WAIT).await {
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => {
             tpl.has_error = true;
             tpl.error = format!("backend non disponibile: {e}");
             return render_html(tpl);
+        }
+        Err(view) => {
+            let url = format!("/fragments/package-detail?cp={}", url_encode(cp));
+            return pending_html(&view, url, PendingKind::Detail);
         }
     };
     if out.exit != 0 {
@@ -408,17 +449,13 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
             tpl.versions = d.available_versions.join(", ");
             tpl.is_installed = d.installed_version.is_some();
             tpl.installed = d.installed_version.unwrap_or_else(|| "—".to_owned());
-            match crate::catalog::pretend_preview_ready(state, cp, PAGE_WAIT).await {
-                Ok(Ok(lines)) => {
-                    tpl.has_preview = true;
-                    tpl.preview = lines;
-                }
-                Ok(Err(e)) => tpl.preview_error = e,
-                Err(view) => {
-                    let url = format!("/fragments/package-detail?cp={}", url_encode(cp));
-                    tpl.preview_pending = pending_html(&view, url, PendingKind::Detail);
-                }
-            }
+            tpl.preview_html = crate::catalog::render_preview(
+                state,
+                cp,
+                crate::catalog::PreviewStyle::Box,
+                PAGE_WAIT,
+            )
+            .await;
         }
         Err(e) => {
             tpl.has_error = true;
@@ -778,13 +815,27 @@ async fn render_updates_rows(state: &AppState) -> String {
         "@world".to_owned(),
         "--json".to_owned(),
     ];
+    // Like the other pages: wait a little, then "calcolo in corso" and
+    // poll; `/api/v1/updates` keeps `lookup_fresh`.
     let out = match state
         .cache
-        .lookup_fresh(crate::pages_ops::PLAN_NS, &argv, api::READ_TIMEOUT_MS)
+        .lookup_ready(
+            crate::pages_ops::PLAN_NS,
+            &argv,
+            api::READ_TIMEOUT_MS,
+            PAGE_WAIT,
+        )
         .await
     {
-        Ok(out) => out,
-        Err(e) => {
+        Err(view) => {
+            return pending_html(
+                &view,
+                "/fragments/updates-rows".to_owned(),
+                PendingKind::Row(4),
+            );
+        }
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => {
             return render_html(UpdatesRowsTpl {
                 entries: Vec::new(),
                 has_error: true,
@@ -826,6 +877,7 @@ struct DiscoverPage {
     active: &'static str,
     q: String,
     rows: String,
+    refresh: String,
 }
 
 async fn discover(
@@ -839,11 +891,13 @@ async fn discover(
     // Server-rendered so the `?q=` form works without JS; htmx refreshes
     // the same rows through `/fragments/search-rows`.
     let rows = render_search_rows(&state, &q, installed_only, 50).await;
+    let refresh = refresh_content("/discover", &params, is_pending(&rows));
     Html(render_html(DiscoverPage {
         title: "Discover",
         active: "discover",
         q,
         rows,
+        refresh,
     }))
 }
 
@@ -856,6 +910,7 @@ struct InstalledPage {
     /// Atoms typed in the depclean box, and its preview when requested.
     depclean_atoms: String,
     depclean: String,
+    refresh: String,
 }
 
 async fn installed(
@@ -870,12 +925,19 @@ async fn installed(
     } else {
         String::new()
     };
+    let rows = render_installed_rows(&state).await;
+    let refresh = refresh_content(
+        "/installed",
+        &params,
+        is_pending(&rows) || is_pending(&depclean),
+    );
     Html(render_html(InstalledPage {
         title: "Installate",
         active: "installed",
-        rows: render_installed_rows(&state).await,
+        rows,
         depclean_atoms,
         depclean,
+        refresh,
     }))
 }
 

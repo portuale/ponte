@@ -1,6 +1,6 @@
 # P26 — Cache eager: residui di P23
 
-Status: open
+Status: DONE 2026-12-04 (branch main; era: open). Residui in P29.
 
 ## Cosa manca
 

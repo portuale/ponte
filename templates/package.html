@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% block head %}{% if refresh != "" %}<noscript><meta http-equiv="refresh" content="{{ refresh }}" /></noscript>{% endif %}{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="Percorso">
 <a href="/discover">Scopri</a><span aria-hidden="true">/</span><span>{{ cat }}</span><span aria-hidden="true">/</span><span class="cur">{{ pkg }}</span>
@@ -81,18 +82,7 @@
 
 <section class="card" aria-labelledby="h-prev">
 <h2 id="h-prev">Anteprima (emerge --pretend)</h2>
-{% if has_preview %}
-{% if preview.is_empty() %}
-<p class="muted">Niente da fare: già soddisfatto.</p>
-{% else %}
-<pre class="mono preview">{% for l in preview %}{{ l }}
-{% endfor %}</pre>
-{% endif %}
-{% else if preview_error != "" %}
-<p class="muted">{{ preview_error }}</p>
-{% else %}
-<p class="muted">Anteprima non disponibile.</p>
-{% endif %}
+<div id="preview">{{ preview_html|safe }}</div>
 </section>
 </div>
 
