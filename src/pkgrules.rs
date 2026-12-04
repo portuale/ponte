@@ -478,25 +478,48 @@ fn collect_files(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
 /// levels below it, regular files only, alphabetical order, hidden files
 /// and `~`/`.bak` backups skipped). A missing path yields no lines.
 pub fn read_rule_lines(path: &Path) -> Vec<String> {
-    let files = if path.is_dir() {
+    read_rule_lines_labeled(path, usize::MAX)
+        .0
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect()
+}
+
+/// [`read_rule_lines`] keeping the file each line comes from (the file name,
+/// or for a directory its path relative to the directory's parent, e.g.
+/// `package.use/sub/x`) and stopping at `max` lines. The flag tells whether
+/// `path` is a directory. The Configurazione tab (P10) and the badge share
+/// this reader so they never diverge.
+pub fn read_rule_lines_labeled(path: &Path, max: usize) -> (Vec<(String, String)>, bool) {
+    let is_dir = path.is_dir();
+    let files = if is_dir {
         let mut v = Vec::new();
         collect_files(path, 0, &mut v);
         v
     } else {
         vec![path.to_path_buf()]
     };
+    let base_dir = if is_dir { path.parent() } else { None };
     let mut out = Vec::new();
     for file in files {
+        if out.len() >= max {
+            break;
+        }
+        let label = match base_dir.and_then(|b| file.strip_prefix(b).ok()) {
+            Some(rel) => rel.to_string_lossy().into_owned(),
+            None => file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        };
         let content = std::fs::read_to_string(&file).unwrap_or_default();
-        out.extend(
-            content
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .map(str::to_owned),
-        );
+        for line in content.lines().map(str::trim) {
+            if !line.is_empty() && !line.starts_with('#') && out.len() < max {
+                out.push((label.clone(), line.to_owned()));
+            }
+        }
     }
-    out
+    (out, is_dir)
 }
 
 /// The `ACCEPT_KEYWORDS` words an env file (`/etc/portage/env/<name>`)
@@ -686,6 +709,107 @@ mod tests {
         assert!(kw_ok(&["*/* ~amd64"], &t, false));
         assert!(!kw_ok(&["*/* ~amd64", "app/x -*"], &t, false));
         assert!(kw_ok(&["app/x -*", "app/* ~amd64"], &t, false));
+    }
+
+    #[test]
+    fn minus_star_and_arch_words_follow_portage_semantics() {
+        let t = vi("2", "0", "~amd64", false);
+        let s = vi("1", "0", "amd64", false);
+        let other = vi("3", "0", "arm64", false);
+        // `-*` clears the host's stable keywords too, for that package only.
+        assert!(kw_ok(&[], &s, false));
+        assert!(!kw_ok(&["app/x -*"], &s, false));
+        assert!(!kw_ok(&["app/x -*"], &s, true));
+        assert!(!kw_ok(&["app/x -*"], &t, true));
+        // ... and a bare `-*` does not leak to other packages.
+        let r = PkgRules::from_lines(&lines(&["app/x -*"]), &[], &[]);
+        assert!(r.for_cp("app", "y").keyword_ok(&s, &amd64(false)));
+        // `-*` also drops what an earlier line granted (`**`, `*`, `~*`).
+        assert!(!kw_ok(&["app/x **", "app/x -*"], &other, false));
+        assert!(!kw_ok(&["app/x *", "app/x -*"], &other, false));
+        assert!(!kw_ok(&["app/x ~*", "app/x -*"], &t, false));
+        // `-* arch`: only stable of the host arch.
+        assert!(kw_ok(&["app/x -* amd64"], &s, true));
+        assert!(!kw_ok(&["app/x -* amd64"], &t, true));
+        // `-* ~arch`: `~arch` implies `arch`, so stable and testing pass.
+        assert!(kw_ok(&["app/x -* ~amd64"], &s, false));
+        assert!(kw_ok(&["app/x -* ~amd64"], &t, false));
+        assert!(!kw_ok(&["app/x -* ~amd64"], &other, false));
+        // `~arch` implies `arch` also on a stable host without the line.
+        assert!(kw_ok(&["app/x ~amd64"], &s, false));
+        // `-arch`: removes stable, a still-accepted `~arch` keeps testing.
+        assert!(!kw_ok(&["app/x -amd64"], &s, false));
+        assert!(!kw_ok(&["app/x -amd64"], &s, true));
+        assert!(kw_ok(&["app/x -amd64"], &t, true));
+        assert!(!kw_ok(&["app/x -amd64"], &t, false));
+        // `-~arch`: removes testing only, stable stays.
+        assert!(!kw_ok(&["app/x -~amd64"], &t, true));
+        assert!(kw_ok(&["app/x -~amd64"], &s, true));
+        // Words apply in order, across lines too.
+        assert!(!kw_ok(&["app/x ~amd64 -amd64 -~amd64"], &t, false));
+        assert!(!kw_ok(&["app/x ~amd64 -amd64 -~amd64"], &s, false));
+        assert!(kw_ok(&["app/x -~amd64 ~amd64"], &t, false));
+        assert!(kw_ok(&["app/x -amd64", "app/x ~amd64"], &s, false));
+        // Another arch's words never touch the host.
+        assert!(kw_ok(&["app/x -arm64 -~arm64"], &s, true));
+        assert!(!kw_ok(&["app/x ~arm64"], &t, false));
+        // A `-*` in a wildcard line then a specific line re-grants.
+        assert!(kw_ok(&["*/* -*", "app/x amd64"], &s, false));
+        assert!(!kw_ok(&["*/* -*", "app/x amd64"], &t, false));
+    }
+
+    #[test]
+    fn labeled_reader_shares_rules_and_caps_lines() {
+        let d = tmpdir("labeled");
+        let root = d.join("package.use");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(
+            root.join("b"),
+            "b1
+b2
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("sub/y"),
+            "# c
+y1
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".hid"),
+            "h
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("x~"),
+            "bk
+",
+        )
+        .unwrap();
+        let (rows, is_dir) = read_rule_lines_labeled(&root, 500);
+        assert!(is_dir);
+        let got: Vec<(&str, &str)> = rows.iter().map(|(f, l)| (f.as_str(), l.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                ("package.use/b", "b1"),
+                ("package.use/b", "b2"),
+                ("package.use/sub/y", "y1")
+            ]
+        );
+        // The badge reader sees exactly the same lines.
+        assert_eq!(read_rule_lines(&root), ["b1", "b2", "y1"]);
+        // The cap stops the reading.
+        assert_eq!(read_rule_lines_labeled(&root, 2).0.len(), 2);
+        // A plain file is labeled by its name; a missing path is empty.
+        let (rows, is_dir) = read_rule_lines_labeled(&root.join("b"), 500);
+        assert!(!is_dir);
+        assert_eq!(rows[0].0, "b");
+        assert!(read_rule_lines_labeled(&d.join("nope"), 500).0.is_empty());
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

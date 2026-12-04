@@ -30,7 +30,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_WORLD_FILE` | `/var/lib/portage/world` | world file |
 | `PONTE_USE_FILE` | `/etc/portage/package.use` | package.use file |
 | `PONTE_KEYWORDS_FILE` | `/etc/portage/package.accept_keywords` | package.accept_keywords file or directory |
-| `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file or directory |
+| `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file or directory (directories are read recursively, hidden files and backups skipped, same reader for the badge and the Configurazione tab) |
 | `PONTE_UNMASK_FILE` | `/etc/portage/package.unmask` | package.unmask file or directory |
 | `PONTE_PACKAGE_ENV_FILE` | `/etc/portage/package.env` | package.env file or directory: only `ACCEPT_KEYWORDS` assignments are used, to decide the «Aggiornabile» badge per package (replaces the host's global keywords for the covered packages; nothing is executed) |
 | `PONTE_ENV_DIR` | `/etc/portage/env` | directory of the env files named by package.env |
