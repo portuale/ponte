@@ -12,6 +12,7 @@ use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const EIX: &str = r#"{"category":"app-shells","name":"bash","description":"Bourne-Again SHell","homepage":"https://example.org/bash","licenses":"GPL-3","versions":[{"version":"5.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"5.2","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false}],"installed":[{"version":"5.1","slot":"0"}]}"#;
+const EIX_PY: &str = r#"{"category":"dev-lang","name":"python","description":"Python","homepage":"https://example.org/py","licenses":"PSF","versions":[{"version":"3.11.9","slot":"3.11","keywords":"amd64","repo":"gentoo","masked":false},{"version":"3.12.4","slot":"3.12","keywords":"amd64","repo":"guru","masked":false}],"installed":[{"version":"3.11.9","slot":"3.11"},{"version":"3.12.4","slot":"3.12"}]}"#;
 const PRETEND: &str = r#"{"entries":[{"category":"app-shells","package":"bash","outcome":"upgrade","version":"5.2","from_version":"5.1"}]}"#;
 
 struct Dirs {
@@ -24,10 +25,10 @@ fn dirs() -> &'static Dirs {
         let dir = std::env::temp_dir().join(format!("ponte-catalog-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("portage.eix"), "x").unwrap();
-        std::fs::write(dir.join("eix.json"), format!("{EIX}\n")).unwrap();
+        std::fs::write(dir.join("eix.json"), format!("{EIX}\n{EIX_PY}\n")).unwrap();
         std::fs::write(dir.join("pretend.json"), format!("{PRETEND}\n")).unwrap();
         std::fs::write(dir.join("world"), "app-shells/bash\n").unwrap();
-        std::fs::write(dir.join("qlist.txt"), "app-shells/bash-5.1:0::gentoo\n").unwrap();
+        std::fs::write(dir.join("qlist.txt"), "app-shells/bash-5.1:0::gentoo\ndev-lang/python-3.11.9:3.11::gentoo\ndev-lang/python-3.12.4:3.12::guru\n").unwrap();
         std::fs::write(
             dir.join("qlop.txt"),
             "2025-02-22T22:46:56 >>> app-shells/bash-5.1\n2026-09-20T09:39:05 >>> app-shells/bash-5.1\n",
@@ -165,4 +166,30 @@ async fn installed_shows_slot_repo_and_last_merge_date() {
     // The last merge wins, formatted like the rest of the UI.
     assert!(html.contains("2026-09-20 09:39 UTC"), "date: {html}");
     assert!(!html.contains("2025-02-22"), "{html}");
+}
+
+#[tokio::test]
+async fn installed_lists_each_slot_of_a_package_on_its_own_row() {
+    let h = boot().await;
+    let (_, html) = get(&h, "/fragments/installed-rows").await;
+    // Two rows for python, each with its own slot and repo.
+    assert_eq!(
+        html.matches("href=\"/packages/dev-lang/python\"").count(),
+        2,
+        "{html}"
+    );
+    for (ver, slot, repo) in [("3.11.9", "3.11", "gentoo"), ("3.12.4", "3.12", "guru")] {
+        let row = html
+            .split("<tr>")
+            .find(|r| r.contains(&format!(">{ver}</td>")))
+            .unwrap_or_else(|| panic!("no row for {ver}: {html}"));
+        assert!(row.contains(&format!(">{slot}</td>")), "{row}");
+        assert!(row.contains(&format!(">{repo}</td>")), "{row}");
+    }
+    // Selection box and Rimuovi only once per package.
+    assert_eq!(
+        html.matches("value=\"dev-lang/python\"").count(),
+        2,
+        "{html}"
+    );
 }

@@ -5,17 +5,17 @@
 {% else %}
 {% for row in rows %}
 <tr>
-<td><input type="checkbox" class="sel-one" value="{{ row.cp }}" aria-label="Seleziona {{ row.cp }}" /></td>
+<td>{% if row.first %}<input type="checkbox" class="sel-one" value="{{ row.cp }}" aria-label="Seleziona {{ row.cp }}" />{% endif %}</td>
 <td><a class="rowlink" href="/packages/{{ row.cp }}">{{ row.cp }}</a></td>
 <td class="mono small">{{ row.version }}</td>
 <td class="mono small">{% if row.slot == "" %}—{% else %}{{ row.slot }}{% endif %}</td>
 <td class="small">{% if row.repo == "" %}—{% else %}{{ row.repo }}{% endif %}</td>
 <td class="small">{% if row.date == "" %}—{% else %}{{ row.date }}{% endif %}</td>
-<td>{% if row.in_world %}<span class="badge w">world</span>{% else %}<span class="badge d">dipendenza</span>{% endif %}</td>
-<td><form method="post" action="/api/v1/operations/remove" class="inline" hx-post="/api/v1/operations/remove" hx-swap="none">
+<td>{% if !row.first %}{% elif row.in_world %}<span class="badge w">world</span>{% else %}<span class="badge d">dipendenza</span>{% endif %}</td>
+<td>{% if row.first %}<form method="post" action="/api/v1/operations/remove" class="inline" hx-post="/api/v1/operations/remove" hx-swap="none">
 <input type="hidden" name="atom" value="{{ row.cp }}" />
 <button class="btn danger" type="submit">Rimuovi</button>
-</form></td>
+</form>{% endif %}</td>
 </tr>
 {% endfor %}
 {% endif %}

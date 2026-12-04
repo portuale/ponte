@@ -447,6 +447,8 @@ struct InstalledRow {
     /// Last merge from `emerge.log`; empty when unknown.
     date: String,
     in_world: bool,
+    /// First installed version of the package: owns checkbox and actions.
+    first: bool,
 }
 
 /// Slot/repo and merge dates for the extra columns, each read through the
@@ -525,24 +527,39 @@ async fn render_installed_rows(state: &AppState) -> String {
     let (slots, merges) = installed_extras(state).await;
     match eix::parse_search(&out.stdout) {
         Ok(items) => render_html(InstalledRowsTpl {
+            // One row per installed version (several slots of one package
+            // are distinct installs); only the first row of a package
+            // carries the selection box and the action buttons, which act
+            // on the package atom.
             rows: items
                 .into_iter()
-                .map(|item| {
+                .flat_map(|item| {
                     let cp = format!("{}/{}", item.category, item.package);
-                    let version = item.installed.first().cloned().unwrap_or_default();
-                    let cpv = format!("{cp}-{version}");
-                    let sr = slots.get(&cpv).cloned().unwrap_or_default();
-                    InstalledRow {
-                        in_world: world.contains(&cp),
-                        slot: sr.slot,
-                        repo: sr.repo,
-                        date: merges
-                            .get(&cpv)
-                            .map(|t| crate::pages_ops::fmt_ts(*t))
-                            .unwrap_or_default(),
-                        cp,
-                        version,
+                    let in_world = world.contains(&cp);
+                    let mut versions = item.installed;
+                    if versions.is_empty() {
+                        versions.push(String::new());
                     }
+                    versions
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, version)| {
+                            let cpv = format!("{cp}-{version}");
+                            let sr = slots.get(&cpv).cloned().unwrap_or_default();
+                            InstalledRow {
+                                first: i == 0,
+                                in_world,
+                                slot: sr.slot,
+                                repo: sr.repo,
+                                date: merges
+                                    .get(&cpv)
+                                    .map(|t| crate::pages_ops::fmt_ts(*t))
+                                    .unwrap_or_default(),
+                                cp: cp.clone(),
+                                version,
+                            }
+                        })
+                        .collect::<Vec<_>>()
                 })
                 .collect(),
             has_error: false,
