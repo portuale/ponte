@@ -31,3 +31,4 @@ Chiave di cache = argv normalizzato; invalidazione con inotify; `stale-while-rev
 - Pagina: `src/pages_ops.rs` (`plan_view`, `fragment_updates_plan`), template `updates_plan.html` (blocco con `data-stale`, `aria-busy`, polling ogni 2 s solo se obsoleto) e `updates_apply.html` (conflitti e "Aggiorna tutto", aggiornato fuori banda dal frammento). Un piano mai calcolato si attende fino a 1,5 s, poi "calcolo in corso". All'avvio il piano predefinito si precalcola (`warm_default_plan`).
 - Test: `src/cache.rs` (unit) e `tests/frontend_ops.rs` (`updates_cached_list_turns_obsolete_after_a_system_change`, `updates_reopen_is_served_from_cache`, `updates_fragment_*`).
 - P17 (2026-12-04): API e altre letture via `lookup_fresh`, invalidazione a fine job. Resta il ricalcolo eager (P23).
+- P23 (2026-12-04): ricalcolo eager (`cache::spawn_eager`), frammento `read_pending.html` per Installati/Scopri/depclean; residui in P26.

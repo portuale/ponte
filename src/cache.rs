@@ -13,6 +13,12 @@
 //! when a path does not exist yet and is immune to missed events on
 //! directories that are replaced; a 2 s poll of a few hundred stat calls is
 //! negligible next to a ~17 s `emerge -pu`.
+//!
+//! Eager refresh (backlog P23, [`ReadCache::spawn_eager`]): after an
+//! invalidation the slots read recently, plus the pinned ones, are
+//! recomputed in the background once the burst of invalidations settled
+//! and no write job is running, so `emerge -p` never competes with a
+//! compilation. Without it values are recomputed on the next visit.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -79,6 +85,11 @@ pub struct View {
 
 #[derive(Debug, Default)]
 struct Slot {
+    /// What the eager refresh needs to recompute the slot by itself.
+    ns: String,
+    timeout_ms: u64,
+    /// Last time a page or the API asked for it (not the eager refresh).
+    used: Option<Instant>,
     value: Option<Arc<Computed>>,
     computing: bool,
     /// Latest progress/stderr of the running computation, and when it
@@ -108,6 +119,15 @@ struct State {
     /// Latest value computed per namespace, shown (as not fresh) while the
     /// value for a never-seen argv of that namespace is being computed.
     last: HashMap<String, Arc<Computed>>,
+    /// Reads kept warm whether or not anybody asked recently.
+    pinned: Vec<Pin>,
+}
+
+#[derive(Debug, Clone)]
+struct Pin {
+    ns: String,
+    argv: Vec<String>,
+    timeout_ms: u64,
 }
 
 #[derive(Debug, Default)]
@@ -115,6 +135,43 @@ struct Inner {
     generation: AtomicU64,
     state: Mutex<State>,
     done: Notify,
+    /// Wakes the eager scheduler (a permit is stored when nobody waits).
+    invalidated: Arc<Notify>,
+}
+
+impl Inner {
+    fn bump(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.invalidated.notify_one();
+    }
+}
+
+/// Tuning of the eager refresh.
+#[derive(Debug, Clone)]
+pub struct EagerConfig {
+    /// Quiet time after the last invalidation before recomputing, so a
+    /// burst (a job's last steps, a multi-file edit) costs one round.
+    pub debounce: Duration,
+    /// How often to look again while a write job is running.
+    pub poll: Duration,
+    /// A slot is "hot" when it was asked for within this long.
+    pub hot_window: Duration,
+    /// Recomputations running at once.
+    pub max_parallel: usize,
+    /// Hot slots refreshed per round (pinned ones come first).
+    pub max_slots: usize,
+}
+
+impl Default for EagerConfig {
+    fn default() -> Self {
+        Self {
+            debounce: Duration::from_secs(2),
+            poll: Duration::from_secs(5),
+            hot_window: Duration::from_secs(10 * 60),
+            max_parallel: 2,
+            max_slots: 6,
+        }
+    }
 }
 
 /// Shared handle; cloning is cheap.
@@ -134,7 +191,21 @@ impl ReadCache {
 
     /// Mark every cached value as computed before a change of the system.
     pub fn invalidate(&self) {
-        self.inner.generation.fetch_add(1, Ordering::SeqCst);
+        self.inner.bump();
+    }
+
+    /// Keep this read warm: the eager refresh recomputes it after every
+    /// invalidation even when nobody asked for it lately.
+    pub fn pin(&self, ns: &str, argv: &[String], timeout_ms: u64) {
+        let mut st = self.inner.state.lock().expect("cache lock");
+        let key = key_of(argv);
+        if !st.pinned.iter().any(|p| key_of(&p.argv) == key) {
+            st.pinned.push(Pin {
+                ns: ns.to_owned(),
+                argv: argv.to_vec(),
+                timeout_ms,
+            });
+        }
     }
 
     /// Current generation (for tests and diagnostics).
@@ -190,6 +261,19 @@ impl ReadCache {
         wait: Duration,
         force: bool,
     ) -> View {
+        self.lookup_inner(ns, argv, timeout_ms, wait, force, true)
+            .await
+    }
+
+    async fn lookup_inner(
+        &self,
+        ns: &str,
+        argv: &[String],
+        timeout_ms: u64,
+        wait: Duration,
+        force: bool,
+        touch: bool,
+    ) -> View {
         let key = key_of(argv);
         let generation = self.generation();
         let mut events = None;
@@ -199,6 +283,13 @@ impl ReadCache {
                 evict_idle(&mut st.slots);
             }
             let slot = st.slots.entry(key.clone()).or_default();
+            if slot.ns.is_empty() {
+                slot.ns = ns.to_owned();
+            }
+            slot.timeout_ms = timeout_ms;
+            if touch {
+                slot.used = Some(Instant::now());
+            }
             let need = !slot.computing
                 && (force
                     || match &slot.value {
@@ -255,22 +346,52 @@ impl ReadCache {
     /// [`CliError::Timeout`]. A failed run is never reused from an earlier
     /// call: only one computed after this call started counts.
     pub async fn lookup_fresh(&self, ns: &str, argv: &[String], timeout_ms: u64) -> ReadResult {
+        let limit = Duration::from_millis(timeout_ms) + FRESH_MARGIN;
+        match self.fresh_within(ns, argv, timeout_ms, limit, true).await {
+            Ok(result) => result,
+            Err(_) => Err(CliError::Timeout),
+        }
+    }
+
+    /// [`ReadCache::lookup_fresh`] for pages: waits at most `wait`; when
+    /// the fresh value is not there by then the computation keeps running
+    /// in the background and the [`View`] says how far it got (progress,
+    /// stderr, seconds), so the page can show it and poll (backlog P23).
+    pub async fn lookup_ready(
+        &self,
+        ns: &str,
+        argv: &[String],
+        timeout_ms: u64,
+        wait: Duration,
+    ) -> Result<ReadResult, View> {
+        self.fresh_within(ns, argv, timeout_ms, wait, true).await
+    }
+
+    async fn fresh_within(
+        &self,
+        ns: &str,
+        argv: &[String],
+        timeout_ms: u64,
+        limit: Duration,
+        touch: bool,
+    ) -> Result<ReadResult, View> {
         let started = SystemTime::now();
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms) + FRESH_MARGIN;
+        let deadline = Instant::now() + limit;
+        let key = key_of(argv);
         let mut force = false;
         loop {
             let notified = self.inner.done.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             let view = self
-                .lookup(ns, argv, timeout_ms, Duration::ZERO, force)
+                .lookup_inner(ns, argv, timeout_ms, Duration::ZERO, force, touch)
                 .await;
             force = false;
             if view.fresh
                 && let Some(v) = &view.value
             {
                 if v.result.is_ok() || v.at >= started {
-                    return v.result.clone();
+                    return Ok(v.result.clone());
                 }
                 // An old failure: retry it now instead of after 30 s.
                 force = true;
@@ -278,8 +399,115 @@ impl ReadCache {
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() || tokio::time::timeout(remaining, notified).await.is_err() {
-                return Err(CliError::Timeout);
+                return Err(self.view(ns, &key));
             }
+        }
+    }
+
+    /// Start the eager refresh (see the module docs). `busy` says whether a
+    /// write job is active: nothing is recomputed meanwhile. Ends by itself
+    /// when the cache is dropped.
+    pub fn spawn_eager(&self, cfg: EagerConfig, busy: impl Fn() -> bool + Send + Sync + 'static) {
+        let weak: Weak<Inner> = Arc::downgrade(&self.inner);
+        let notify = self.inner.invalidated.clone();
+        let (gen_weak, run_weak) = (weak.clone(), weak);
+        let (debounce, poll) = (cfg.debounce, cfg.poll);
+        tokio::spawn(eager_scheduler(
+            notify,
+            debounce,
+            poll,
+            move || {
+                gen_weak
+                    .upgrade()
+                    .map(|i| i.generation.load(Ordering::SeqCst))
+            },
+            busy,
+            move || {
+                let weak = run_weak.clone();
+                let cfg = cfg.clone();
+                async move {
+                    if let Some(inner) = weak.upgrade() {
+                        ReadCache { inner }.refresh_hot(&cfg).await;
+                    }
+                }
+            },
+        ));
+    }
+
+    /// Recompute, at most `cfg.max_parallel` at a time, the pinned reads
+    /// and the recently used slots whose value predates the last
+    /// invalidation. Returns how many were recomputed.
+    pub async fn refresh_hot(&self, cfg: &EagerConfig) -> usize {
+        let generation = self.generation();
+        let targets: Vec<Pin> = {
+            let st = self.inner.state.lock().expect("cache lock");
+            let stale = |slot: Option<&Slot>| match slot {
+                None => true,
+                Some(s) => {
+                    !s.computing && s.value.as_ref().is_none_or(|v| v.generation != generation)
+                }
+            };
+            let mut out: Vec<Pin> = st
+                .pinned
+                .iter()
+                .filter(|p| stale(st.slots.get(&key_of(&p.argv))))
+                .cloned()
+                .collect();
+            let mut hot: Vec<(&String, &Slot)> = st
+                .slots
+                .iter()
+                .filter(|(_, s)| {
+                    s.value.is_some()
+                        && stale(Some(s))
+                        && s.used.is_some_and(|u| u.elapsed() <= cfg.hot_window)
+                })
+                .collect();
+            hot.sort_by_key(|(_, s)| std::cmp::Reverse(s.used));
+            for (_, s) in hot {
+                let Some(v) = &s.value else { continue };
+                if !out.iter().any(|p| p.argv == v.argv) {
+                    out.push(Pin {
+                        ns: s.ns.clone(),
+                        argv: v.argv.clone(),
+                        timeout_ms: s.timeout_ms,
+                    });
+                }
+            }
+            out.truncate(cfg.max_slots);
+            out
+        };
+        let count = targets.len();
+        let gate = Arc::new(tokio::sync::Semaphore::new(cfg.max_parallel.max(1)));
+        let mut tasks = tokio::task::JoinSet::new();
+        for t in targets {
+            let (cache, gate) = (self.clone(), gate.clone());
+            tasks.spawn(async move {
+                let _permit = gate.acquire_owned().await;
+                cache.refresh_one(&t).await;
+            });
+        }
+        while tasks.join_next().await.is_some() {}
+        count
+    }
+
+    /// Start the computation of one slot (without counting as a use) and
+    /// wait until it is no longer running.
+    async fn refresh_one(&self, t: &Pin) {
+        let key = key_of(&t.argv);
+        self.lookup_inner(&t.ns, &t.argv, t.timeout_ms, Duration::ZERO, false, false)
+            .await;
+        loop {
+            let notified = self.inner.done.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let running = {
+                let st = self.inner.state.lock().expect("cache lock");
+                st.slots.get(&key).is_some_and(|s| s.computing)
+            };
+            if !running {
+                return;
+            }
+            notified.await;
         }
     }
 
@@ -296,7 +524,7 @@ impl ReadCache {
                     .await
                     .unwrap_or(0);
                 if last.is_some_and(|prev| prev != fp) {
-                    inner.generation.fetch_add(1, Ordering::SeqCst);
+                    inner.bump();
                 }
                 last = Some(fp);
                 drop(inner);
@@ -313,6 +541,43 @@ const MAX_SLOTS: usize = 64;
 
 /// How long past the child's own timeout [`ReadCache::lookup_fresh`] waits.
 const FRESH_MARGIN: Duration = Duration::from_secs(2);
+
+/// Debounce loop of the eager refresh: wait for an invalidation, then for
+/// quiet (no new one for `debounce`) and for no active write job (looked at
+/// again every `poll`), then run one round. `generation` is `None` once the
+/// cache is gone. Never spins: every wait is a sleep or a notification.
+async fn eager_scheduler<R, Fut>(
+    notify: Arc<Notify>,
+    debounce: Duration,
+    poll: Duration,
+    generation: impl Fn() -> Option<u64>,
+    busy: impl Fn() -> bool,
+    run: R,
+) where
+    R: Fn() -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    loop {
+        notify.notified().await;
+        loop {
+            let Some(seen) = generation() else { return };
+            tokio::time::sleep(debounce).await;
+            // Burst members stored a wake-up permit: drop it, or the round
+            // would be repeated for nothing. A newer invalidation either
+            // changed the generation (checked after) or leaves a new permit.
+            let _ = tokio::time::timeout(Duration::ZERO, notify.notified()).await;
+            if generation() != Some(seen) {
+                continue;
+            }
+            if busy() {
+                tokio::time::sleep(poll).await;
+                continue;
+            }
+            break;
+        }
+        run().await;
+    }
+}
 
 /// Drop the oldest idle values when the table is full (before adding one).
 fn evict_idle(slots: &mut HashMap<String, Slot>) {
@@ -628,5 +893,125 @@ mod tests {
         std::fs::create_dir_all(dir.join("cat2")).unwrap();
         assert_ne!(a, fingerprint(&roots));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Counters for the scheduler tests: runs and a fake "job running".
+    #[derive(Default)]
+    struct Probe {
+        runs: std::sync::atomic::AtomicUsize,
+        busy: std::sync::atomic::AtomicBool,
+        generation: AtomicU64,
+    }
+
+    fn spawn_probe(notify: Arc<Notify>, probe: Arc<Probe>) {
+        let (p1, p2, p3) = (probe.clone(), probe.clone(), probe);
+        tokio::spawn(eager_scheduler(
+            notify,
+            Duration::from_secs(2),
+            Duration::from_secs(5),
+            move || Some(p1.generation.load(Ordering::SeqCst)),
+            move || p2.busy.load(Ordering::SeqCst),
+            move || {
+                let p = p3.clone();
+                async move {
+                    p.runs.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        ));
+    }
+
+    fn runs(p: &Probe) -> usize {
+        p.runs.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn eager_waits_for_quiet_and_merges_a_burst() {
+        let (notify, probe) = (Arc::new(Notify::new()), Arc::new(Probe::default()));
+        spawn_probe(notify.clone(), probe.clone());
+        // Three invalidations 1 s apart: one round, 2 s after the last.
+        for _ in 0..3 {
+            probe.generation.fetch_add(1, Ordering::SeqCst);
+            notify.notify_one();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        assert_eq!(runs(&probe), 0, "still inside the quiet period");
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(runs(&probe), 1);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(runs(&probe), 1, "nothing more without a new invalidation");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn eager_does_not_start_while_a_job_runs_and_starts_after() {
+        let (notify, probe) = (Arc::new(Notify::new()), Arc::new(Probe::default()));
+        spawn_probe(notify.clone(), probe.clone());
+        probe.busy.store(true, Ordering::SeqCst);
+        probe.generation.fetch_add(1, Ordering::SeqCst);
+        notify.notify_one();
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        assert_eq!(runs(&probe), 0, "a job is running: held back");
+        probe.busy.store(false, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(runs(&probe), 1, "the job ended: the round runs");
+    }
+
+    #[tokio::test]
+    async fn refresh_hot_recomputes_only_stale_recent_and_pinned_reads() {
+        let cache = ReadCache::new();
+        let dir = std::env::temp_dir().join(format!("ponte-eager-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let counted = |name: &str| {
+            let log = dir.join(name);
+            (
+                argv(&format!("echo x >> {}; echo ok", log.display())),
+                move || {
+                    std::fs::read_to_string(&log)
+                        .map(|t| t.lines().count())
+                        .unwrap_or(0)
+                },
+            )
+        };
+        let (hot, hot_runs) = counted("hot");
+        let (old, old_runs) = counted("old");
+        let (pinned, pinned_runs) = counted("pinned");
+        let wait = Duration::from_secs(5);
+        cache.lookup("t", &hot, 5_000, wait, false).await;
+        cache.lookup("t", &old, 5_000, wait, false).await;
+        cache.pin("t", &pinned, 5_000);
+        let cfg = EagerConfig {
+            hot_window: Duration::from_millis(300),
+            ..EagerConfig::default()
+        };
+        // Nothing changed: nothing to do for the used slots, the pinned
+        // one is computed for the first time.
+        assert_eq!(cache.refresh_hot(&cfg).await, 1);
+        assert_eq!((hot_runs(), old_runs(), pinned_runs()), (1, 1, 1));
+        // `old` falls out of the hot window; `hot` is asked for again.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        cache.lookup("t", &hot, 5_000, Duration::ZERO, false).await;
+        cache.invalidate();
+        assert_eq!(cache.refresh_hot(&cfg).await, 2, "hot + pinned");
+        assert_eq!((hot_runs(), old_runs(), pinned_runs()), (2, 1, 2));
+        // The refreshed value is served as fresh without another run.
+        let v = cache.lookup("t", &hot, 5_000, Duration::ZERO, false).await;
+        assert!(v.fresh);
+        assert_eq!(hot_runs(), 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn lookup_ready_gives_progress_instead_of_waiting() {
+        let cache = ReadCache::new();
+        let a = argv("echo 'working on it' >&2; sleep 1; echo ok");
+        let wait = Duration::from_millis(400);
+        let pending = cache.lookup_ready("t", &a, 5_000, wait).await.unwrap_err();
+        assert!(pending.computing && pending.running_secs.is_some());
+        assert_eq!(pending.stderr_line.as_deref(), Some("working on it"));
+        // The computation went on: a later call gets the result.
+        let done = cache
+            .lookup_ready("t", &a, 5_000, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(done.unwrap().stdout, "ok\n");
     }
 }

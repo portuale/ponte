@@ -619,6 +619,30 @@ pub(crate) async fn depclean_preview(
     state: &AppState,
     atoms: &[String],
 ) -> Result<(Vec<pretend::Removal>, Vec<String>), DepcleanError> {
+    let argv = depclean_argv(state, atoms);
+    let result = state
+        .cache
+        .lookup_fresh(DEPCLEAN_NS, &argv, READ_TIMEOUT_MS)
+        .await;
+    depclean_outcome(result)
+}
+
+/// Like [`depclean_preview`] for the page: waits at most `wait`, then hands
+/// back the [`crate::cache::View`] of the running computation (backlog P23).
+pub(crate) async fn depclean_preview_ready(
+    state: &AppState,
+    atoms: &[String],
+    wait: std::time::Duration,
+) -> Result<Result<(Vec<pretend::Removal>, Vec<String>), DepcleanError>, crate::cache::View> {
+    let argv = depclean_argv(state, atoms);
+    state
+        .cache
+        .lookup_ready(DEPCLEAN_NS, &argv, READ_TIMEOUT_MS, wait)
+        .await
+        .map(depclean_outcome)
+}
+
+fn depclean_argv(state: &AppState, atoms: &[String]) -> Vec<String> {
     let mut argv = vec![
         state.config.portuale_bin.clone(),
         "emerge".to_owned(),
@@ -627,11 +651,13 @@ pub(crate) async fn depclean_preview(
         "--json".to_owned(),
     ];
     argv.extend(atoms.iter().cloned());
-    let out = state
-        .cache
-        .lookup_fresh(DEPCLEAN_NS, &argv, READ_TIMEOUT_MS)
-        .await
-        .map_err(DepcleanError::Spawn)?;
+    argv
+}
+
+fn depclean_outcome(
+    result: crate::cache::ReadResult,
+) -> Result<(Vec<pretend::Removal>, Vec<String>), DepcleanError> {
+    let out = result.map_err(DepcleanError::Spawn)?;
     if out.exit != 0 {
         return Err(DepcleanError::Failed {
             exit: out.exit,

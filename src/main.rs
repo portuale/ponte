@@ -8,6 +8,7 @@ async fn main() {
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let state = AppState::new(config.clone(), jobs);
     state.start_watcher();
+    state.start_eager();
     ponte_daemon::pages_ops::warm_default_plan(&state);
     let listener = tokio::net::TcpListener::bind(&config.listen)
         .await

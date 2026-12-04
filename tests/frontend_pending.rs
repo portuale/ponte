@@ -1,0 +1,154 @@
+//! Pages that read through the cache show "calcolo in corso" with the
+//! elapsed time and the last stderr line instead of blocking (backlog
+//! P23): Installati, Scopri (rows and detail preview) and the depclean
+//! preview. The backends are stubs that write to stderr and sleep.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+fn write_exec(path: &PathBuf, body: &str) {
+    std::fs::write(path, body).expect("write stub");
+    let mut perms = std::fs::metadata(path).expect("meta").permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(path, perms).expect("chmod");
+}
+
+/// Boot the app with a slow `portuale` and a slow `sestante`. `slow_secs`
+/// is how long they take; the eix cache file exists.
+async fn setup(slow_secs: u32) -> (String, PathBuf) {
+    let dir = std::env::temp_dir().join(format!(
+        "ponte-pending-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let stub =
+        format!("#!/bin/bash\necho '[gentoo] Local <copy>' >&2\nsleep {slow_secs}\necho '{{}}'\n");
+    let portuale = dir.join("portuale");
+    let sestante = dir.join("sestante");
+    write_exec(&portuale, &stub);
+    write_exec(&sestante, &stub);
+    let eix = dir.join("portage.eix");
+    std::fs::write(&eix, "x").unwrap();
+    // SAFETY: only this test binary's tests call it, all with the same value.
+    unsafe { std::env::set_var("PONTE_EIX_CACHE", &eix) };
+    let config = Config {
+        listen: "127.0.0.1:0".to_owned(),
+        portuale_bin: portuale.to_string_lossy().into_owned(),
+        sestante_bin: sestante.to_string_lossy().into_owned(),
+        max_jobs: 1,
+        job_dir: dir.join("jobs").to_string_lossy().into_owned(),
+        world_file: dir.join("world"),
+        use_file: dir.join("package.use"),
+        keywords_file: dir.join("package.keywords"),
+        mask_file: dir.join("package.mask"),
+        unmask_file: dir.join("package.unmask"),
+        make_conf: dir.join("make.conf"),
+        log_dir: dir.join("log"),
+    };
+    let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::new(config, jobs);
+    tokio::spawn(async move {
+        axum::serve(listener, app(state)).await.unwrap();
+    });
+    (format!("127.0.0.1:{}", addr.port()), dir)
+}
+
+async fn get(host: &str, path: &str) -> String {
+    let mut stream = tokio::net::TcpStream::connect(host).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .unwrap();
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
+/// Assert the answer is the pending block polling `url`, within a second or
+/// so of the 1.5 s wait, not after the whole 4 s computation.
+fn assert_pending(body: &str, url: &str) {
+    assert!(body.contains("Calcolo in corso"), "{body}");
+    assert!(body.contains("In corso da"), "{body}");
+    assert!(body.contains("[gentoo] Local &#60;copy&#62;"), "{body}");
+    assert!(
+        body.contains(&format!("hx-get=\"{url}\"")),
+        "expected {url} in {body}"
+    );
+    assert!(body.contains("hx-trigger=\"load delay:1s\""), "{body}");
+}
+
+#[tokio::test]
+async fn installed_rows_show_progress_instead_of_blocking() {
+    let (host, _dir) = setup(4).await;
+    let t = std::time::Instant::now();
+    let body = get(&host, "/fragments/installed-rows").await;
+    assert!(t.elapsed() < Duration::from_secs(3), "did not block");
+    assert_pending(&body, "/fragments/installed-rows");
+    assert!(body.contains("<tr class=\"ops-progress\""), "{body}");
+    assert!(body.contains("colspan=\"8\""), "{body}");
+}
+
+#[tokio::test]
+async fn search_rows_show_progress_and_keep_the_query() {
+    let (host, _dir) = setup(4).await;
+    let body = get(&host, "/fragments/search-rows?q=a%20b&installed_only=true").await;
+    assert_pending(
+        &body,
+        "/fragments/search-rows?q=a%20b&#38;installed_only=true&#38;limit=50",
+    );
+}
+
+#[tokio::test]
+async fn depclean_preview_shows_progress() {
+    let (host, _dir) = setup(4).await;
+    let body = get(&host, "/fragments/depclean-preview?atoms=sys-apps%2Fold").await;
+    assert_pending(&body, "/fragments/depclean-preview?atoms=sys-apps%2Fold");
+    assert!(body.starts_with("HTTP/1.1 200"), "{body}");
+}
+
+#[tokio::test]
+async fn package_detail_preview_shows_progress_while_the_rest_renders() {
+    let (host, dir) = setup(4).await;
+    // A fast sestante answering the exact search; the slow portuale
+    // (the `emerge --pretend` preview) is the one that is pending.
+    let eix = r#"{"category":"app-shells","name":"bash","description":"Bourne-Again SHell","versions":[{"version":"5.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false}],"installed":[{"version":"5.1","slot":"0"}]}"#;
+    write_exec(
+        &dir.join("sestante"),
+        &format!("#!/bin/bash\ncase \"$1\" in eix) echo '{eix}';; *) echo amd64;; esac\n"),
+    );
+    write_exec(
+        &dir.join("portuale"),
+        "#!/bin/bash\n[ \"$1\" = portageq ] && { echo amd64; exit 0; }\necho '[gentoo] Local <copy>' >&2\nsleep 4\necho '{}'\n",
+    );
+    let t = std::time::Instant::now();
+    let body = get(&host, "/fragments/package-detail?cp=app-shells%2Fbash").await;
+    assert!(t.elapsed() < Duration::from_secs(3), "did not block");
+    assert!(body.contains("Bourne-Again SHell"), "{body}");
+    assert!(body.contains("Calcolo in corso"), "{body}");
+    assert!(
+        body.contains("hx-get=\"/fragments/package-detail?cp=app-shells%2Fbash\""),
+        "{body}"
+    );
+    assert!(body.contains("hx-target=\"#detail\""), "{body}");
+}
+
+#[tokio::test]
+async fn pending_resolves_once_the_computation_finishes() {
+    let (host, _dir) = setup(2).await;
+    let first = get(&host, "/fragments/installed-rows").await;
+    assert!(first.contains("Calcolo in corso"), "{first}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let later = get(&host, "/fragments/installed-rows").await;
+    assert!(!later.contains("Calcolo in corso"), "{later}");
+}

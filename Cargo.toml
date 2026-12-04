@@ -45,3 +45,5 @@ rustls-pki-types = { version = "1", features = ["std"] }
 [dev-dependencies]
 # Test-only: certificates generated on the fly for the mTLS tests.
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+# Test-only: `tokio::time::pause` for the deterministic eager-refresh tests.
+tokio = { version = "1", features = ["test-util"] }

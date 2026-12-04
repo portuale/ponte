@@ -30,18 +30,45 @@ pub(crate) fn world_set(state: &AppState) -> HashSet<String> {
 /// `portuale emerge --pretend --json <atom>`: one display line per merge
 /// entry (`N`/`U`/`R` as in emerge), or a human-readable reason.
 pub(crate) async fn pretend_preview(state: &AppState, atom: &str) -> Result<Vec<String>, String> {
-    let argv = vec![
+    let result = state
+        .cache
+        .lookup_fresh("preview", &preview_argv(state, atom), api::READ_TIMEOUT_MS)
+        .await;
+    preview_lines(result)
+}
+
+/// Like [`pretend_preview`] for the detail panel: waits at most `wait`,
+/// then hands back the [`crate::cache::View`] of the running computation so
+/// the panel can show the progress (backlog P23).
+pub(crate) async fn pretend_preview_ready(
+    state: &AppState,
+    atom: &str,
+    wait: std::time::Duration,
+) -> Result<Result<Vec<String>, String>, crate::cache::View> {
+    state
+        .cache
+        .lookup_ready(
+            "preview",
+            &preview_argv(state, atom),
+            api::READ_TIMEOUT_MS,
+            wait,
+        )
+        .await
+        .map(preview_lines)
+}
+
+fn preview_argv(state: &AppState, atom: &str) -> Vec<String> {
+    vec![
         state.config.portuale_bin.clone(),
         "emerge".to_owned(),
         "--pretend".to_owned(),
         "--json".to_owned(),
         atom.to_owned(),
-    ];
-    let out = state
-        .cache
-        .lookup_fresh("preview", &argv, api::READ_TIMEOUT_MS)
-        .await
-        .map_err(|e| format!("anteprima non disponibile: {e}"))?;
+    ]
+}
+
+fn preview_lines(result: crate::cache::ReadResult) -> Result<Vec<String>, String> {
+    let out = result.map_err(|e| format!("anteprima non disponibile: {e}"))?;
     if out.exit != 0 {
         return Err(format!("anteprima fallita (exit {})", out.exit));
     }

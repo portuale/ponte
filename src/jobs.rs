@@ -134,6 +134,13 @@ impl JobManager {
         *self.on_finish.lock().expect("hook lock") = Some(std::sync::Arc::new(hook));
     }
 
+    /// A write job is running or waiting to run (the eager cache refresh
+    /// stays off meanwhile, backlog P23).
+    pub fn is_active(&self) -> bool {
+        let inner = self.inner.lock().expect("jobs lock");
+        inner.running > 0 || !inner.queue.is_empty()
+    }
+
     pub(crate) fn now_secs() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -612,6 +619,17 @@ mod tests {
         assert!(manager.cancel(&id));
         let job = wait_terminal(&manager, &id).await;
         assert_eq!(job.status, Status::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn is_active_while_a_job_runs_and_not_after() {
+        let (manager, _) = manager();
+        assert!(!manager.is_active());
+        let id = manager.create("install", s(&["sleep", "30"]));
+        assert!(manager.is_active());
+        assert!(manager.cancel(&id));
+        wait_terminal(&manager, &id).await;
+        assert!(!manager.is_active());
     }
 
     #[tokio::test]

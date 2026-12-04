@@ -322,7 +322,7 @@ type Plan = (Vec<pretend::Entry>, Vec<pretend::SlotConflict>);
 pub(crate) const PLAN_NS: &str = "updates-plan";
 /// How long a request waits for a never-computed plan before answering
 /// with "calcolo in corso" and letting the page poll.
-const PLAN_WAIT: Duration = Duration::from_millis(1500);
+pub(crate) const PLAN_WAIT: Duration = Duration::from_millis(1500);
 
 /// `emerge -puDN [options] [extra] @world` (the pinned plan argv).
 fn plan_tail(opts: &UpdateOpts) -> Vec<String> {
@@ -356,6 +356,8 @@ pub fn warm_default_plan(state: &AppState) {
     let state = state.clone();
     tokio::spawn(async move {
         let argv = plan_argv(&state, &plan_tail(&UpdateOpts::default()));
+        // The default plan is recomputed after every change (backlog P23).
+        state.cache.pin(PLAN_NS, &argv, api::READ_TIMEOUT_MS);
         state
             .cache
             .lookup(PLAN_NS, &argv, api::READ_TIMEOUT_MS, Duration::ZERO, false)
@@ -383,7 +385,7 @@ fn plan_view_error(message: String, oob: bool) -> PlanView {
 }
 
 /// Text and bar for a running computation (empty when nothing runs).
-fn progress_parts(view: &cache::View) -> (String, Option<u32>) {
+pub(crate) fn progress_parts(view: &cache::View) -> (String, Option<u32>) {
     if !view.computing {
         return (String::new(), None);
     }
@@ -398,7 +400,7 @@ fn progress_parts(view: &cache::View) -> (String, Option<u32>) {
 }
 
 /// Last stderr line of a running computation (empty when nothing runs).
-fn stderr_line_of(view: &cache::View) -> String {
+pub(crate) fn stderr_line_of(view: &cache::View) -> String {
     if view.computing {
         view.stderr_line.clone().unwrap_or_default()
     } else {

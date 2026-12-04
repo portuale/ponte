@@ -58,6 +58,18 @@ impl AppState {
         }
     }
 
+    /// Recompute the hot reads in the background after every invalidation,
+    /// never while a write job runs (backlog P23). `PONTE_EAGER_REFRESH=0`
+    /// turns it off. Tests do not call it. Needs a tokio runtime.
+    pub fn start_eager(&self) {
+        if std::env::var("PONTE_EAGER_REFRESH").is_ok_and(|v| v.trim() == "0") {
+            return;
+        }
+        let jobs = self.jobs.clone();
+        self.cache
+            .spawn_eager(cache::EagerConfig::default(), move || jobs.is_active());
+    }
+
     /// Invalidate the read cache whenever the VDB, world, `/etc/portage`,
     /// the eix cache or the repo timestamp change. Needs a tokio runtime.
     pub fn start_watcher(&self) {

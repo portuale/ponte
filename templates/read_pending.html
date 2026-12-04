@@ -1,0 +1,3 @@
+{% if row %}<tr class="ops-progress" role="status" aria-busy="true" hx-get="{{ url }}" hx-trigger="load delay:1s" hx-target="{{ target }}" hx-swap="{{ swap }}"><td colspan="{{ cols }}">{% include "read_pending_text.html" %}</td></tr>
+{% else %}<div class="ops-progress" role="status" aria-busy="true" hx-get="{{ url }}" hx-trigger="load delay:1s" hx-target="{{ target }}" hx-swap="{{ swap }}">{% include "read_pending_text.html" %}</div>
+{% endif %}

@@ -21,6 +21,7 @@ use axum::{
     routing::get,
 };
 
+use crate::pages_ops::PLAN_WAIT as PAGE_WAIT;
 use crate::{AppState, api, cli, eix, pretend, validate};
 
 // Portage: no CLI here renders HTML; the argv pins below mirror `api.rs`
@@ -149,6 +150,63 @@ pub(crate) fn eix_cache_error(state: &AppState) -> Option<String> {
 
 // Fragments.
 
+/// Where the "calcolo in corso" block sits, which decides its markup and
+/// how the polling request replaces it.
+enum PendingKind {
+    /// A table row spanning `cols` columns, replaced by the rows.
+    Row(usize),
+    /// A block replaced by the content it stands for.
+    Block,
+    /// A block inside the `#detail` panel, which is swapped as a whole.
+    Detail,
+}
+
+#[derive(Template)]
+#[template(path = "read_pending.html")]
+struct ReadPendingTpl {
+    row: bool,
+    cols: usize,
+    url: String,
+    target: &'static str,
+    swap: &'static str,
+    progress: String,
+    stderr_line: String,
+}
+
+/// Percent-encode a query value (RFC 3986 unreserved characters stay).
+fn url_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(b));
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// "In calcolo… N s · ultima riga di stderr" for a read that is not ready
+/// yet, polling `url` every second (the same scheme as the plan fragment,
+/// backlog P23). Without JS the link reloads the page.
+fn pending_html(view: &crate::cache::View, url: String, kind: PendingKind) -> String {
+    let (row, cols, target, swap) = match kind {
+        PendingKind::Row(cols) => (true, cols, "this", "outerHTML"),
+        PendingKind::Block => (false, 0, "this", "outerHTML"),
+        PendingKind::Detail => (false, 0, "#detail", "innerHTML"),
+    };
+    render_html(ReadPendingTpl {
+        row,
+        cols,
+        url,
+        target,
+        swap,
+        progress: crate::pages_ops::progress_parts(view).0,
+        stderr_line: crate::pages_ops::stderr_line_of(view),
+    })
+}
+
 #[derive(Template)]
 #[template(path = "search_rows.html")]
 struct SearchRowsTpl {
@@ -229,11 +287,18 @@ async fn render_search_rows(
     ];
     let out = match state
         .cache
-        .lookup_fresh("search", &argv, api::READ_TIMEOUT_MS)
+        .lookup_ready("search", &argv, api::READ_TIMEOUT_MS, PAGE_WAIT)
         .await
     {
-        Ok(out) => out,
-        Err(e) => return search_error(format!("backend non disponibile: {e}")),
+        Ok(Ok(out)) => out,
+        Ok(Err(e)) => return search_error(format!("backend non disponibile: {e}")),
+        Err(view) => {
+            let url = format!(
+                "/fragments/search-rows?q={}&installed_only={installed_only}&limit={limit}",
+                url_encode(q)
+            );
+            return pending_html(&view, url, PendingKind::Row(4));
+        }
     };
     if out.exit != 0 {
         return search_error(format!("eix fallito (exit {})", out.exit));
@@ -284,6 +349,8 @@ struct PackageDetailTpl {
     has_preview: bool,
     preview: Vec<String>,
     preview_error: String,
+    /// "Calcolo in corso" block replacing the preview while it computes.
+    preview_pending: String,
 }
 
 /// Detail panel: always renders the Installa/Rimuovi plain `POST` forms
@@ -304,6 +371,7 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         has_preview: false,
         preview: Vec::new(),
         preview_error: String::new(),
+        preview_pending: String::new(),
     };
     if let Err(e) = validate::validate_atom(cp) {
         tpl.has_error = true;
@@ -339,12 +407,16 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
             tpl.versions = d.available_versions.join(", ");
             tpl.is_installed = d.installed_version.is_some();
             tpl.installed = d.installed_version.unwrap_or_else(|| "—".to_owned());
-            match crate::catalog::pretend_preview(state, cp).await {
-                Ok(lines) => {
+            match crate::catalog::pretend_preview_ready(state, cp, PAGE_WAIT).await {
+                Ok(Ok(lines)) => {
                     tpl.has_preview = true;
                     tpl.preview = lines;
                 }
-                Err(e) => tpl.preview_error = e,
+                Ok(Err(e)) => tpl.preview_error = e,
+                Err(view) => {
+                    let url = format!("/fragments/package-detail?cp={}", url_encode(cp));
+                    tpl.preview_pending = pending_html(&view, url, PendingKind::Detail);
+                }
             }
         }
         Err(e) => {
@@ -481,29 +553,13 @@ struct InstalledRow {
 
 /// Slot/repo and merge dates for the extra columns, each read through the
 /// cache. A failing tool leaves its columns empty: the table still shows.
-async fn installed_extras(
-    state: &AppState,
+fn installed_extras(
+    slots: crate::cache::ReadResult,
+    merges: crate::cache::ReadResult,
 ) -> (
     HashMap<String, crate::installed::SlotRepo>,
     HashMap<String, u64>,
 ) {
-    let argv = |args: &[&str]| -> Vec<String> {
-        std::iter::once(state.config.sestante_bin.clone())
-            .chain(args.iter().map(|a| (*a).to_owned()))
-            .collect()
-    };
-    let (qlist, qlop) = (
-        argv(crate::installed::QLIST_ARGS),
-        argv(crate::installed::QLOP_ARGS),
-    );
-    let (slots, merges) = tokio::join!(
-        state
-            .cache
-            .lookup_fresh("installed-slots", &qlist, api::READ_TIMEOUT_MS),
-        state
-            .cache
-            .lookup_fresh("installed-merges", &qlop, api::READ_TIMEOUT_MS),
-    );
     let ok = |r: crate::cache::ReadResult| r.ok().filter(|o| o.exit == 0).map(|o| o.stdout);
     (
         ok(slots)
@@ -530,11 +586,32 @@ async fn render_installed_rows(state: &AppState) -> String {
         "--json".to_owned(),
         "--installed".to_owned(),
     ];
-    let out = match state
-        .cache
-        .lookup_fresh("installed", &argv, api::READ_TIMEOUT_MS)
-        .await
-    {
+    let sestante = |args: &[&str]| -> Vec<String> {
+        std::iter::once(state.config.sestante_bin.clone())
+            .chain(args.iter().map(|a| (*a).to_owned()))
+            .collect()
+    };
+    let (qlist, qlop) = (
+        sestante(crate::installed::QLIST_ARGS),
+        sestante(crate::installed::QLOP_ARGS),
+    );
+    let cache = &state.cache;
+    let (main, slots, merges) = tokio::join!(
+        cache.lookup_ready("installed", &argv, api::READ_TIMEOUT_MS, PAGE_WAIT),
+        cache.lookup_ready("installed-slots", &qlist, api::READ_TIMEOUT_MS, PAGE_WAIT),
+        cache.lookup_ready("installed-merges", &qlop, api::READ_TIMEOUT_MS, PAGE_WAIT),
+    );
+    let (out, slots, merges) = match (main, slots, merges) {
+        (Ok(out), Ok(slots), Ok(merges)) => (out, slots, merges),
+        (Err(view), ..) | (_, Err(view), _) | (.., Err(view)) => {
+            return pending_html(
+                &view,
+                "/fragments/installed-rows".to_owned(),
+                PendingKind::Row(8),
+            );
+        }
+    };
+    let out = match out {
         Ok(out) => out,
         Err(e) => {
             return render_html(InstalledRowsTpl {
@@ -552,7 +629,7 @@ async fn render_installed_rows(state: &AppState) -> String {
         });
     }
     let world = crate::catalog::world_set(state);
-    let (slots, merges) = installed_extras(state).await;
+    let (slots, merges) = installed_extras(slots, merges);
     match eix::parse_search(&out.stdout) {
         Ok(items) => render_html(InstalledRowsTpl {
             // One row per installed version (several slots of one package
@@ -630,20 +707,27 @@ async fn render_depclean_preview(state: &AppState, raw_atoms: &str) -> String {
         Ok(atoms) => atoms,
         Err(e) => return render_html(fail(e)),
     };
-    match api::depclean_preview(state, &atoms).await {
-        Ok((removal, preserved)) => render_html(DepcleanPreviewTpl {
+    match api::depclean_preview_ready(state, &atoms, PAGE_WAIT).await {
+        Err(view) => {
+            let url = format!(
+                "/fragments/depclean-preview?atoms={}",
+                url_encode(&atoms.join(" "))
+            );
+            pending_html(&view, url, PendingKind::Block)
+        }
+        Ok(Ok((removal, preserved))) => render_html(DepcleanPreviewTpl {
             error: String::new(),
             removal,
             preserved,
             atoms: atoms.join(" "),
         }),
-        Err(api::DepcleanError::Spawn(e)) => {
+        Ok(Err(api::DepcleanError::Spawn(e))) => {
             render_html(fail(format!("backend non disponibile: {e}")))
         }
-        Err(api::DepcleanError::Failed { exit, .. }) => {
+        Ok(Err(api::DepcleanError::Failed { exit, .. })) => {
             render_html(fail(format!("depclean --pretend fallito (exit {exit})")))
         }
-        Err(api::DepcleanError::Parse(e)) => {
+        Ok(Err(api::DepcleanError::Parse(e))) => {
             render_html(fail(format!("output depclean illeggibile: {e}")))
         }
     }
