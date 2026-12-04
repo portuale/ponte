@@ -33,6 +33,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file or directory |
 | `PONTE_UNMASK_FILE` | `/etc/portage/package.unmask` | package.unmask file or directory |
 | `PONTE_MAKE_CONF` | `/etc/portage/make.conf` | make.conf file or `make.conf/` directory |
+| `PONTE_MAKE_PROFILE` | `/etc/portage/make.profile` | symlink to the active Portage profile (read, never followed by a process) |
 | `PONTE_LOG_DIR` | `/var/log/portage` | Portage log dir: build logs `*.log` and `elog/<cat>/` (page `/logs`) |
 | `PONTE_EAGER_REFRESH` | `1` | `0` turns off the eager recompute of the hot cache entries after a change (2 s quiet period, never while a write job is queued or running); reads are then recomputed on the next visit |
 | `PONTE_AGENT_SOCKET` | non impostato | socket Unix del `portuale-agent` (client P19, non ancora collegato a job e pagine) |

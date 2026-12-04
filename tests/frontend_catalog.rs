@@ -72,6 +72,7 @@ async fn boot() -> String {
         mask_file: d.dir.join("package.mask"),
         unmask_file: d.dir.join("package.unmask"),
         make_conf: d.dir.join("make.conf"),
+        make_profile: d.dir.join("make.profile"),
         log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);

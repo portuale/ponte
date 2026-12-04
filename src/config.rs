@@ -43,6 +43,8 @@ pub struct Config {
     pub unmask_file: PathBuf,
     /// `make.conf` file or directory (`/etc/portage/make.conf`).
     pub make_conf: PathBuf,
+    /// `make.profile` symlink (`/etc/portage/make.profile`).
+    pub make_profile: PathBuf,
     /// Portage log directory (`/var/log/portage`): build logs `*.log` and
     /// the `elog/<category>/` tree.
     pub log_dir: PathBuf,
@@ -125,6 +127,7 @@ impl Config {
             mask_file: path_or("PONTE_MASK_FILE", "/etc/portage/package.mask"),
             unmask_file: path_or("PONTE_UNMASK_FILE", "/etc/portage/package.unmask"),
             make_conf: path_or("PONTE_MAKE_CONF", "/etc/portage/make.conf"),
+            make_profile: path_or("PONTE_MAKE_PROFILE", "/etc/portage/make.profile"),
             log_dir: path_or("PONTE_LOG_DIR", "/var/log/portage"),
         }
     }
@@ -170,6 +173,7 @@ mod tests {
         "PONTE_MASK_FILE",
         "PONTE_UNMASK_FILE",
         "PONTE_MAKE_CONF",
+        "PONTE_MAKE_PROFILE",
         "PONTE_LOG_DIR",
         "PONTE_AGENT_SOCKET",
         "PONTE_AGENT_ADDR",
@@ -240,6 +244,7 @@ mod tests {
             PathBuf::from("/etc/portage/package.unmask")
         );
         assert_eq!(cfg.make_conf, PathBuf::from("/etc/portage/make.conf"));
+        assert_eq!(cfg.make_profile, PathBuf::from("/etc/portage/make.profile"));
         assert_eq!(cfg.log_dir, PathBuf::from("/var/log/portage"));
     }
 
@@ -273,6 +278,7 @@ mod tests {
             env::set_var("PONTE_MASK_FILE", "/tmp/package.mask");
             env::set_var("PONTE_UNMASK_FILE", "/tmp/package.unmask");
             env::set_var("PONTE_MAKE_CONF", "/tmp/make.conf");
+            env::set_var("PONTE_MAKE_PROFILE", "/tmp/make.profile");
             env::set_var("PONTE_LOG_DIR", "/tmp/logs");
         }
         let cfg = Config::from_env();
@@ -286,6 +292,7 @@ mod tests {
         assert_eq!(cfg.mask_file, PathBuf::from("/tmp/package.mask"));
         assert_eq!(cfg.unmask_file, PathBuf::from("/tmp/package.unmask"));
         assert_eq!(cfg.make_conf, PathBuf::from("/tmp/make.conf"));
+        assert_eq!(cfg.make_profile, PathBuf::from("/tmp/make.profile"));
     }
 
     #[test]

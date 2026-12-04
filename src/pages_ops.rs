@@ -998,6 +998,15 @@ struct MakeConfRow {
     hidden: bool,
 }
 
+/// One effective value of the make.conf tab.
+struct EffectiveRow {
+    name: String,
+    value: String,
+    hidden: bool,
+    /// Where the value comes from, in Italian.
+    origin: &'static str,
+}
+
 struct NewsRow {
     id: u64,
     date: String,
@@ -1052,6 +1061,13 @@ struct ConfigPage {
     make_conf_is_dir: bool,
     make_conf_present: bool,
     make_conf_path: String,
+    profile_name: String,
+    profile_target: String,
+    profile_found: bool,
+    make_profile_path: String,
+    effective_rows: Vec<EffectiveRow>,
+    /// 0 = values shown, 1 = not available, 2 = still computing.
+    effective_state: u8,
     news_available: bool,
     news: Vec<NewsRow>,
     cfg_files: Vec<CfgFile>,
@@ -1295,6 +1311,32 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
     let unmask_rows = config_line_rows(unmask_lines);
     let (make_conf_present, make_conf_vars) =
         api::read_make_conf_vars(&state.config.make_conf).unwrap_or((false, Vec::new()));
+    let (effective_rows, effective_state) = if section == Section::MakeConf {
+        match crate::profile::effective_ready(state, &make_conf_vars, PLAN_WAIT).await {
+            Ok(Some(rows)) => (
+                rows.into_iter()
+                    .map(|e| EffectiveRow {
+                        origin: if !e.from_make_conf {
+                            "dal profilo/ambiente"
+                        } else if e.matches_make_conf {
+                            "make.conf"
+                        } else {
+                            "make.conf, combinato con profilo/ambiente"
+                        },
+                        name: e.name,
+                        value: e.value,
+                        hidden: e.hidden,
+                    })
+                    .collect(),
+                0,
+            ),
+            Ok(None) => (Vec::new(), 1),
+            Err(_) => (Vec::new(), 2),
+        }
+    } else {
+        (Vec::new(), 1)
+    };
+    let profile = crate::profile::read_profile(&state.config.make_profile);
     let make_conf_rows = make_conf_vars
         .into_iter()
         .map(|v| MakeConfRow {
@@ -1339,6 +1381,12 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
         make_conf_is_dir: state.config.make_conf.is_dir(),
         make_conf_present,
         make_conf_path: state.config.make_conf.to_string_lossy().into_owned(),
+        profile_found: profile.is_some(),
+        profile_name: profile.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
+        profile_target: profile.map(|p| p.target).unwrap_or_default(),
+        make_profile_path: state.config.make_profile.to_string_lossy().into_owned(),
+        effective_rows,
+        effective_state,
         news_available,
         news,
         cfg_files: if section == Section::Files {

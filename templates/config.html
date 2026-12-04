@@ -147,6 +147,33 @@
 {% if make_conf_on %}
 <section class="plain" aria-label="make.conf">
 <h2>make.conf</h2>
+<div class="card">
+<h3>Profilo attivo</h3>
+{% if profile_found %}
+<p><span class="mono"><strong>{{ profile_name }}</strong></span> <span class="muted mono">{{ profile_target }}</span></p>
+{% else %}
+<p class="muted">profilo non rilevato (<span class="mono">{{ make_profile_path }}</span> manca o non è un link).</p>
+{% endif %}
+</div>
+<h3>Valori effettivi</h3>
+{% if effective_state == 0 %}
+<p class="muted">Valori visti da Portage (<code class="mono">portageq envvar</code>), in sola lettura; i segreti sono nascosti.</p>
+<div class="card">
+<table class="pkg">
+<thead><tr><th>Variabile</th><th>Valore effettivo</th><th>Origine</th></tr></thead>
+<tbody>
+{% for e in effective_rows %}
+<tr><td class="mono">{{ e.name }}</td><td class="mono{% if e.hidden %} muted{% endif %}">{{ e.value }}</td><td class="muted">{{ e.origin }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else if effective_state == 2 %}
+<p class="muted" role="status">Valori effettivi in calcolo: ricarica la pagina tra qualche secondo.</p>
+{% else %}
+<p class="muted" role="status">valori effettivi non disponibili.</p>
+{% endif %}
+<h3>File</h3>
 <p class="muted">Variabili di <span class="mono">{{ make_conf_path }}</span>, in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti.</p>
 {% if make_conf_present %}
 {% if make_conf_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}

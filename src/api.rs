@@ -972,7 +972,7 @@ pub(crate) const HIDDEN_VALUE: &str = "••• nascosto";
 /// `_`-separated word, so `API_KEY` is hidden but `ACCEPT_KEYWORDS` is not.
 const SECRET_NAME_PARTS: &[&str] = &["PASSWORD", "PASSWD", "TOKEN", "SECRET", "KEY", "KEYS"];
 
-fn is_secret_var(name: &str) -> bool {
+pub(crate) fn is_secret_var(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     upper.split('_').any(|w| SECRET_NAME_PARTS.contains(&w))
         || upper.starts_with("PASSWORD")
@@ -1098,12 +1098,16 @@ pub(crate) fn read_make_conf_vars(
     Ok((true, vars))
 }
 
-/// `GET /api/v1/config/make-conf` → `{ path, present, variables }`. Secret
+/// `GET /api/v1/config/make-conf` → `{ path, present, variables, profile,
+/// effective_available, effective }`. Secret
 /// values are replaced before serialization, so they never reach the wire.
 async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let path = &state.config.make_conf;
     match read_make_conf_vars(path) {
         Ok((present, variables)) => {
+            let effective = crate::profile::effective_fresh(&state, &variables).await;
+            let profile = crate::profile::read_profile(&state.config.make_profile)
+                .map(|p| json!({ "name": p.name, "target": p.target }));
             let variables: Vec<Value> = variables
                 .into_iter()
                 .map(|v| {
@@ -1121,6 +1125,15 @@ async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Jso
                     "path": path.to_string_lossy(),
                     "present": present,
                     "variables": variables,
+                    "profile": profile,
+                    "effective_available": effective.is_some(),
+                    "effective": effective.unwrap_or_default().into_iter().map(|e| json!({
+                        "name": e.name,
+                        "value": e.value,
+                        "hidden": e.hidden,
+                        "from_make_conf": e.from_make_conf,
+                        "matches_make_conf": e.matches_make_conf,
+                    })).collect::<Vec<_>>(),
                 })),
             )
         }

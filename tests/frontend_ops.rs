@@ -32,6 +32,7 @@ const KEYS: &[&str] = &[
     "PONTE_MASK_FILE",
     "PONTE_UNMASK_FILE",
     "PONTE_MAKE_CONF",
+    "PONTE_MAKE_PROFILE",
     "PONTE_CONFIG_PROTECT",
     "PONTE_VDB_DIR",
     "PONTE_PORTAGE_DIR",
@@ -89,7 +90,11 @@ async fn setup() -> TestApp {
     let stub = format!(
         r#"#!/bin/bash
 echo "$@" >> "{dir}/argv.log"
-if [[ -f "{dir}/conflict.json" && "$*" == *--json* ]]; then cat "{dir}/conflict.json"; exit 1
+if [[ "$1 $2 $3" == "portageq envvar -v" ]]; then
+  if [[ -f "{dir}/portageq.fail" ]]; then echo "portageq boom" >&2; exit 2; fi
+  # Like the real portageq: exit 1 when a variable is empty, all printed.
+  printf '%s\n' "ARCH=amd64" "CFLAGS='-O2 -pipe'" "MAKEOPTS='-j4'" "USE='alsa dbus'" "PORTAGE_BINHOST=''" "GENTOO_MIRRORS=http://mirror.invalid"; exit 1
+elif [[ -f "{dir}/conflict.json" && "$*" == *--json* ]]; then cat "{dir}/conflict.json"; exit 1
 elif [[ -f "{dir}/progress.flag" && "$*" == *--json* ]]; then
   printf '%s\n' '{{"ev":"progress","phase":"resolve","nodes":1240,"deps":3870,"restarts":2,"max_restarts":20,"elapsed_ms":8200}}' >&"$PORTUALE_EVENT_FD"; echo '[gentoo] Local copy of remote index' >&2; sleep 5; cat "{dir}/fixture.json"
 elif [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then
@@ -144,6 +149,10 @@ fi
             dir.join("package.unmask").to_str().unwrap(),
         );
         std::env::set_var("PONTE_MAKE_CONF", dir.join("make.conf").to_str().unwrap());
+        std::env::set_var(
+            "PONTE_MAKE_PROFILE",
+            dir.join("make.profile").to_str().unwrap(),
+        );
         std::env::set_var("PONTE_CONFIG_PROTECT", dir.join("etc").to_str().unwrap());
         // Hermetic read-cache watcher: never look at the host's VDB.
         std::env::set_var("PONTE_VDB_DIR", dir.join("vdb").to_str().unwrap());
@@ -1405,5 +1414,69 @@ async fn depclean_api_pretend_lists_removals_and_takes_atoms() {
         argv_log(&t).contains("--depclean --pretend --json sys-apps/old"),
         "{}",
         argv_log(&t)
+    );
+}
+
+#[tokio::test]
+async fn config_make_conf_shows_profile_and_effective_values() {
+    let t = setup().await;
+    let html = get(&t.base, "/config?s=make-conf").await.body;
+    assert!(html.contains("profilo non rilevato"), "{html}");
+    std::os::unix::fs::symlink(
+        "../../var/db/repos/gentoo/profiles/default/linux/amd64/23.0/desktop",
+        t.dir.join("make.profile"),
+    )
+    .unwrap();
+    std::fs::write(
+        t.dir.join("make.conf"),
+        "CFLAGS=\"-O2 -pipe\"\nUSE=\"alsa\"\n",
+    )
+    .unwrap();
+    let html = get(&t.base, "/config?s=make-conf").await.body;
+    assert!(html.contains("default/linux/amd64/23.0/desktop"), "{html}");
+    assert!(
+        html.contains("var/db/repos/gentoo/profiles/default"),
+        "{html}"
+    );
+    assert!(html.contains("Valori effettivi"), "{html}");
+    assert!(html.contains("MAKEOPTS") && html.contains("-j4"), "{html}");
+    assert!(html.contains("http://mirror.invalid"), "{html}");
+    // CFLAGS equal to make.conf, USE combined, MAKEOPTS from profile/env.
+    assert!(
+        html.contains("<td class=\"muted\">make.conf</td>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("make.conf, combinato con profilo/ambiente"),
+        "{html}"
+    );
+    assert!(html.contains("dal profilo/ambiente"), "{html}");
+    // ONE portageq invocation for all variables (cached afterwards).
+    let log = std::fs::read_to_string(t.dir.join("argv.log")).unwrap();
+    let calls: Vec<&str> = log
+        .lines()
+        .filter(|l| l.starts_with("portageq envvar -v"))
+        .collect();
+    assert_eq!(calls.len(), 1, "{log}");
+    assert!(calls[0].contains("ARCH") && calls[0].contains("GENTOO_MIRRORS"));
+}
+
+#[tokio::test]
+async fn config_make_conf_survives_portageq_failure() {
+    let t = setup().await;
+    std::fs::write(t.dir.join("portageq.fail"), "").unwrap();
+    std::os::unix::fs::symlink("/r/profiles/vivo/desktop", t.dir.join("make.profile")).unwrap();
+    std::fs::write(t.dir.join("make.conf"), "CFLAGS=\"-O2\"\n").unwrap();
+    let r = get(&t.base, "/config?s=make-conf").await;
+    assert_eq!(r.status, 200);
+    assert!(
+        r.body.contains("valori effettivi non disponibili"),
+        "{}",
+        r.body
+    );
+    assert!(
+        r.body.contains("vivo/desktop") && r.body.contains("CFLAGS"),
+        "{}",
+        r.body
     );
 }

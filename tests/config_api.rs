@@ -46,6 +46,7 @@ const KEYS: &[&str] = &[
     "PONTE_MASK_FILE",
     "PONTE_UNMASK_FILE",
     "PONTE_MAKE_CONF",
+    "PONTE_MAKE_PROFILE",
     "PATH",
 ];
 
@@ -179,6 +180,10 @@ fi
             dir.join("package.unmask").to_str().unwrap(),
         );
         std::env::set_var("PONTE_MAKE_CONF", dir.join("make.conf").to_str().unwrap());
+        std::env::set_var(
+            "PONTE_MAKE_PROFILE",
+            dir.join("make.profile").to_str().unwrap(),
+        );
         std::fs::write(dir.join("world"), "# test world\nsys-apps/portage\n").expect("world file");
         match news {
             // The stub shadows any system `eselect`; deterministic either way.
@@ -465,6 +470,28 @@ async fn config_unmask_and_make_conf_get() {
     assert!(
         !body.to_string().contains("tok-123"),
         "secret leaked: {body}"
+    );
+}
+
+#[tokio::test]
+async fn config_make_conf_get_reports_profile_and_effective() {
+    let t = setup(NewsStub::Absent).await;
+    let (_, body) = get_json(&t.base, "/api/v1/config/make-conf").await;
+    assert!(body["profile"].is_null(), "{body}");
+    // The generic stub prints no `NAME=value` lines: values unavailable.
+    assert_eq!(body["effective_available"], false);
+    assert_eq!(body["effective"].as_array().unwrap().len(), 0);
+
+    std::os::unix::fs::symlink(
+        "/x/profiles/default/linux/amd64/23.0",
+        t.dir.join("make.profile"),
+    )
+    .unwrap();
+    let (_, body) = get_json(&t.base, "/api/v1/config/make-conf").await;
+    assert_eq!(body["profile"]["name"], "default/linux/amd64/23.0");
+    assert_eq!(
+        body["profile"]["target"],
+        "/x/profiles/default/linux/amd64/23.0"
     );
 }
 

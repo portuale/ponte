@@ -51,6 +51,7 @@ async fn setup(slow_secs: u32) -> (String, PathBuf) {
         mask_file: dir.join("package.mask"),
         unmask_file: dir.join("package.unmask"),
         make_conf: dir.join("make.conf"),
+        make_profile: dir.join("make.profile"),
         log_dir: dir.join("log"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);

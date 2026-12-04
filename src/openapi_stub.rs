@@ -82,7 +82,7 @@ pub const OPENAPI_JSON: &str = r#"{
       "get": {"summary": "Relevant package.unmask lines (?atom=): { atom, lines, present }"}
     },
     "/api/v1/config/make-conf": {
-      "get": {"summary": "make.conf variables (file or make.conf/ directory): { path, present, variables: [{ name, value, file, hidden }] }; secret values are replaced with a placeholder"}
+      "get": {"summary": "make.conf variables (file or make.conf/ directory): { path, present, variables: [{ name, value, file, hidden }], profile: { name, target } | null (make.profile symlink), effective_available, effective: [{ name, value, hidden, from_make_conf, matches_make_conf }] (portageq envvar, fixed variable list) }; secret values are replaced with a placeholder"}
     },
     "/api/v1/jobs": {
       "get": {"summary": "All jobs, oldest first"}

@@ -1,6 +1,6 @@
 # P24 — Configurazione: profilo Portage in sola lettura
 
-Status: open
+Status: done 2026-12-04 (branch main). Residui: P27.
 
 ## Cosa manca
 

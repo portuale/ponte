@@ -32,6 +32,7 @@ async fn spawn_app() -> String {
         mask_file: std::path::PathBuf::from("/nonexistent-package.mask"),
         unmask_file: std::path::PathBuf::from("/nonexistent-package.unmask"),
         make_conf: std::path::PathBuf::from("/nonexistent-make.conf"),
+        make_profile: std::path::PathBuf::from("/nonexistent-make.profile"),
         log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
