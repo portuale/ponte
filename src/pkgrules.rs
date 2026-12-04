@@ -6,8 +6,11 @@
 //! name (`*/*`, `dev-python/foo-*`, `dev-python/py*`, `*/foo`),
 //! `:slot[/subslot]`, `::repo` (matched against the repo of the eix version)
 //! and the version operators `= ~ >= > <= <` (with `=…*` prefix globs).
-//! An atom with a `[use]` part is explicitly ignored: eix gives no USE flags
-//! per version, so applying the line to every version would be wrong.
+//! An atom with a `[use]` part cannot be evaluated: eix gives no USE flags per
+//! version and `equery uses` only the package's flags, not the version's. The
+//! line is not applied; instead the versions it could cover are *uncertain*
+//! (see [`Applicable::uncertain`]) and the badge is not shown for a slot with
+//! an uncertain version newer than the installed one (backlog P34).
 //!
 //! `package.env` is supported only for `ACCEPT_KEYWORDS` (see
 //! [`package_env_keywords`]).
@@ -215,6 +218,8 @@ struct CpRules {
     env_kw: Vec<KwRule>,
     unmask: Vec<Atom>,
     mask: Vec<Atom>,
+    /// Atoms with a `[use]` part from any file (never applied).
+    uncertain: Vec<Atom>,
 }
 
 /// The three files, parsed and indexed by `category/package`.
@@ -232,6 +237,7 @@ pub struct Applicable<'a> {
     env_kw: Vec<&'a KwRule>,
     unmask: Vec<&'a Atom>,
     mask: Vec<&'a Atom>,
+    uncertain: Vec<&'a Atom>,
 }
 
 /// Effective keyword acceptance for one version.
@@ -289,10 +295,14 @@ impl PkgRules {
         let mut rules = PkgRules::default();
         for (seq, line) in keywords.iter().enumerate() {
             let mut words = line.split_whitespace();
-            let Some(atom) = words.next().and_then(Atom::parse).filter(|a| !a.use_dep) else {
+            let Some(atom) = words.next().and_then(Atom::parse) else {
                 continue;
             };
             let slot = rules.slot_for(&atom);
+            if atom.use_dep {
+                slot.uncertain.push(atom);
+                continue;
+            }
             slot.keywords.push(KwRule {
                 seq,
                 atom,
@@ -301,16 +311,13 @@ impl PkgRules {
         }
         for (lines, is_unmask) in [(unmask, true), (mask, false)] {
             for line in lines {
-                let Some(atom) = line
-                    .split_whitespace()
-                    .next()
-                    .and_then(Atom::parse)
-                    .filter(|a| !a.use_dep)
-                else {
+                let Some(atom) = line.split_whitespace().next().and_then(Atom::parse) else {
                     continue;
                 };
                 let slot = rules.slot_for(&atom);
-                if is_unmask {
+                if atom.use_dep {
+                    slot.uncertain.push(atom);
+                } else if is_unmask {
                     slot.unmask.push(atom);
                 } else {
                     slot.mask.push(atom);
@@ -326,9 +333,13 @@ impl PkgRules {
     /// top. A later line wins over an earlier one.
     pub fn with_env_keywords(mut self, env: &[(String, Vec<String>)]) -> Self {
         for (seq, (atom, words)) in env.iter().enumerate() {
-            let Some(atom) = Atom::parse(atom).filter(|a| !a.use_dep) else {
+            let Some(atom) = Atom::parse(atom) else {
                 continue;
             };
+            if atom.use_dep {
+                self.slot_for(&atom).uncertain.push(atom);
+                continue;
+            }
             let mut keywords = vec!["-*".to_owned()];
             keywords.extend(words.iter().cloned());
             self.slot_for(&atom).env_kw.push(KwRule {
@@ -356,6 +367,7 @@ impl PkgRules {
             && self.wild.env_kw.is_empty()
             && self.wild.unmask.is_empty()
             && self.wild.mask.is_empty()
+            && self.wild.uncertain.is_empty()
     }
 
     /// Rules covering the package `cat/pkg` (cheap when there are none).
@@ -374,6 +386,8 @@ impl PkgRules {
                 .extend(set.unmask.iter().filter(|a| a.matches_cp(cat, pkg)));
             ap.mask
                 .extend(set.mask.iter().filter(|a| a.matches_cp(cat, pkg)));
+            ap.uncertain
+                .extend(set.uncertain.iter().filter(|a| a.matches_cp(cat, pkg)));
         }
         ap.keywords.sort_by_key(|r| r.seq);
         ap.env_kw.sort_by_key(|r| r.seq);
@@ -382,6 +396,12 @@ impl PkgRules {
 }
 
 impl Applicable<'_> {
+    /// A `[use]` line of some file could cover `v` (ignoring the USE part):
+    /// whether `v` is masked or keyword-accepted cannot be known.
+    pub fn uncertain(&self, v: &VersionInfo) -> bool {
+        self.uncertain.iter().any(|a| a.matches(v))
+    }
+
     /// Not masked once `package.unmask` / `package.mask` are applied on top
     /// of eix's `masked` (which already covers profile and `package.mask`).
     pub fn visible(&self, v: &VersionInfo) -> bool {
@@ -900,8 +920,10 @@ y1
             &lines(&["app/x[ssl]"]),
             &lines(&["app/x[ssl]", "app/x:0[-ssl]"]),
         );
-        assert!(rules.is_empty(), "{rules:?}");
+        assert!(!rules.is_empty());
         let ap = rules.for_cp("app", "x");
+        assert!(ap.uncertain(&t) && ap.uncertain(&masked));
+        assert!(!rules.for_cp("app", "y").uncertain(&t));
         assert!(!ap.keyword_ok(&t, &amd64(false)), "must not apply to all");
         assert!(!ap.visible(&masked));
         assert!(ap.visible(&vi("1", "0", "amd64", false)));

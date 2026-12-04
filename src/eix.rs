@@ -189,9 +189,18 @@ pub fn slot_upgrades(
     by_slot
         .into_iter()
         .filter_map(|(slot, from)| {
-            let to = available
-                .iter()
-                .filter(|a| slot.is_empty() || base_slot(&a.slot) == slot)
+            let in_slot = || {
+                available
+                    .iter()
+                    .filter(|a| slot.is_empty() || base_slot(&a.slot) == slot)
+            };
+            // A `[use]` rule may mask or accept a newer version: unknowable.
+            if in_slot()
+                .any(|a| vercmp(&a.version, &from) == Ordering::Greater && rules.uncertain(a))
+            {
+                return None;
+            }
+            let to = in_slot()
                 .filter(|a| rules.visible(a) && rules.keyword_ok(a, accept))
                 .map(|a| a.version.as_str())
                 .max_by(|x, y| vercmp(x, y))?;
@@ -538,6 +547,30 @@ mod tests {
         assert_eq!(vercmp("1.0", "1.0.1"), Less);
         assert_eq!(vercmp("5.2_p3", "5.2_p3"), Equal);
         assert_eq!(vercmp("9999", "5.2"), Greater);
+    }
+
+    #[test]
+    fn use_dependency_rules_hide_the_upgrade_of_covered_versions() {
+        let avail = [
+            vi("1.0", "0", "amd64", false),
+            vi("2.0", "0", "amd64", false),
+            vi("3.0", "1", "amd64", false),
+        ];
+        let inst_all = [inst("1.0", "0"), inst("3.0", "1")];
+        let plain = crate::pkgrules::PkgRules::default();
+        assert_eq!(
+            slot_upgrades(&avail, &inst_all, &stable(), &plain.for_cp("app", "x")).len(),
+            1
+        );
+        let l = |s: &str| vec![s.to_owned()];
+        // Mask rule with [use] on 2.0: the upgrade of slot 0 is unknowable.
+        let rules = crate::pkgrules::PkgRules::from_lines(&[], &[], &l("=app/x-2.0[ssl]"));
+        let up = slot_upgrades(&avail, &inst_all, &stable(), &rules.for_cp("app", "x"));
+        assert!(up.is_empty(), "{up:?}");
+        // A rule that covers only older/installed versions changes nothing.
+        let rules = crate::pkgrules::PkgRules::from_lines(&[], &[], &l("<app/x-2.0[ssl]"));
+        let up = slot_upgrades(&avail, &inst_all, &stable(), &rules.for_cp("app", "x"));
+        assert_eq!(up.len(), 1);
     }
 
     #[test]
