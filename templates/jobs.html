@@ -12,7 +12,9 @@
 <td><code>{{ job.argv }}</code></td>
 <td>
 <a href="/queue?job={{ job.id }}">Log</a>
-{% if job.terminal == false %}
+{% if job.cancelling %}
+<span title="Il processo termina quando il pacchetto in corso è completo.">annullamento in corso{{ job.cancel_since }}</span>
+{% else if job.terminal == false %}
 <form method="post" action="/api/v1/jobs/{{ job.id }}/cancel"
       hx-post="/api/v1/jobs/{{ job.id }}/cancel" hx-swap="none">
 <button type="submit">Cancel</button>

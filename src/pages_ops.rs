@@ -663,6 +663,28 @@ fn status_view(s: Status) -> (&'static str, &'static str) {
     }
 }
 
+/// «da 12 s» / «da 3 min» / «da 2 h»: how long ago the cancel was asked.
+pub(crate) fn since_label(since: u64, now: u64) -> String {
+    let d = now.saturating_sub(since);
+    if d < 60 {
+        format!("da {d} s")
+    } else if d < 3600 {
+        format!("da {} min", d / 60)
+    } else {
+        format!("da {} h", d / 3600)
+    }
+}
+
+/// Status badge of a job: a running job being cancelled is shown as such,
+/// not as plain «in esecuzione» (the status itself stays `running`).
+fn job_status_view(job: &Job) -> (&'static str, &'static str) {
+    if job.status == Status::Running && job.cancelling {
+        ("annullamento in corso", "ops-st ops-st-warn")
+    } else {
+        status_view(job.status)
+    }
+}
+
 struct JobItem {
     id: String,
     label: String,
@@ -673,8 +695,12 @@ struct JobItem {
 }
 
 fn job_item(job: &Job, selected: &str) -> JobItem {
-    let (status_label, status_cls) = status_view(job.status);
+    let (status_label, status_cls) = job_status_view(job);
     let meta = match (job.status, job.exit_code) {
+        (Status::Running, _) if job.cancelling => job
+            .cancel_requested_at
+            .map(|at| since_label(at, crate::jobs::JobManager::now_secs()))
+            .unwrap_or_default(),
         (Status::Failed, Some(code)) => format!("{} · exit {code}", fmt_ts(job.created_at)),
         _ => fmt_ts(job.created_at),
     };
@@ -749,14 +775,17 @@ struct QueueJobTpl {
     done: bool,
     failed: bool,
     cancelled: bool,
+    cancelling: bool,
+    cancel_since: String,
     active: bool,
     can_retry: bool,
     config_link: bool,
 }
 
 fn render_queue_job(job: &Job) -> String {
-    let (status_label, status_cls) = status_view(job.status);
+    let (status_label, status_cls) = job_status_view(job);
     let terminal = job.status.is_terminal();
+    let cancelling = job.status == Status::Running && job.cancelling;
     render_html(QueueJobTpl {
         id: job.id.clone(),
         short_id: job.id.chars().take(10).collect(),
@@ -773,6 +802,11 @@ fn render_queue_job(job: &Job) -> String {
         done: job.status == Status::Done,
         failed: job.status == Status::Failed,
         cancelled: job.status == Status::Cancelled,
+        cancelling,
+        cancel_since: job
+            .cancel_requested_at
+            .map(|at| since_label(at, crate::jobs::JobManager::now_secs()))
+            .unwrap_or_default(),
         active: !terminal,
         can_retry: terminal && !job.kind.starts_with("config-") && !job.argv.is_empty(),
         config_link: job.status == Status::Done && job.kind == "update",

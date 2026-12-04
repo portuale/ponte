@@ -1351,9 +1351,10 @@ async fn job_get(
 }
 
 /// `POST /api/v1/jobs/{id}/cancel` → 200 with the id and status; 404 for
-/// unknown ids, 409 when already terminal. Kill is SIGKILL (`Child::kill`;
-/// no `nix` dependency for SIGTERM) — the observable contract is the
-/// `Cancelled` status, not the signal number.
+/// unknown ids, 409 when already terminal. The worker sends SIGINT (^C) and
+/// waits for the process without a time limit: a running job keeps status
+/// `running` with `cancelling: true` until it really exits, then lands on
+/// `cancelled`.
 async fn job_cancel(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -1372,7 +1373,11 @@ async fn job_cancel(
         let job = state.jobs.get(&id).expect("cancel never drops jobs");
         (
             StatusCode::OK,
-            Json(json!({ "id": id, "status": status_name(job.status) })),
+            Json(json!({
+                "id": id,
+                "status": status_name(job.status),
+                "cancelling": job.cancelling,
+            })),
         )
     } else {
         missing_job(&id)

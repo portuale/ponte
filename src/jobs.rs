@@ -4,8 +4,10 @@
 //! log files, no SQLite). Every spawn uses `tokio::process::Command` with
 //! a vectorized argv and no shell; stdout and stderr both append to
 //! `$JOB_DIR/<id>.log`. Cancel is cooperative: a oneshot signal makes the
-//! worker kill the child (`Child::kill`, i.e. SIGKILL — no `nix`
-//! dependency) and the job lands on `Cancelled`. Retry is client-side: a
+//! worker send SIGINT (^C) to the child and wait for it to exit, with no
+//! time limit (portuale #980: the package being merged is completed
+//! first). Until then the job stays `Running` with `cancelling` set; the
+//! final status is decided only when the process exits. Retry is client-side: a
 //! new `POST` with the same body, reusing the argv pinned in `api.rs`.
 
 use std::collections::{HashMap, VecDeque};
@@ -58,6 +60,14 @@ pub struct Job {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     pub created_at: u64,
+    /// Epoch seconds of the first cancel of a running job. Absent in job
+    /// files written before the field existed.
+    #[serde(default)]
+    pub cancel_requested_at: Option<u64>,
+    /// A cancel was requested and the process has not exited yet (the
+    /// status is still `running`). Cleared when the job settles.
+    #[serde(default)]
+    pub cancelling: bool,
 }
 
 /// Internal record: the served snapshot plus the cancel signal for a
@@ -124,7 +134,7 @@ impl JobManager {
         *self.on_finish.lock().expect("hook lock") = Some(std::sync::Arc::new(hook));
     }
 
-    fn now_secs() -> u64 {
+    pub(crate) fn now_secs() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -161,6 +171,8 @@ impl JobManager {
                         exit_code: None,
                         error: None,
                         created_at: Self::now_secs(),
+                        cancel_requested_at: None,
+                        cancelling: false,
                     },
                     cancel_tx: None,
                     cancel_requested: false,
@@ -197,6 +209,8 @@ impl JobManager {
                     exit_code: Some(0),
                     error: None,
                     created_at: Self::now_secs(),
+                    cancel_requested_at: None,
+                    cancelling: false,
                 },
                 cancel_tx: None,
                 cancel_requested: false,
@@ -209,6 +223,8 @@ impl JobManager {
     /// Cancel a queued or running job. Queued jobs never start; running
     /// workers observe the signal, kill the child, and land on
     /// `Cancelled`. Returns false for unknown or already-terminal ids.
+    /// A running job stays `Running` (with `cancelling`) until its process
+    /// really exits; a repeated cancel changes nothing.
     pub fn cancel(&self, id: &str) -> bool {
         let mut inner = self.inner.lock().expect("jobs lock");
         let Some(record) = inner.jobs.get_mut(id) else {
@@ -223,6 +239,10 @@ impl JobManager {
             }
             Status::Running => {
                 record.cancel_requested = true;
+                if record.job.cancel_requested_at.is_none() {
+                    record.job.cancel_requested_at = Some(Self::now_secs());
+                    record.job.cancelling = true;
+                }
                 if let Some(tx) = record.cancel_tx.take() {
                     let _ = tx.send(());
                 }
@@ -303,6 +323,7 @@ impl JobManager {
             if inner.jobs.get(&id).is_some_and(|r| r.cancel_requested) {
                 if let Some(record) = inner.jobs.get_mut(&id) {
                     record.job.status = Status::Cancelled;
+                    record.job.cancelling = false;
                     record.cancel_tx = None;
                 }
                 inner.running = inner.running.saturating_sub(1);
@@ -396,10 +417,14 @@ impl JobManager {
         };
         let cancelled_by_signal = matches!(end, End::Cancelled);
         if cancelled_by_signal {
-            // `kill` is SIGKILL (no `nix` dependency for SIGTERM); the
-            // observable contract is the `Cancelled` status, not the
-            // signal number.
-            let _ = child.kill().await;
+            // Graceful ^C, then wait without a time limit: the job stays
+            // `Running` + `cancelling` until the process really exits.
+            if let Some(pid) = child.id().and_then(|p| libc::pid_t::try_from(p).ok()) {
+                // SAFETY: plain signal to our own, still unreaped child.
+                unsafe {
+                    libc::kill(pid, libc::SIGINT);
+                }
+            }
             let _ = child.wait().await;
         }
         let exit = match end {
@@ -433,6 +458,7 @@ impl JobManager {
             if let Some(record) = inner.jobs.get_mut(id) {
                 record.job.status = status;
                 record.job.exit_code = exit_code;
+                record.job.cancelling = false;
                 record.cancel_tx = None;
             }
             inner.running = inner.running.saturating_sub(1);
@@ -629,5 +655,74 @@ mod tests {
         assert_eq!(ids, vec![a.clone(), b.clone()]);
         wait_terminal(&manager, &a).await;
         wait_terminal(&manager, &b).await;
+    }
+
+    #[test]
+    fn old_job_files_load_without_cancel_fields() {
+        let old = r#"{"id":"X","kind":"k","argv":["a"],"status":"running","created_at":5}"#;
+        let job: Job = serde_json::from_str(old).expect("old file loads");
+        assert_eq!(job.cancel_requested_at, None);
+        assert!(!job.cancelling);
+        let v = serde_json::to_value(&job).unwrap();
+        assert!(v["cancel_requested_at"].is_null());
+        assert_eq!(v["cancelling"], false);
+        let new: Job = serde_json::from_value(serde_json::json!({
+            "id":"X","kind":"k","argv":[],"status":"running","created_at":5,
+            "cancel_requested_at":7,"cancelling":true
+        }))
+        .unwrap();
+        assert_eq!(new.cancel_requested_at, Some(7));
+        assert!(new.cancelling);
+    }
+
+    /// Stub that ignores SIGINT/SIGTERM for a while (shell only in tests).
+    fn stubborn(secs: u32) -> Vec<String> {
+        s(&[
+            "sh",
+            "-c",
+            &format!("trap '' INT TERM; sleep {secs}; exit 0"),
+        ])
+    }
+
+    #[tokio::test]
+    async fn cancel_of_stubborn_job_stays_running_then_settles() {
+        let (manager, _) = manager();
+        let id = manager.create("update", stubborn(2));
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(manager.cancel(&id));
+        let first = manager.get(&id).unwrap();
+        assert_eq!(first.status, Status::Running);
+        assert!(first.cancelling);
+        let at = first.cancel_requested_at.expect("timestamp set");
+        // Idempotent: a second cancel changes nothing.
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        assert!(manager.cancel(&id));
+        let again = manager.get(&id).unwrap();
+        assert_eq!(again.cancel_requested_at, Some(at));
+        assert_eq!(again.status, Status::Running, "still ignoring the signal");
+        assert!(again.cancelling);
+        let job = wait_terminal(&manager, &id).await;
+        assert_eq!(job.status, Status::Cancelled);
+        assert!(!job.cancelling);
+        assert_eq!(job.cancel_requested_at, Some(at));
+    }
+
+    #[tokio::test]
+    async fn cancel_of_finished_or_queued_job_sets_no_timestamp() {
+        let (manager, _) = manager();
+        let done = manager.create("sync", s(&["echo", "x"]));
+        wait_terminal(&manager, &done).await;
+        assert!(!manager.cancel(&done));
+        assert_eq!(manager.get(&done).unwrap().cancel_requested_at, None);
+        let first = manager.create("a", s(&["sleep", "30"]));
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let queued = manager.create("b", s(&["echo", "never"]));
+        assert!(manager.cancel(&queued));
+        let q = manager.get(&queued).unwrap();
+        assert_eq!(q.status, Status::Cancelled);
+        assert_eq!(q.cancel_requested_at, None);
+        assert!(!q.cancelling);
+        manager.cancel(&first);
+        wait_terminal(&manager, &first).await;
     }
 }

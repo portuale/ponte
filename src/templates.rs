@@ -369,6 +369,8 @@ struct JobView {
     kind: String,
     status: String,
     terminal: bool,
+    cancelling: bool,
+    cancel_since: String,
     exit: String,
     argv: String,
     has_retry: bool,
@@ -418,6 +420,16 @@ fn job_view(job: crate::jobs::Job) -> JobView {
         id: job.id.clone(),
         status: api::status_name(job.status).to_owned(),
         terminal,
+        cancelling: job.status == crate::jobs::Status::Running && job.cancelling,
+        cancel_since: job
+            .cancel_requested_at
+            .map(|at| {
+                format!(
+                    " ({})",
+                    crate::pages_ops::since_label(at, crate::jobs::JobManager::now_secs())
+                )
+            })
+            .unwrap_or_default(),
         exit: job
             .exit_code
             .map(|code| format!(" ({code})"))
@@ -790,6 +802,8 @@ async fn installed(
 #[template(path = "queue_dock.html")]
 struct QueueDockTpl {
     running: bool,
+    cancelling: bool,
+    cancel_since: String,
     argv: String,
     queued: usize,
 }
@@ -800,6 +814,10 @@ async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
     let queued = jobs.iter().filter(|j| j.status == "queued").count();
     Html(render_html(QueueDockTpl {
         running: running.is_some(),
+        cancelling: running.is_some_and(|j| j.cancelling),
+        cancel_since: running
+            .map(|j| j.cancel_since.trim_matches(&[' ', '(', ')'][..]).to_owned())
+            .unwrap_or_default(),
         argv: running
             .map(|j| {
                 // Program name without its directory, as on the queue page.

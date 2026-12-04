@@ -90,6 +90,7 @@ async fn setup() -> TestApp {
     // `print_removal_json` does), everything else merges fake lines.
     let stub = r#"#!/bin/bash
 if [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
+elif [[ "$*" == *sys-apps/stubborn* ]]; then trap '' INT TERM; sleep 3; echo "package completed"; exit 0
 elif [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then
   echo "Calculating removal order..."
   echo '{"removal":[{"category":"sys-apps","package":"old","version":"1.0","slot":"0","needed_libraries":[],"preserve_libs":false}],"preserved":[]}'
@@ -435,4 +436,90 @@ async fn config_value_files_in_same_dir_stay_distinct() {
         !t.dir.join("package.ponte-tmp").exists(),
         "no shared with_extension tmp file"
     );
+}
+
+async fn get_text(base: &str, path: &str) -> (u16, String) {
+    let (status, _, raw) = request(base, "GET", path, None).await;
+    (status, raw)
+}
+
+#[tokio::test]
+async fn cancel_of_signal_ignoring_job_shows_cancelling_until_exit() {
+    let t = setup().await;
+    let (_, body) = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"sys-apps/stubborn"}"#,
+    )
+    .await;
+    let id = body["job_id"].as_str().expect("job_id").to_owned();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (_, job) = get_json(&t.base, &format!("/api/v1/jobs/{id}")).await;
+    assert_eq!(job["status"], "running");
+    assert_eq!(job["cancelling"], false);
+    assert!(job["cancel_requested_at"].is_null());
+
+    let (status, body) = post_json(&t.base, &format!("/api/v1/jobs/{id}/cancel"), "{}").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["status"], "running", "not cancelled until it exits");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    let (_, job) = get_json(&t.base, &format!("/api/v1/jobs/{id}")).await;
+    assert_eq!(job["status"], "running", "the process ignores SIGINT");
+    assert_eq!(job["cancelling"], true);
+    let at = job["cancel_requested_at"].as_u64().expect("timestamp");
+
+    // Second cancel: accepted, nothing changes.
+    let (status, _) = post_json(&t.base, &format!("/api/v1/jobs/{id}/cancel"), "{}").await;
+    assert_eq!(status, 200);
+    let (_, job) = get_json(&t.base, &format!("/api/v1/jobs/{id}")).await;
+    assert_eq!(job["cancel_requested_at"].as_u64(), Some(at));
+
+    // Pages: queue job fragment, queue list, dock.
+    let (_, frag) = get_text(&t.base, &format!("/fragments/queue-job?job={id}")).await;
+    assert!(frag.contains("Annullamento in corso"), "{frag}");
+    assert!(frag.contains("Il processo termina quando il pacchetto in corso"));
+    assert!(
+        frag.contains("hx-trigger=\"every 2s\""),
+        "polling continues"
+    );
+    assert!(
+        !frag.contains("action=\"/queue/"),
+        "no Annulla form: {frag}"
+    );
+    let (_, list) = get_text(&t.base, &format!("/fragments/queue-list?job={id}")).await;
+    assert!(list.contains("annullamento in corso"), "{list}");
+    let (_, dock) = get_text(&t.base, "/fragments/queue-dock").await;
+    assert!(dock.contains("Annullamento in corso"), "{dock}");
+
+    let job = wait_terminal(&t.base, &id).await;
+    assert_eq!(job["status"], "cancelled");
+    assert_eq!(job["cancelling"], false);
+    assert_eq!(job["cancel_requested_at"].as_u64(), Some(at));
+    let (_, frag) = get_text(&t.base, &format!("/fragments/queue-job?job={id}")).await;
+    assert!(!frag.contains("every 2s"), "polling stops when terminal");
+    assert!(frag.contains("Annullato"));
+
+    // Cancel of a finished job: 409, field untouched.
+    let (status, _) = post_json(&t.base, &format!("/api/v1/jobs/{id}/cancel"), "{}").await;
+    assert_eq!(status, 409);
+}
+
+#[tokio::test]
+async fn cancel_of_finished_job_leaves_cancel_fields_empty() {
+    let t = setup().await;
+    let (_, body) = post_json(
+        &t.base,
+        "/api/v1/operations/install",
+        r#"{"atom":"sys-apps/hello"}"#,
+    )
+    .await;
+    let id = body["job_id"].as_str().expect("job_id").to_owned();
+    let job = wait_terminal(&t.base, &id).await;
+    assert_eq!(job["status"], "done");
+    let (status, _) = post_json(&t.base, &format!("/api/v1/jobs/{id}/cancel"), "{}").await;
+    assert_eq!(status, 409);
+    let (_, job) = get_json(&t.base, &format!("/api/v1/jobs/{id}")).await;
+    assert!(job["cancel_requested_at"].is_null());
+    assert_eq!(job["cancelling"], false);
 }

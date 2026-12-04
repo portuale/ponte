@@ -349,6 +349,7 @@ td form.inline { margin: 0; }
 .ops-st-run { background: #e8efff; color: #1e40af; }
 .ops-st-q { background: #eef0f3; color: #3f4552; }
 .ops-st-ok { background: #e8f6ec; color: #166534; }
+.ops-st-warn { background: #fff4e5; color: #9a4a07; }
 .ops-st-ko { background: #fdecec; color: #a11d1d; }
 .ops-jobhead { display: flex; flex-direction: column; gap: 0.75rem; margin: 0; }
 .ops-jobhead-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem; align-items: flex-start; }
@@ -359,6 +360,7 @@ td form.inline { margin: 0; }
 .ops-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; border-radius: 0.625rem; padding: 0.625rem 0.875rem; font-size: 0.875rem; background: #eef0f3; color: #3f4552; }
 .ops-note a, .ops-note button { margin-left: auto; }
 .ops-note-ok { background: #e8f6ec; color: #14532d; }
+.ops-note-warn { background: #fff4e5; color: #7c3a06; }
 .ops-note-ko { background: #fdecec; color: #7f1d1d; }
 .ops-tabs { display: flex; flex-wrap: wrap; gap: 1.25rem; border-bottom: 1px solid #e3e4e8; }
 .ops-tab { font: inherit; font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 0 0.25rem; min-height: 2.75rem; color: #565d6b; cursor: pointer; }

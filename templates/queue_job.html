@@ -7,7 +7,10 @@
 <span class="muted">job {{ short_id }} · {{ kind }} · creato {{ created }} · <span class="{{ status_cls }}">{{ status_label }}</span></span>
 </div>
 <div class="ops-actions">
-{% if active %}
+{% if cancelling %}
+<span class="ops-st ops-st-warn" role="status">Annullamento in corso{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</span>
+<button class="btn danger" type="button" disabled aria-disabled="true">Annulla</button>
+{% else if active %}
 <form method="post" action="/queue/{{ id }}/cancel" class="inline"><button class="btn danger" type="submit">Annulla</button></form>
 {% endif %}
 {% if can_retry %}
@@ -17,6 +20,9 @@
 <a class="btn" href="/queue/{{ id }}/log" download>Scarica log</a>
 </div>
 </div>
+{% if cancelling %}
+<div role="status" class="ops-note ops-note-warn"><strong>Annullamento in corso{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</strong><span>Il processo termina quando il pacchetto in corso è completo.</span></div>
+{% endif %}
 {% if running %}
 <div class="ops-progress">
 <div role="progressbar" aria-label="Operazione in corso" class="bar indeterminate"><div></div></div>
