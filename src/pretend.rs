@@ -107,6 +107,45 @@ pub fn slot_conflict_list(stdout: &str) -> Vec<SlotConflict> {
         .unwrap_or_default()
 }
 
+/// Why the resolver gave up, from the `aborted` field of the JSON (`null`
+/// when it finished: the plan is usable even with slot conflicts). `None`
+/// also when the output is not a JSON document.
+pub fn abort_reason(stdout: &str) -> Option<String> {
+    let doc: serde_json::Value = serde_json::from_str(stdout.trim()).ok()?;
+    let a = doc.get("aborted")?;
+    if a.is_null() {
+        return None;
+    }
+    let text = |k: &str| a.get(k).and_then(serde_json::Value::as_str);
+    let members = || {
+        a.get("members")
+            .and_then(serde_json::Value::as_array)
+            .map(|m| {
+                m.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default()
+    };
+    Some(match text("reason") {
+        Some("masked-dep") => format!(
+            "dipendenza mascherata {} (richiesta da {})",
+            text("atom").unwrap_or("?"),
+            text("parent").unwrap_or("?")
+        ),
+        Some("unsatisfied-atom") => format!(
+            "dipendenza non soddisfacibile {} (richiesta da {})",
+            text("atom").unwrap_or("?"),
+            text("parent").unwrap_or("?")
+        ),
+        Some("unserializable-cycle") => format!("ciclo non ordinabile: {}", members()),
+        Some("virtual-cycle") => format!("ciclo tra virtual: {}", members()),
+        Some(other) => other.to_owned(),
+        None => "il resolver si è fermato".to_owned(),
+    })
+}
+
 /// Number of `slot_conflicts` the resolver reported.
 pub fn slot_conflicts(stdout: &str) -> usize {
     slot_conflict_list(stdout).len()
@@ -302,5 +341,22 @@ mod removal_tests {
         assert!(parse_removal("not json at all").is_err());
         assert!(parse_removal("{\"entries\":[]}").is_err());
         assert!(parse_removal("{\"removal\":[{\"package\":\"x\"}]}").is_err());
+    }
+}
+
+#[cfg(test)]
+mod abort_tests {
+    use super::abort_reason;
+
+    #[test]
+    fn abort_reason_reads_the_aborted_field() {
+        assert_eq!(abort_reason(r#"{"entries":[],"aborted":null}"#), None);
+        assert_eq!(abort_reason(r#"{"entries":[]}"#), None);
+        assert_eq!(abort_reason("not json"), None);
+        assert_eq!(
+            abort_reason(r#"{"aborted":{"reason":"virtual-cycle","members":["a/b","c/d"]}}"#)
+                .as_deref(),
+            Some("ciclo tra virtual: a/b, c/d")
+        );
     }
 }

@@ -3,7 +3,7 @@
 {% if !plan.conflicts.is_empty() %}
 <div class="ops-conflicts" role="alert">
 <strong>{{ plan.conflicts.len() }} conflitti di slot nel piano.</strong>
-<span>Il resolver ha restituito un piano parziale (exit 1): le righe sotto sono indicative e un aggiornamento reale potrebbe non partire.</span>
+<span>{% if plan.aborted == "" %}Il resolver ha trovato comunque un piano completo: l'aggiornamento può partire.{% else %}Il resolver non ha trovato un piano: le righe sotto sono parziali.{% endif %}</span>
 <details>
 <summary>Mostra i conflitti</summary>
 <ul>
@@ -12,7 +12,13 @@
 </details>
 </div>
 {% endif %}
-{% if plan.stale %}
+{% if plan.aborted != "" %}
+<div class="ops-conflicts" role="alert">
+<strong>Nessun piano utilizzabile.</strong>
+<span>Il resolver si è fermato: {{ plan.aborted }}. Le righe sotto sono parziali.</span>
+</div>
+<button class="btn primary" type="submit" form="updates-opts" disabled title="Il resolver non ha trovato un piano">Aggiorna tutto</button>
+{% else if plan.stale %}
 <button class="btn primary" type="submit" form="updates-opts" disabled title="Elenco obsoleto: attendi il ricalcolo">Aggiorna tutto ({{ plan.summary.total }})</button>
 {% else %}
 <button class="btn primary" type="submit" form="updates-opts">Aggiorna tutto ({{ plan.summary.total }})</button>

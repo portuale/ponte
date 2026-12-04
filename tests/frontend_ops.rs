@@ -294,6 +294,44 @@ async fn updates_shows_slot_conflict_banner_on_exit_1_plan() {
     assert!(!r.body.contains("pretend fallito"));
 }
 
+const CONFLICT_ENTRIES: &str = r#""entries":[{"category":"app-editors","package":"vim","merge_order":0,"outcome":"upgrade","version":"9.2.1302","from_version":"9.2.1229"}],"slot_conflicts":[{"category":"dev-libs","package":"openssl","slot":"0","resolved_version":"4.1.0","conflicting_atom":"x","instances":[]}]"#;
+
+/// P5: a complete plan (`aborted: null`) with slot conflicts keeps
+/// "Aggiorna tutto" enabled, no confirmation.
+#[tokio::test]
+async fn updates_button_stays_active_with_a_complete_plan_and_conflicts() {
+    let t = setup().await;
+    std::fs::write(
+        t.dir.join("conflict.json"),
+        format!("{{{CONFLICT_ENTRIES},\"aborted\":null}}"),
+    )
+    .unwrap();
+    let r = get(&t.base, "/updates").await;
+    assert!(r.body.contains("può partire"), "{}", r.body);
+    assert!(r.body.contains("Aggiorna tutto (1)"));
+    assert!(!r.body.contains("Nessun piano utilizzabile"));
+    assert!(!r.body.contains("form=\"updates-opts\" disabled"));
+}
+
+/// P5: when the resolver aborts there is no usable plan: the button is
+/// disabled and the reason is shown.
+#[tokio::test]
+async fn updates_button_disabled_when_the_resolver_aborted() {
+    let t = setup().await;
+    std::fs::write(
+        t.dir.join("conflict.json"),
+        format!(
+            "{{{CONFLICT_ENTRIES},\"aborted\":{{\"reason\":\"masked-dep\",\"atom\":\"dev-libs/foo\",\"parent\":\"app-misc/bar-1\"}}}}"
+        ),
+    )
+    .unwrap();
+    let r = get(&t.base, "/updates").await;
+    assert!(r.body.contains("Nessun piano utilizzabile"), "{}", r.body);
+    assert!(r.body.contains("dipendenza mascherata dev-libs/foo"));
+    assert!(r.body.contains("form=\"updates-opts\" disabled"));
+    assert!(!r.body.contains("Aggiorna tutto ("));
+}
+
 /// P2: after the system changed the cached list is still served at once,
 /// greyed out and marked obsolete with "Aggiorna tutto" disabled; once the
 /// background recompute lands the page is fresh again.

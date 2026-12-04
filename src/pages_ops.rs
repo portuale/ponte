@@ -269,6 +269,10 @@ struct PlanView {
     status: String,
     /// The fragment also carries the "Aggiorna tutto" block out of band.
     oob: bool,
+    /// The resolver gave up (JSON `aborted`): no usable plan, the list is
+    /// partial and "Aggiorna tutto" stays disabled. Empty when it finished,
+    /// also with slot conflicts.
+    aborted: String,
     /// While computing: "1.240 pacchetti analizzati · …" from the latest
     /// `progress` event, or just the elapsed time (backlog P3).
     progress: String,
@@ -365,6 +369,7 @@ fn plan_view_error(message: String, oob: bool) -> PlanView {
         stale: false,
         status: String::new(),
         oob,
+        aborted: String::new(),
         progress: String::new(),
         progress_bar: None,
     }
@@ -427,6 +432,10 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
         Ok((entries, conflicts)) => (true, String::new(), entries, conflicts),
         Err(e) => (false, e, Vec::new(), Vec::new()),
     };
+    let aborted = match &value.result {
+        Ok(out) => pretend::abort_reason(&out.stdout).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
     let conflicts: Vec<ConflictView> = conflicts.into_iter().map(ConflictView::from).collect();
     let (rows, summary) = plan_rows(entries);
     PlanView {
@@ -439,6 +448,7 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
         stale: !view.fresh,
         status,
         oob,
+        aborted,
         progress,
         progress_bar,
     }
