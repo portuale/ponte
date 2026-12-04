@@ -717,6 +717,167 @@ async fn updates_form_records_user_extra_and_marks_it_on_job_page() {
 }
 
 #[tokio::test]
+async fn updates_exclude_recomputes_plan_with_exclude_args() {
+    let t = setup().await;
+    let r = get(
+        &t.base,
+        "/updates?opts=1&deep=on&newuse=on&exclude=dev-lang%2Frust&add_exclude=sys-apps%2Fportage",
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(
+        argv_log(&t).contains(
+            "emerge -puDN --exclude dev-lang/rust --exclude sys-apps/portage @world --json"
+        ),
+        "argv: {}",
+        argv_log(&t)
+    );
+    assert!(
+        r.body.contains("Il piano esclude 2 pacchetti"),
+        "{}",
+        r.body
+    );
+    assert!(r.body.contains(
+        "name=\"exclude\" form=\"updates-opts\" value=\"dev-lang/rust sys-apps/portage\""
+    ));
+    assert!(
+        r.body
+            .contains("name=\"remove_exclude\" value=\"dev-lang/rust\"")
+    );
+    assert!(r.body.contains("name=\"add_exclude\""));
+    // "Riammetti": the plan is recomputed without that atom.
+    let r = get(
+        &t.base,
+        "/updates?opts=1&deep=on&newuse=on&exclude=dev-lang%2Frust+sys-apps%2Fportage&remove_exclude=dev-lang%2Frust",
+    )
+    .await;
+    assert!(
+        r.body.contains("Il piano esclude 1 pacchetto"),
+        "{}",
+        r.body
+    );
+    assert!(
+        argv_log(&t).contains("emerge -puDN --exclude sys-apps/portage @world --json"),
+        "argv: {}",
+        argv_log(&t)
+    );
+    // Fragment (htmx) path.
+    let r = get(
+        &t.base,
+        "/fragments/updates-plan?opts=1&deep=on&newuse=on&add_exclude=app-misc%2Ffoo",
+    )
+    .await;
+    assert!(
+        r.body.contains("Il piano esclude 1 pacchetto"),
+        "{}",
+        r.body
+    );
+    assert!(
+        argv_log(&t).contains("emerge -puDN --exclude app-misc/foo @world --json"),
+        "argv: {}",
+        argv_log(&t)
+    );
+}
+
+#[tokio::test]
+async fn updates_form_post_passes_exclude_to_job_without_marking_it_extra() {
+    let t = setup().await;
+    let r = post_form(
+        &t.base,
+        "/updates",
+        "opts=1&target=world&deep=on&exclude=dev-lang%2Frust+app-misc%2Ffoo&extra=--oneshot",
+    )
+    .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    let id = r
+        .header("location")
+        .unwrap()
+        .trim_start_matches("/queue?job=")
+        .to_owned();
+    let job = wait_terminal(&t.base, &id).await;
+    let argv: Vec<&str> = job["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        argv,
+        [
+            "emerge",
+            "-uD",
+            "--exclude",
+            "dev-lang/rust",
+            "--exclude",
+            "app-misc/foo",
+            "--oneshot",
+            "@world"
+        ]
+    );
+    assert_eq!(job["user_extra"], serde_json::json!([7]));
+}
+
+#[tokio::test]
+async fn updates_invalid_exclude_atom_starts_nothing() {
+    let t = setup().await;
+    let count = |t: &TestApp| {
+        let base = t.base.clone();
+        async move {
+            get(&base, "/api/v1/jobs")
+                .await
+                .json()
+                .as_array()
+                .unwrap()
+                .len()
+        }
+    };
+    let before = count(&t).await;
+    let r = post_form(&t.base, "/updates", "opts=1&target=world&exclude=nope").await;
+    assert_eq!(r.status, 422);
+    let r = get(&t.base, "/updates?opts=1&add_exclude=a%2Fb%3Bc").await;
+    assert_eq!(r.status, 422);
+    for body in [
+        r#"{"target":"world","exclude":["ok/pkg","bad;atom"]}"#,
+        r#"{"target":"world","exclude":"nope"}"#,
+    ] {
+        let r = post_json(&t.base, "/api/v1/operations/update", body).await;
+        assert_eq!(r.status, 422, "{body}");
+        assert_eq!(r.json()["error"]["code"], "invalid_atom", "{body}");
+    }
+    assert_eq!(before, count(&t).await);
+}
+
+#[tokio::test]
+async fn operations_update_accepts_exclude_array_or_string() {
+    let t = setup().await;
+    for (body, want) in [
+        (
+            r#"{"target":"world","exclude":["dev-lang/rust","app-misc/foo"]}"#,
+            "--exclude dev-lang/rust --exclude app-misc/foo @world",
+        ),
+        (
+            r#"{"target":"system","exclude":"dev-lang/rust"}"#,
+            "--exclude dev-lang/rust @system",
+        ),
+    ] {
+        let r = post_json(&t.base, "/api/v1/operations/update", body).await;
+        assert_eq!(r.status, 202, "{}", r.body);
+        let id = r.json()["job_id"].as_str().unwrap().to_owned();
+        let job = wait_terminal(&t.base, &id).await;
+        let line = job["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(line.ends_with(&format!("emerge -uDN {want}")), "{line}");
+        assert!(job.get("user_extra").is_none());
+    }
+}
+
+#[tokio::test]
 async fn updates_sync_button_enqueues_sync_job() {
     let t = setup().await;
     let r = post_form(&t.base, "/updates/sync", "").await;

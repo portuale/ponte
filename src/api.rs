@@ -312,11 +312,12 @@ async fn installed(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
 /// pretend-merge `@world` and serve the parsed entries. `deep=false` drops
 /// `-D`. `extra` is the free "Argomenti extra" text: tokenized and
 /// validated (422 `invalid_arg {index, token, reason}`) before any spawn.
+/// `exclude` (space-separated atoms) becomes `--exclude <atom>` pairs.
 async fn updates(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> (StatusCode, Json<Value>) {
-    let opts = match crate::update_plan::UpdateOpts::from_lookup(|k| {
+    let mut opts = match crate::update_plan::UpdateOpts::from_lookup(|k| {
         params.get(k).map(|v| Value::String(v.clone()))
     }) {
         Ok(opts) => opts,
@@ -327,6 +328,9 @@ async fn updates(
             );
         }
     };
+    if let Err(e) = opts.apply_exclude(|k| params.get(k).map(|v| Value::String(v.clone()))) {
+        return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
+    }
     // Pinned argv: `portuale emerge -puDN @world --json` (`deep=false`
     // drops `-D`, the emerge deep flag); options and validated extra
     // tokens go between the flags and the target.
@@ -531,17 +535,19 @@ async fn op_remove(
 #[derive(Deserialize)]
 struct UpdateBody {
     target: String,
-    /// `deep`, `newuse`, `with_bdeps`, `usepkg`, `keep_going`, `extra`
-    /// (see `update_plan::UpdateOpts`); bools or form strings.
+    /// `deep`, `newuse`, `with_bdeps`, `usepkg`, `keep_going`, `extra`,
+    /// `exclude` (array or space-separated atoms, built into
+    /// `--exclude <atom>` before the extra tokens) (see `update_plan::UpdateOpts`); bools or form strings.
     #[serde(flatten)]
     opts: HashMap<String, Value>,
 }
 
 /// `POST /api/v1/operations/update { target: "world"|"system"|"<atom>",
-/// deep?, newuse?, with_bdeps?, usepkg?, keep_going?, extra? }` → 202 with
+/// deep?, newuse?, with_bdeps?, usepkg?, keep_going?, extra?, exclude? }` → 202 with
 /// `-uDN` (by default) over `@world`/`@system`/the atom. `extra` is
 /// tokenized without a shell and validated per architecture §2.1:
-/// rejection is 422 `{error: {code: invalid_arg, index, token, reason}}`.
+/// rejection is 422 `{error: {code: invalid_arg, index, token, reason}}`;
+/// a bad `exclude` atom is 422 `invalid_atom`.
 async fn op_update(
     State(state): State<AppState>,
     JsonOrForm(body): JsonOrForm<UpdateBody>,
@@ -554,7 +560,8 @@ async fn op_update(
             Err(e) => return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY),
         },
     };
-    let opts = match crate::update_plan::UpdateOpts::from_lookup(|k| body.opts.get(k).cloned()) {
+    let mut opts = match crate::update_plan::UpdateOpts::from_lookup(|k| body.opts.get(k).cloned())
+    {
         Ok(opts) => opts,
         Err(e) => {
             return (
@@ -563,6 +570,9 @@ async fn op_update(
             );
         }
     };
+    if let Err(e) = opts.apply_exclude(|k| body.opts.get(k).cloned()) {
+        return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
+    }
     let (argv, user_extra) = opts.job_argv(&state.config.portuale_bin, target);
     accepted(state.jobs.create_with_extra("update", argv, user_extra))
 }

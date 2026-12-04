@@ -1,6 +1,15 @@
 <div id="ops-plan-wrap" class="ops-plan-wrap" data-stale="{{ plan.stale }}" aria-live="polite" aria-busy="{{ plan.stale }}"{% if plan.stale %} hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
 {% if plan.status != "" %}<p class="ops-fresh{% if plan.stale %} is-stale{% endif %}" role="status">{{ plan.status }}</p>{% endif %}
 {% if plan.progress != "" %}<p class="ops-progress" role="status">{{ plan.progress }}{% if let Some(pct) = plan.progress_bar %} <progress max="100" value="{{ pct }}"></progress>{% endif %}{% if plan.stderr_line != "" %}<br><span class="muted ops-stderr mono">{{ plan.stderr_line }}</span>{% endif %}</p>{% endif %}
+<input type="hidden" name="exclude" form="updates-opts" value="{{ plan.exclude.join(" ") }}" />
+{% if !plan.exclude.is_empty() %}
+<div class="ops-excluded" role="status">
+<strong>Il piano esclude {{ plan.exclude.len() }} {% if plan.exclude.len() == 1 %}pacchetto{% else %}pacchetti{% endif %}</strong> (<code class="mono">--exclude</code>):
+<ul>
+{% for a in plan.exclude %}<li><span class="mono">{{ a }}</span> <button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="remove_exclude" value="{{ a }}" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"remove_exclude": "{{ a }}"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="Riammetti {{ a }}">Riammetti</button></li>
+{% endfor %}</ul>
+</div>
+{% endif %}
 <div class="ops-tiles" aria-label="Riepilogo del piano">
 <div class="ops-tile"><b>{{ plan.summary.upgrades }}</b><span>aggiornamenti</span></div>
 <div class="ops-tile"><b>{{ plan.summary.news }}</b><span>nuovi pacchetti</span></div>
@@ -15,7 +24,7 @@
 <p class="ops-empty">Sistema aggiornato: nessun merge da fare.</p>
 {% else %}
 <table class="pkg ops-tbl">
-<thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th></tr></thead>
+<thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th><th><span class="sr-only">Escludi</span></th></tr></thead>
 <tbody>
 {% for r in plan.rows %}
 <tr>
@@ -26,6 +35,7 @@
 <td class="mono">{{ r.to }}</td>
 <td class="mono"><span class="ops-useadd">{{ r.use_add }}</span> <span class="ops-usedel">{{ r.use_del }}</span></td>
 <td class="ops-why">{{ r.why }}</td>
+<td><button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="add_exclude" value="{{ r.cp }}" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"add_exclude": "{{ r.cp }}"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="Escludi {{ r.cp }} dal piano">Escludi</button></td>
 </tr>
 {% endfor %}
 </tbody>

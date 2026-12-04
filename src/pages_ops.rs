@@ -280,6 +280,9 @@ struct PlanView {
     stderr_line: String,
     /// Backtrack budget used, in percent; only when portuale knows a maximum.
     progress_bar: Option<u32>,
+    /// Atoms the plan excludes (`--exclude`), shown with "Riammetti" and
+    /// echoed in a hidden field so every submit carries them.
+    exclude: Vec<String>,
 }
 
 #[derive(Template)]
@@ -375,6 +378,7 @@ fn plan_view_error(message: String, oob: bool) -> PlanView {
         progress: String::new(),
         stderr_line: String::new(),
         progress_bar: None,
+        exclude: Vec::new(),
     }
 }
 
@@ -419,6 +423,7 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
             progress,
             progress_bar,
             stderr_line: stderr_line_of(&view),
+            exclude: opts.exclude.clone(),
             status: "Calcolo del piano in corso…".to_owned(),
             ..plan_view_error(
                 "Il primo calcolo del piano può richiedere diversi secondi.".to_owned(),
@@ -465,6 +470,7 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
         progress,
         stderr_line: stderr_line_of(&view),
         progress_bar,
+        exclude: opts.exclude.clone(),
     }
 }
 
@@ -483,10 +489,13 @@ async fn render_updates(
         tokio::join!(plan_view(state, &opts, force, false), news_count())
     } else {
         (
-            plan_view_error(
-                "Piano non ricalcolato: correggi gli argomenti extra.".to_owned(),
-                false,
-            ),
+            PlanView {
+                exclude: opts.exclude.clone(),
+                ..plan_view_error(
+                    "Piano non ricalcolato: correggi gli argomenti extra.".to_owned(),
+                    false,
+                )
+            },
             news_count().await,
         )
     };
@@ -513,34 +522,70 @@ async fn fragment_updates_plan(
 ) -> Response {
     let plan = match opts_from_map(&params) {
         Ok(opts) => plan_view(&state, &opts, false, true).await,
-        Err((e, _)) => plan_view_error(
-            format!("Argomento {}: {} — {}", e.index + 1, e.token, e.reason),
-            true,
-        ),
+        Err(OptsError::Arg(b)) => {
+            let (e, o) = *b;
+            PlanView {
+                exclude: o.exclude,
+                ..plan_view_error(
+                    format!("Argomento {}: {} — {}", e.index + 1, e.token, e.reason),
+                    true,
+                )
+            }
+        }
+        Err(OptsError::Exclude(msg)) => plan_view_error(msg, true),
     };
     Html(render_html(UpdatesPlanFragment { plan })).into_response()
 }
 
+/// Why the options of a request were rejected.
+enum OptsError {
+    /// Invalid "Argomenti extra"; carries the options to refill the form.
+    Arg(Box<(InvalidArg, UpdateOpts)>),
+    /// Invalid atom in the exclusions (only from a crafted request).
+    Exclude(String),
+}
+
 /// Options from a string map; on invalid extra text keep the checkbox
 /// state so the form refills, with the error.
-fn opts_from_map(map: &HashMap<String, String>) -> Result<UpdateOpts, (InvalidArg, UpdateOpts)> {
+fn opts_from_map(map: &HashMap<String, String>) -> Result<UpdateOpts, OptsError> {
     let lookup = |k: &str| map.get(k).map(|v| Value::String(v.clone()));
-    UpdateOpts::from_lookup(lookup).map_err(|e| {
-        // Same switches, no extra: rebuild without the free text.
-        let mut m = map.clone();
-        let text = m.remove("extra").unwrap_or_default();
-        let mut o = UpdateOpts::from_lookup(|k| m.get(k).map(|v| Value::String(v.clone())))
-            .unwrap_or_default();
-        o.extra_text = text;
-        (e, o)
-    })
+    let exclude = |o: &mut UpdateOpts| o.apply_exclude(lookup);
+    match UpdateOpts::from_lookup(lookup) {
+        Ok(mut o) => {
+            exclude(&mut o).map_err(OptsError::Exclude)?;
+            Ok(o)
+        }
+        Err(e) => {
+            // Same switches, no extra: rebuild without the free text.
+            let mut m = map.clone();
+            let text = m.remove("extra").unwrap_or_default();
+            let mut o = UpdateOpts::from_lookup(|k| m.get(k).map(|v| Value::String(v.clone())))
+                .unwrap_or_default();
+            o.extra_text = text;
+            let _ = exclude(&mut o);
+            Err(OptsError::Arg(Box::new((e, o))))
+        }
+    }
+}
+
+/// 422 page for an invalid exclusion atom; nothing is started.
+async fn exclude_rejected(state: &AppState, msg: String) -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Html(render_updates(state, Ok(UpdateOpts::default()), msg, false).await),
+    )
+        .into_response()
 }
 
 async fn updates_page(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    let opts = opts_from_map(&params);
+    let opts = match opts_from_map(&params) {
+        Ok(o) => Ok(o),
+        Err(OptsError::Arg(b)) => Err(*b),
+        Err(OptsError::Exclude(msg)) => return exclude_rejected(&state, msg).await,
+    };
     let force = params.contains_key("refresh");
     let status = if opts.is_err() {
         StatusCode::UNPROCESSABLE_ENTITY
@@ -563,13 +608,15 @@ async fn updates_start(
 ) -> Response {
     let opts = match opts_from_map(&form) {
         Ok(o) => o,
-        Err(err) => {
+        Err(OptsError::Arg(b)) => {
+            let (e, o) = *b;
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Html(render_updates(&state, Err(err), String::new(), false).await),
+                Html(render_updates(&state, Err((e, o)), String::new(), false).await),
             )
                 .into_response();
         }
+        Err(OptsError::Exclude(msg)) => return exclude_rejected(&state, msg).await,
     };
     let target = match form.get("target").map(String::as_str).unwrap_or("world") {
         "system" => "@system".to_owned(),

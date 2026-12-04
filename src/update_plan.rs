@@ -21,7 +21,13 @@ pub struct UpdateOpts {
     pub extra_text: String,
     /// Tokens of the free field (validated).
     pub extra: Vec<String>,
+    /// Atoms excluded from the update (`--exclude <atom>`), built by Ponte
+    /// (not typed by the user, so never marked as user extra).
+    pub exclude: Vec<String>,
 }
+
+/// Most atoms an update may exclude.
+pub const MAX_EXCLUDE: usize = 32;
 
 impl Default for UpdateOpts {
     fn default() -> Self {
@@ -33,6 +39,7 @@ impl Default for UpdateOpts {
             keep_going: false,
             extra_text: String::new(),
             extra: Vec::new(),
+            exclude: Vec::new(),
         }
     }
 }
@@ -72,7 +79,47 @@ impl UpdateOpts {
             keep_going: flag("keep_going", false),
             extra_text,
             extra,
+            exclude: Vec::new(),
         })
+    }
+
+    /// Fill `exclude` from a key lookup: `exclude` is a JSON array or a
+    /// whitespace-separated string; the page buttons add one atom with
+    /// `add_exclude` or drop one with `remove_exclude`. Every atom goes
+    /// through `validate_atom` (the `Err` text is its message); duplicates
+    /// are collapsed and at most [`MAX_EXCLUDE`] are accepted.
+    pub fn apply_exclude(&mut self, get: impl Fn(&str) -> Option<Value>) -> Result<(), String> {
+        let words = |v: Value| -> Vec<String> {
+            match v {
+                Value::String(s) => s.split_whitespace().map(str::to_owned).collect(),
+                Value::Array(a) => a
+                    .into_iter()
+                    .filter_map(|x| x.as_str().map(str::to_owned))
+                    .collect(),
+                _ => Vec::new(),
+            }
+        };
+        let mut list: Vec<String> = Vec::new();
+        let mut push = |atom: String| {
+            if !list.contains(&atom) {
+                list.push(atom);
+            }
+        };
+        let remove = get("remove_exclude").map(words).unwrap_or_default();
+        let current = get("exclude").map(words).unwrap_or_default();
+        let add = get("add_exclude").map(words).unwrap_or_default();
+        for raw in current.iter().chain(add.iter()) {
+            push(validate::validate_atom(raw)?);
+        }
+        for raw in &remove {
+            let atom = validate::validate_atom(raw)?;
+            list.retain(|a| *a != atom);
+        }
+        if list.len() > MAX_EXCLUDE {
+            return Err(format!("troppi esclusi (massimo {MAX_EXCLUDE})"));
+        }
+        self.exclude = list;
+        Ok(())
     }
 
     /// Argv after `portuale emerge`, before the target: `-[p]u[D][N]`,
@@ -99,6 +146,10 @@ impl UpdateOpts {
         }
         if self.keep_going {
             argv.push("--keep-going".to_owned());
+        }
+        for atom in &self.exclude {
+            argv.push("--exclude".to_owned());
+            argv.push(atom.clone());
         }
         argv.extend(self.extra.iter().cloned());
         argv
@@ -197,6 +248,49 @@ mod tests {
         assert_eq!(extra, Some(vec![3, 4, 5]));
         let (_, none) = opts(&[]).unwrap().job_argv("p", "@world".to_owned());
         assert_eq!(none, None);
+    }
+
+    #[test]
+    fn exclude_goes_before_extra_and_is_not_user_extra() {
+        let mut o = opts(&[("deep", "on"), ("extra", "--oneshot")]).unwrap();
+        o.apply_exclude(|k| (k == "exclude").then(|| Value::String("a/b c/d".into())))
+            .unwrap();
+        let (argv, extra) = o.job_argv("p", "@world".to_owned());
+        assert_eq!(
+            argv,
+            [
+                "p",
+                "emerge",
+                "-uDN",
+                "--exclude",
+                "a/b",
+                "--exclude",
+                "c/d",
+                "--oneshot",
+                "@world"
+            ]
+        );
+        assert_eq!(extra, Some(vec![7]));
+    }
+
+    #[test]
+    fn exclude_add_remove_and_validation() {
+        let mut o = UpdateOpts::default();
+        let m: HashMap<&str, Value> = HashMap::from([
+            ("exclude", serde_json::json!(["a/b", "c/d", "a/b"])),
+            ("add_exclude", Value::String("e/f".into())),
+            ("remove_exclude", Value::String("c/d".into())),
+        ]);
+        o.apply_exclude(|k| m.get(k).cloned()).unwrap();
+        assert_eq!(o.exclude, ["a/b", "e/f"]);
+        let bad = HashMap::from([("exclude", Value::String("nope".into()))]);
+        assert!(o.apply_exclude(|k| bad.get(k).cloned()).is_err());
+        let many = (0..=MAX_EXCLUDE)
+            .map(|i| format!("a/p{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let m = HashMap::from([("exclude", Value::String(many))]);
+        assert!(o.apply_exclude(|k| m.get(k).cloned()).is_err());
     }
 
     #[test]

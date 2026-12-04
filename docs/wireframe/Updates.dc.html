@@ -81,11 +81,10 @@ a{color:#1d4ed8}a:hover{color:#1e3a8a}
 
       <section aria-label="Piano di aggiornamento" style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; overflow-x: auto">
         <table class="tbl">
-          <thead><tr><th style="width: 40px"><span style="position: absolute; left: -9999px">Includi</span></th><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th></tr></thead>
+          <thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th><th><span style="position: absolute; left: -9999px">Escludi</span></th></tr></thead>
           <tbody>
             <sc-for list="{{ rows }}" as="r" hint-placeholder-count="12">
               <tr>
-                <td><input type="checkbox" checked="" aria-label="{{ r.label }}" style="width: 18px; height: 18px"></td>
                 <td style="color: #565d6b; font-size: 13px">{{ r.n }}</td>
                 <td><span class="{{ r.ocls }}" title="{{ r.otitle }}">{{ r.o }}</span></td>
                 <td><a href="Package.dc.html" style="color: #1c1c1e; font-weight: 600; text-decoration: none">{{ r.cp }}</a></td>
@@ -93,12 +92,13 @@ a{color:#1d4ed8}a:hover{color:#1e3a8a}
                 <td class="mono" style="font-size: 13px">{{ r.to }}</td>
                 <td class="mono" style="font-size: 12px"><span class="useadd">{{ r.add }}</span> <span class="usedel">{{ r.del }}</span></td>
                 <td style="font-size: 13px; color: #3f4552">{{ r.why }}</td>
+                <td><button class="btn" type="button" aria-label="Escludi {{ r.cp }} dal piano">Escludi</button></td>
               </tr>
             </sc-for>
           </tbody>
         </table>
       </section>
-      <p style="margin: 0; font-size: 13px; color: #565d6b">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Togliere una riga ricalcola il piano prima di avviarlo.</p>
+      <p style="margin: 0; font-size: 13px; color: #565d6b">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. «Escludi» aggiunge --exclude e ricalcola il piano; gli esclusi restano elencati sopra la tabella con «Riammetti».</p>
     </div>
     <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
   </main>
@@ -123,7 +123,7 @@ class Component extends DCLogic {
       ['U', 'sys-kernel/linux-firmware', '20251031', '20251111', '', '', '@world']
     ];
     const rows = data.map(([o, cp, from, to, add, del, why], i) => ({
-      n: i + 1, o, ocls: 'o o-' + o, otitle: T[o], cp, from, to, add, del, why, label: 'Includi ' + cp
+      n: i + 1, o, ocls: 'o o-' + o, otitle: T[o], cp, from, to, add, del, why
     }));
     return { rows };
   }

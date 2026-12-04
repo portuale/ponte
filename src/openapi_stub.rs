@@ -55,7 +55,7 @@ pub const OPENAPI_JSON: &str = r#"{
       "post": {"summary": "Enqueue portuale emerge --unmerge <atom> (202 { job_id })"}
     },
     "/api/v1/operations/update": {
-      "post": {"summary": "Enqueue portuale emerge -uDN over world/system/atom (202 { job_id }); optional deep, newuse, with_bdeps, usepkg, keep_going, extra (validated, 422 invalid_arg { index, token, reason })"}
+      "post": {"summary": "Enqueue portuale emerge -uDN over world/system/atom (202 { job_id }); optional deep, newuse, with_bdeps, usepkg, keep_going, extra (validated, 422 invalid_arg { index, token, reason }), exclude (array or space-separated atoms, passed as --exclude <atom>; 422 invalid_atom)"}
     },
     "/api/v1/operations/depclean": {
       "post": {"summary": "Pretend inline removal JSON (apply:false, 200 { removal, preserved, count }) or enqueue --depclean (202 { job_id })"}

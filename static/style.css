@@ -450,3 +450,7 @@ td .badge { white-space: nowrap; }
 .ops-progress { margin: 0.25rem 0 0.5rem; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .ops-progress progress { vertical-align: middle; width: 8rem; margin-left: 0.5rem; }
 .ops-extra { text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.ops-excluded { margin: 0.75rem 0; padding: 0.625rem 0.875rem; border: 1px solid #e3e4e8; border-radius: 0.75rem; background: var(--panel); }
+.ops-excluded ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0.375rem 0 0; padding: 0; }
+.ops-excluded li { display: inline-flex; align-items: center; gap: 0.5rem; }
