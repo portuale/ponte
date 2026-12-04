@@ -217,6 +217,8 @@ async fn search(
         items.retain(|item| !item.installed.is_empty());
     }
     items.truncate(limit);
+    let accept = crate::catalog::host_accept(&state).await;
+    items.iter_mut().for_each(|i| i.annotate(&accept));
     (
         StatusCode::OK,
         Json(json!({ "items": items, "count": items.len() })),
@@ -244,10 +246,13 @@ async fn detail(
         return cli_error("eix_failed", out.exit, &out.stderr);
     }
     match eix::parse_detail(&out.stdout, &cp) {
-        Ok(d) => (
-            StatusCode::OK,
-            Json(serde_json::to_value(d).unwrap_or(Value::Null)),
-        ),
+        Ok(mut d) => {
+            d.annotate(&crate::catalog::host_accept(&state).await);
+            (
+                StatusCode::OK,
+                Json(serde_json::to_value(d).unwrap_or(Value::Null)),
+            )
+        }
         // Empty output means no `--exact` hit; a non-empty unparseable
         // line is corrupt eix output, not a missing package.
         Err(_) if out.stdout.trim().is_empty() => error(

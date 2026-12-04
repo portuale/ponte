@@ -7,7 +7,7 @@
 <p>{{ description }}</p>
 {% endif %}
 <dl class="facts">
-<div><dt>Installato</dt><dd class="mono">{{ installed }}</dd></div>
+<div><dt>Installato</dt><dd class="mono">{{ installed }}{% if upgrade_title != "" %} <span class="badge b-upd" title="{{ upgrade_title }}">Aggiornabile</span>{% endif %}</dd></div>
 <div><dt>Migliore disponibile</dt><dd class="mono">{{ best }}</dd></div>
 <div><dt>Nel world</dt><dd>{% if in_world %}sì{% else %}no{% endif %}</dd></div>
 </dl>
@@ -27,7 +27,7 @@
       hx-post="/api/v1/operations/install" hx-swap="none">
 <input type="hidden" name="atom" value="{{ cp }}" />
 <label class="inline"><input type="checkbox" name="usepkg" value="true" /> binpkg</label>
-<button class="btn primary" type="submit">{% if is_installed && best != "" && best != installed %}Aggiorna{% else if is_installed %}Reinstalla{% else %}Installa{% endif %}</button>
+<button class="btn primary" type="submit">{% if upgrade_title != "" %}Aggiorna{% else if is_installed %}Reinstalla{% else %}Installa{% endif %}</button>
 </form>
 <form method="post" action="/api/v1/operations/remove"
       hx-post="/api/v1/operations/remove" hx-swap="none">

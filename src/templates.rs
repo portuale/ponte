@@ -159,18 +159,24 @@ struct SearchRow {
     versions: String,
     installed: String,
     description: String,
-    /// `none` / `inst` / `upd` (best available differs from installed).
+    /// `none` / `inst` / `upd` (a visible newer version exists in an
+    /// installed slot).
     state: &'static str,
+    /// Why the row is upgradable (badge `title`).
+    title: String,
 }
 
 fn search_row(item: eix::SearchItem) -> SearchRow {
-    let state = match (item.installed.last(), item.versions.last()) {
-        (None, _) => "none",
-        (Some(i), Some(best)) if i != best => "upd",
-        _ => "inst",
+    let state = if item.installed.is_empty() {
+        "none"
+    } else if item.upgradable {
+        "upd"
+    } else {
+        "inst"
     };
     SearchRow {
         state,
+        title: eix::describe_upgrades(&item.upgrades),
         cp: format!("{}/{}", item.category, item.package),
         versions: item.versions.join(", "),
         installed: if item.installed.is_empty() {
@@ -236,6 +242,8 @@ async fn render_search_rows(
         items.retain(|item| !item.installed.is_empty());
     }
     items.truncate(limit);
+    let accept = crate::catalog::host_accept(state).await;
+    items.iter_mut().for_each(|i| i.annotate(&accept));
     render_html(SearchRowsTpl {
         q_empty: false,
         rows: items.into_iter().map(search_row).collect(),
@@ -264,6 +272,7 @@ struct PackageDetailTpl {
     versions: String,
     installed: String,
     best: String,
+    upgrade_title: String,
     is_installed: bool,
     in_world: bool,
     has_error: bool,
@@ -283,6 +292,7 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         versions: String::new(),
         installed: "—".to_owned(),
         best: String::new(),
+        upgrade_title: String::new(),
         is_installed: false,
         in_world: crate::catalog::world_set(state).contains(cp),
         has_error: false,
@@ -317,7 +327,9 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         return render_html(tpl);
     }
     match eix::parse_detail(&out.stdout, cp) {
-        Ok(d) => {
+        Ok(mut d) => {
+            d.annotate(&crate::catalog::host_accept(state).await);
+            tpl.upgrade_title = eix::describe_upgrades(&d.upgrades);
             tpl.description = d.description.unwrap_or_default();
             tpl.best = d.available_versions.last().cloned().unwrap_or_default();
             tpl.versions = d.available_versions.join(", ");

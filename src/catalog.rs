@@ -64,27 +64,38 @@ pub(crate) async fn pretend_preview(state: &AppState, atom: &str) -> Result<Vec<
         .collect())
 }
 
-/// Keyword arch of this host (`ARCH` of the profile, e.g. `amd64`), read
-/// once from `portuale portageq envvar ARCH`; falls back to the kernel
-/// machine name mapped to Gentoo's arch names.
-async fn host_arch(state: &AppState) -> &'static str {
-    static ARCH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    if let Some(a) = ARCH.get() {
-        return a;
+/// Keyword acceptance of this host, read once per process: `ARCH` of the
+/// profile (falls back to the kernel machine name mapped to Gentoo's arch
+/// names) and whether `ACCEPT_KEYWORDS` lists `~ARCH`. When
+/// `ACCEPT_KEYWORDS` cannot be read only stable keywords count.
+pub(crate) async fn host_accept(state: &AppState) -> eix::Accept {
+    static ACCEPT: std::sync::OnceLock<eix::Accept> = std::sync::OnceLock::new();
+    if let Some(a) = ACCEPT.get() {
+        return a.clone();
     }
-    let argv = vec![
-        state.config.portuale_bin.clone(),
-        "portageq".to_owned(),
-        "envvar".to_owned(),
-        "ARCH".to_owned(),
-    ];
-    let from_profile = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
-        Ok(out) if out.exit == 0 => Some(out.stdout.trim().to_owned())
-            .filter(|a| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')),
-        _ => None,
+    let envvar = |name: &str| {
+        let argv = vec![
+            state.config.portuale_bin.clone(),
+            "portageq".to_owned(),
+            "envvar".to_owned(),
+            name.to_owned(),
+        ];
+        async move {
+            match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+                Ok(out) if out.exit == 0 => Some(out.stdout.trim().to_owned()),
+                _ => None,
+            }
+        }
     };
-    let arch = from_profile.unwrap_or_else(|| arch_from_machine(std::env::consts::ARCH).to_owned());
-    ARCH.get_or_init(|| arch)
+    let arch = envvar("ARCH")
+        .await
+        .filter(|a| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .unwrap_or_else(|| arch_from_machine(std::env::consts::ARCH).to_owned());
+    let tilde = format!("~{arch}");
+    let testing = envvar("ACCEPT_KEYWORDS")
+        .await
+        .is_some_and(|k| k.split_whitespace().any(|w| w == tilde));
+    ACCEPT.get_or_init(|| eix::Accept { arch, testing }).clone()
 }
 
 /// Rust/kernel machine name → Gentoo keyword arch.
@@ -105,7 +116,7 @@ fn arch_from_machine(machine: &str) -> &str {
 
 /// Status of a version's keyword string for `arch`:
 /// `(css class suffix, label)`. `*`/`~*` (any arch) count like the arch.
-fn keyword_status(keywords: &str, arch: &str) -> (&'static str, &'static str) {
+pub(crate) fn keyword_status(keywords: &str, arch: &str) -> (&'static str, &'static str) {
     let has = |k: &str| keywords.split_whitespace().any(|w| w == k);
     if has(arch) || has("*") {
         ("st", "stabile")
@@ -185,6 +196,8 @@ struct PackagePage {
     license: String,
     installed: String,
     best: String,
+    /// `title` of the "Aggiornabile" badge; empty when not upgradable.
+    upgrade_title: String,
     in_world: bool,
     versions: Vec<VerRow>,
     arch: String,
@@ -254,6 +267,7 @@ pub(crate) async fn package_page(
         license: String::new(),
         installed: String::new(),
         best: String::new(),
+        upgrade_title: String::new(),
         in_world: world_set(&state).contains(&cp),
         versions: Vec::new(),
         arch: String::new(),
@@ -304,8 +318,11 @@ pub(crate) async fn package_page(
                 .collect();
         }
     }
+    let accept = host_accept(&state).await;
     match load_versions(&state, &cp).await {
-        Ok((d, versions)) => {
+        Ok((mut d, versions)) => {
+            d.annotate(&accept);
+            page.upgrade_title = eix::describe_upgrades(&d.upgrades);
             page.description = d.description.unwrap_or_default();
             page.homepage = d.homepage.unwrap_or_default();
             page.license = d.license.unwrap_or_default();
@@ -316,8 +333,8 @@ pub(crate) async fn package_page(
                 .find(|v| !v.masked)
                 .map(|v| v.version.clone())
                 .unwrap_or_default();
-            let arch = host_arch(&state).await;
-            page.arch = arch.to_owned();
+            let arch = accept.arch.as_str();
+            page.arch = accept.arch.clone();
             page.versions = versions
                 .into_iter()
                 .map(|v| VerRow {

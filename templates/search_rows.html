@@ -13,7 +13,7 @@
 <div class="muted small">{{ row.description }}</div></td>
 <td class="mono small">{{ row.versions }}</td>
 <td class="mono small">{{ row.installed }}</td>
-<td>{% if row.state == "upd" %}<span class="badge b-upd">Aggiornabile</span>{% else if row.state == "inst" %}<span class="badge b-ok">Installato</span>{% endif %}</td>
+<td>{% if row.state == "upd" %}<span class="badge b-upd" title="{{ row.title }}">Aggiornabile</span>{% else if row.state == "inst" %}<span class="badge b-ok">Installato</span>{% endif %}</td>
 </tr>
 {% endfor %}
 {% endif %}

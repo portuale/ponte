@@ -11,7 +11,9 @@ use std::time::Duration;
 use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const EIX: &str = r#"{"category":"app-shells","name":"bash","description":"Bourne-Again SHell","homepage":"https://example.org/bash","licenses":"GPL-3","versions":[{"version":"5.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"5.2","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false}],"installed":[{"version":"5.1","slot":"0"}]}"#;
+const EIX: &str = r#"{"category":"app-shells","name":"bash","description":"Bourne-Again SHell","homepage":"https://example.org/bash","licenses":"GPL-3","versions":[{"version":"5.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"5.2","slot":"0","keywords":"amd64","repo":"gentoo","masked":false}],"installed":[{"version":"5.1","slot":"0"}]}"#;
+const EIX_TESTING: &str = r#"{"category":"app-misc","name":"edge","description":"Edge","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false},{"version":"1.2","slot":"0","keywords":"amd64","repo":"gentoo","masked":true}],"installed":[{"version":"1.0","slot":"0"}]}"#;
+const EIX_SLOTS: &str = r#"{"category":"dev-lang","name":"ruby","description":"Ruby","versions":[{"version":"3.2.1","slot":"3.2","keywords":"amd64","repo":"gentoo","masked":false},{"version":"3.2.2","slot":"3.2","keywords":"amd64","repo":"gentoo","masked":false},{"version":"3.3.0","slot":"3.3","keywords":"amd64","repo":"gentoo","masked":false}],"installed":[{"version":"3.2.1","slot":"3.2"},{"version":"3.3.0","slot":"3.3"}]}"#;
 const EIX_PY: &str = r#"{"category":"dev-lang","name":"python","description":"Python","homepage":"https://example.org/py","licenses":"PSF","versions":[{"version":"3.11.9","slot":"3.11","keywords":"amd64","repo":"gentoo","masked":false},{"version":"3.12.4","slot":"3.12","keywords":"amd64","repo":"guru","masked":false}],"installed":[{"version":"3.11.9","slot":"3.11"},{"version":"3.12.4","slot":"3.12"}]}"#;
 const PRETEND: &str = r#"{"entries":[{"category":"app-shells","package":"bash","outcome":"upgrade","version":"5.2","from_version":"5.1"}]}"#;
 
@@ -26,6 +28,8 @@ fn dirs() -> &'static Dirs {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("portage.eix"), "x").unwrap();
         std::fs::write(dir.join("eix.json"), format!("{EIX}\n{EIX_PY}\n")).unwrap();
+        std::fs::write(dir.join("edge.json"), format!("{EIX_TESTING}\n")).unwrap();
+        std::fs::write(dir.join("ruby.json"), format!("{EIX_SLOTS}\n")).unwrap();
         std::fs::write(dir.join("pretend.json"), format!("{PRETEND}\n")).unwrap();
         std::fs::write(dir.join("world"), "app-shells/bash\n").unwrap();
         std::fs::write(dir.join("qlist.txt"), "app-shells/bash-5.1:0::gentoo\ndev-lang/python-3.11.9:3.11::gentoo\ndev-lang/python-3.12.4:3.12::guru\n").unwrap();
@@ -40,8 +44,8 @@ fn dirs() -> &'static Dirs {
             std::fs::write(
                 &p,
                 format!(
-                    "#!/bin/sh\ncase \"$1\" in\n qlist) cat '{d}/qlist.txt';;\n qlop) cat '{d}/qlop.txt';;\n *) cat '{}';;\nesac\n",
-                    dir.join(data).display(),
+                    "#!/bin/sh\ncase \"$1\" in\n qlist) cat '{d}/qlist.txt';;\n qlop) cat '{d}/qlop.txt';;\n eix) case \"$*\" in *edge*) cat '{d}/edge.json';; *ruby*) cat '{d}/ruby.json';; *) cat '{f}';; esac;;\n portageq) case \"$3\" in ARCH) echo amd64;; ACCEPT_KEYWORDS) echo amd64;; *) cat '{f}';; esac;;\n *) cat '{f}';;\nesac\n",
+                    f = dir.join(data).display(),
                     d = dir.display()
                 ),
             )
@@ -103,6 +107,7 @@ async fn discover_results_and_detail_panel() {
     assert_eq!(st, 200);
     assert!(html.contains("href=\"/packages/app-shells/bash\""));
     assert!(html.contains("Aggiornabile"), "{html}");
+    assert!(html.contains("title=\"slot 0: 5.1 → 5.2\""), "{html}");
     assert!(html.contains("id=\"detail\""));
     assert!(html.contains("richiede portuale-agent"));
     let (_, d) = get(&h, "/fragments/package-detail?cp=app-shells/bash").await;
@@ -120,8 +125,8 @@ async fn package_page_shows_versions_use_and_euse() {
     assert_eq!(st, 200);
     assert!(html.contains("<h1>app-shells/bash</h1>"));
     assert!(html.contains("Versioni"));
-    assert!(html.contains("~amd64"));
-    assert!(html.contains("Aggiorna a 5.2"));
+    assert!(html.contains("stabile"));
+    assert!(html.contains("Aggiorna"));
     assert!(html.contains("USE flag"));
     assert!(html.contains("nessuna modifica"));
     assert!(html.contains("action=\"/api/v1/operations/remove\""));
@@ -194,4 +199,25 @@ async fn installed_lists_each_slot_of_a_package_on_its_own_row() {
         2,
         "{html}"
     );
+}
+
+#[tokio::test]
+async fn upgradable_badge_follows_slots_masks_and_keywords() {
+    let h = boot().await;
+    // Only ~amd64 / masked newer versions: installed, not upgradable.
+    let (_, html) = get(&h, "/fragments/search-rows?q=edge").await;
+    assert!(
+        html.contains("Installato") && !html.contains("Aggiornabile"),
+        "{html}"
+    );
+    // Per slot: 3.2.1 -> 3.2.2 only; slot 3.3 is current.
+    let (_, html) = get(&h, "/fragments/search-rows?q=ruby").await;
+    assert!(html.contains("title=\"slot 3.2: 3.2.1 → 3.2.2\""), "{html}");
+    assert!(!html.contains("slot 3.3:"), "{html}");
+    let (_, d) = get(&h, "/fragments/package-detail?cp=dev-lang/ruby").await;
+    assert!(d.contains("slot 3.2: 3.2.1 → 3.2.2"), "{d}");
+    let (_, p) = get(&h, "/packages/dev-lang/ruby").await;
+    assert!(p.contains("Aggiornabile"), "{p}");
+    let (_, p) = get(&h, "/packages/app-misc/edge").await;
+    assert!(!p.contains("Aggiornabile"), "{p}");
 }

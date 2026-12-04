@@ -15,7 +15,7 @@
 {% if license != "" %}Licenza {{ license }}{% endif %}
 {% if homepage != "" %} · <a href="{{ homepage }}" rel="noopener noreferrer">homepage</a>{% endif %}
 {% if in_world %} · nel world{% endif %}
-{% if installed != "" %} · installato {{ installed }}{% else %} · non installato{% endif %}
+{% if installed != "" %} · installato {{ installed }}{% if upgrade_title != "" %} <span class="badge b-upd" title="{{ upgrade_title }}">Aggiornabile</span>{% endif %}{% else %} · non installato{% endif %}
 </p>
 {% endif %}
 </div>
@@ -28,7 +28,7 @@
 {% else %}
 <form method="post" action="/api/v1/operations/install" hx-post="/api/v1/operations/install" hx-swap="none">
 <input type="hidden" name="atom" value="{{ cp }}" />
-<button class="btn primary" type="submit">{% if best != "" && best != installed %}Aggiorna a {{ best }}{% else %}Reinstalla{% endif %}</button>
+<button class="btn primary" type="submit"{% if upgrade_title != "" %} title="{{ upgrade_title }}"{% endif %}>{% if upgrade_title != "" %}Aggiorna{% else %}Reinstalla{% endif %}</button>
 </form>
 {% endif %}
 {% if in_world %}
