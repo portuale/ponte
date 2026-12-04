@@ -585,6 +585,46 @@ async fn updates_form_post_starts_job_or_rejects() {
 }
 
 #[tokio::test]
+async fn updates_form_records_user_extra_and_marks_it_on_job_page() {
+    let t = setup().await;
+    let r = post_form(
+        &t.base,
+        "/updates",
+        "opts=1&target=world&deep=on&extra=--oneshot",
+    )
+    .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    let id = r
+        .header("location")
+        .unwrap()
+        .trim_start_matches("/queue?job=")
+        .to_owned();
+    let job = wait_terminal(&t.base, &id).await;
+    // [bin, emerge, -uD, --oneshot, @world]
+    assert_eq!(job["argv"][3], "--oneshot");
+    assert_eq!(job["user_extra"], serde_json::json!([3]));
+    let page = get(&t.base, &format!("/queue?job={id}")).await;
+    assert!(
+        page.body
+            .contains("<span class=\"ops-extra\" title=\"argomento extra\">--oneshot</span>"),
+        "{}",
+        page.body
+    );
+    assert_eq!(page.body.matches("title=\"argomento extra\"").count(), 1);
+
+    let r = post_form(&t.base, "/updates", "opts=1&target=world").await;
+    let id = r
+        .header("location")
+        .unwrap()
+        .trim_start_matches("/queue?job=")
+        .to_owned();
+    let job = wait_terminal(&t.base, &id).await;
+    assert!(job.get("user_extra").is_none());
+    let page = get(&t.base, &format!("/queue?job={id}")).await;
+    assert!(!page.body.contains("argomento extra"));
+}
+
+#[tokio::test]
 async fn updates_sync_button_enqueues_sync_job() {
     let t = setup().await;
     let r = post_form(&t.base, "/updates/sync", "").await;

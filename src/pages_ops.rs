@@ -63,6 +63,23 @@ fn display_argv(argv: &[String]) -> String {
     parts.join(" ")
 }
 
+/// Display tokens of a job command: program name without directory, each
+/// flagged when it came from the free-text "Argomenti extra" field.
+fn argv_parts(job: &Job) -> Vec<(String, bool)> {
+    let extra = job.user_extra.as_deref().unwrap_or(&[]);
+    let mut parts: Vec<String> = job.argv.clone();
+    if let Some(first) = parts.first_mut()
+        && let Some(name) = FsPath::new(first.as_str()).file_name()
+    {
+        *first = name.to_string_lossy().into_owned();
+    }
+    parts
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| (t, extra.contains(&i)))
+        .collect()
+}
+
 /// `2026-12-02 14:02 UTC` from epoch seconds (civil-from-days, no deps).
 fn fmt_ts(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
@@ -544,10 +561,8 @@ async fn updates_start(
             }
         },
     };
-    let mut argv = vec![state.config.portuale_bin.clone(), "emerge".to_owned()];
-    argv.extend(opts.argv_tail(false));
-    argv.push(target);
-    let id = state.jobs.create("update", argv);
+    let (argv, user_extra) = opts.job_argv(&state.config.portuale_bin, target);
+    let id = state.jobs.create_with_extra("update", argv, user_extra);
     Redirect::to(&format!("/queue?job={id}")).into_response()
 }
 
@@ -650,7 +665,8 @@ fn default_job(state: &AppState) -> String {
 struct QueueJobTpl {
     id: String,
     short_id: String,
-    argv_line: String,
+    argv_parts: Vec<(String, bool)>,
+    has_extra: bool,
     kind: String,
     status_label: &'static str,
     status_cls: &'static str,
@@ -673,7 +689,8 @@ fn render_queue_job(job: &Job) -> String {
     render_html(QueueJobTpl {
         id: job.id.clone(),
         short_id: job.id.chars().take(10).collect(),
-        argv_line: display_argv(&job.argv),
+        argv_parts: argv_parts(job),
+        has_extra: job.user_extra.as_ref().is_some_and(|e| !e.is_empty()),
         kind: job.kind.clone(),
         status_label,
         status_cls,
@@ -791,7 +808,9 @@ async fn queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> R
         )
             .into_response();
     }
-    let new_id = state.jobs.create(job.kind, job.argv);
+    let new_id = state
+        .jobs
+        .create_with_extra(job.kind, job.argv, job.user_extra);
     Redirect::to(&format!("/queue?job={new_id}")).into_response()
 }
 

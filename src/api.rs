@@ -557,10 +557,8 @@ async fn op_update(
             );
         }
     };
-    let mut argv = vec![state.config.portuale_bin.clone(), "emerge".to_owned()];
-    argv.extend(opts.argv_tail(false));
-    argv.push(target);
-    accepted(state.jobs.create("update", argv))
+    let (argv, user_extra) = opts.job_argv(&state.config.portuale_bin, target);
+    accepted(state.jobs.create_with_extra("update", argv, user_extra))
 }
 
 #[derive(Deserialize)]

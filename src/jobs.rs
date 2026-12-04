@@ -21,7 +21,7 @@ use ulid::Ulid;
 pub const SSE_POLL_MS: u64 = 500;
 
 /// Lifecycle of one write operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Queued,
@@ -39,11 +39,17 @@ impl Status {
 }
 
 /// One write operation: `GET /api/v1/jobs*` serves this shape.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Job {
     pub id: String,
     pub kind: String,
     pub argv: Vec<String>,
+    /// Indices into `argv` of the tokens typed in the free-text "Argomenti
+    /// extra" field (same meaning as portuale's `RunRequest.user_extra`).
+    /// `None`: no free-text tokens, or unknown (job files written before
+    /// the field existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_extra: Option<Vec<usize>>,
     pub status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
@@ -117,6 +123,16 @@ impl JobManager {
     /// Enqueue a write operation; returns the stable id (`202 {job_id}`).
     /// The pump starts it immediately when a slot is free, else FIFO.
     pub fn create(&self, kind: impl Into<String>, argv: Vec<String>) -> String {
+        self.create_with_extra(kind, argv, None)
+    }
+
+    /// Like `create`, recording which `argv` indices came from free text.
+    pub fn create_with_extra(
+        &self,
+        kind: impl Into<String>,
+        argv: Vec<String>,
+        user_extra: Option<Vec<usize>>,
+    ) -> String {
         let id = Ulid::new().to_string();
         {
             let mut inner = self.inner.lock().expect("jobs lock");
@@ -129,6 +145,7 @@ impl JobManager {
                         id: id.clone(),
                         kind: kind.into(),
                         argv,
+                        user_extra,
                         status: Status::Queued,
                         exit_code: None,
                         error: None,
@@ -164,6 +181,7 @@ impl JobManager {
                     id: id.clone(),
                     kind: kind.into(),
                     argv,
+                    user_extra: None,
                     status: Status::Done,
                     exit_code: Some(0),
                     error: None,
@@ -440,6 +458,26 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(ToString::to_string).collect()
+    }
+
+    #[tokio::test]
+    async fn user_extra_round_trips_and_old_files_load() {
+        let (m, _dir) = manager();
+        let id = m.create_with_extra("update", s(&["p", "emerge", "--oneshot"]), Some(vec![2]));
+        let job = m.get(&id).unwrap();
+        let json = serde_json::to_string(&job).unwrap();
+        assert!(json.contains("\"user_extra\":[2]"), "{json}");
+        let back: Job = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.user_extra, Some(vec![2]));
+
+        let plain = m.get(&m.create("sync", s(&["p"]))).unwrap();
+        let json = serde_json::to_string(&plain).unwrap();
+        assert!(!json.contains("user_extra"), "{json}");
+        let old =
+            r#"{"id":"X","kind":"sync","argv":["p"],"status":"done","exit_code":0,"created_at":1}"#;
+        let back: Job = serde_json::from_str(old).unwrap();
+        assert_eq!(back.user_extra, None);
+        assert_eq!(back.status, Status::Done);
     }
 
     async fn wait_terminal(manager: &JobManager, id: &str) -> Job {

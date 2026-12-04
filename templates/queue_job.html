@@ -1,7 +1,9 @@
 <header class="ops-jobhead card" id="job-head"{% if active %} hx-get="/fragments/queue-job?job={{ id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
 <div class="ops-jobhead-top">
 <div class="ops-jobhead-title">
-<span class="mono ops-jobcmd">{{ argv_line }}</span>
+<span class="mono ops-jobcmd">{% for (tok, extra) in argv_parts %}{% if !loop.first %} {% endif %}{% if *extra %}<span class="ops-extra" title="argomento extra">{{ tok }}</span>{% else %}{{ tok }}{% endif %}{% endfor %}</span>
+{% if has_extra %}<span class="muted ops-extra-note">Le parti sottolineate vengono dal campo «Argomenti extra».</span>
+{% endif %}
 <span class="muted">job {{ short_id }} · {{ kind }} · creato {{ created }} · <span class="{{ status_cls }}">{{ status_label }}</span></span>
 </div>
 <div class="ops-actions">

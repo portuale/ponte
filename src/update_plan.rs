@@ -105,6 +105,21 @@ impl UpdateOpts {
     }
 }
 
+impl UpdateOpts {
+    /// Full job argv `<bin> emerge <tail> <target>` plus the indices (into
+    /// that argv) of the validated free-text tokens; `None` when there are
+    /// none.
+    pub fn job_argv(&self, bin: &str, target: String) -> (Vec<String>, Option<Vec<usize>>) {
+        let mut argv = vec![bin.to_owned(), "emerge".to_owned()];
+        argv.extend(self.argv_tail(false));
+        // `extra` is the tail of `argv_tail`, so it ends right before the target.
+        let start = argv.len() - self.extra.len();
+        let user_extra = (!self.extra.is_empty()).then(|| (start..argv.len()).collect());
+        argv.push(target);
+        (argv, user_extra)
+    }
+}
+
 /// `{error: {code: invalid_arg, message, index, token, reason}}`.
 pub fn invalid_arg_json(e: &InvalidArg) -> Value {
     serde_json::json!({ "error": {
@@ -161,6 +176,27 @@ mod tests {
                 "4"
             ]
         );
+    }
+
+    #[test]
+    fn job_argv_records_extra_indices() {
+        let o = opts(&[("deep", "on"), ("extra", "--oneshot --jobs 4")]).unwrap();
+        let (argv, extra) = o.job_argv("/bin/portuale", "@world".to_owned());
+        assert_eq!(
+            argv,
+            [
+                "/bin/portuale",
+                "emerge",
+                "-uDN",
+                "--oneshot",
+                "--jobs",
+                "4",
+                "@world"
+            ]
+        );
+        assert_eq!(extra, Some(vec![3, 4, 5]));
+        let (_, none) = opts(&[]).unwrap().job_argv("p", "@world".to_owned());
+        assert_eq!(none, None);
     }
 
     #[test]
