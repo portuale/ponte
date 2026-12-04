@@ -13,6 +13,8 @@ pub(crate) const MAX_PROFILE_DIRS: usize = 24;
 const MAX_FILE: u64 = 1 << 20;
 /// Most files read from a `repos.conf/` directory.
 const MAX_REPOS_CONF_FILES: usize = 64;
+/// Most repositories whose `metadata/news` is watched.
+pub(crate) const MAX_NEWS_REPOS: usize = 32;
 
 /// `PONTE_REPOS_CONF` (file or directory), default `/etc/portage/repos.conf`.
 pub(crate) fn repos_conf_path() -> PathBuf {
@@ -118,6 +120,26 @@ impl Repos {
             locations,
             fallback,
         }
+    }
+
+    /// `metadata/news` of every known repository (`repos.conf` locations,
+    /// then `PONTE_PROFILE_REPOS`), without repeats, at most
+    /// [`MAX_NEWS_REPOS`]. Not checked for existence: a missing directory
+    /// costs one failed `stat` and starts counting when it appears.
+    pub(crate) fn news_dirs(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        for root in self
+            .locations
+            .iter()
+            .map(|(_, l)| l)
+            .chain(self.fallback.iter())
+        {
+            let dir = root.join("metadata/news");
+            if out.len() < MAX_NEWS_REPOS && !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+        out
     }
 
     /// `profiles/` of `repo`: its `location` in repos.conf, else a
@@ -429,6 +451,32 @@ mod tests {
                 ("gentoo".to_owned(), PathBuf::from("/g2"))
             ]
         );
+    }
+
+    #[test]
+    fn news_dirs_come_from_repos_conf_and_extra_repos_capped() {
+        let d = tmp("newsdirs");
+        std::fs::write(
+            d.join("repos.conf"),
+            "[a]\nlocation = /r/a\n[b]\nlocation = /r/b\n",
+        )
+        .unwrap();
+        let r = Repos::from_paths(
+            &d.join("repos.conf"),
+            vec![PathBuf::from("/r/b"), PathBuf::from("/r/c")],
+        );
+        assert_eq!(
+            r.news_dirs(),
+            vec![
+                PathBuf::from("/r/a/metadata/news"),
+                PathBuf::from("/r/b/metadata/news"),
+                PathBuf::from("/r/c/metadata/news"),
+            ]
+        );
+        let many = (0..100).map(|i| PathBuf::from(format!("/m/{i}"))).collect();
+        let r = Repos::from_paths(&d.join("none"), many);
+        assert_eq!(r.news_dirs().len(), MAX_NEWS_REPOS);
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

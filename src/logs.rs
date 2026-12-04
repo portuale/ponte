@@ -6,11 +6,12 @@
 //! resolved to a file only from components that passed strict allowlists
 //! *and* exist in the real directory listing; build logs are addressed by
 //! an exact name taken from the listing. The elog listing comes from
-//! `sestante elogv --json` (one parse per request, no global cache).
+//! `sestante elogv --json` (one parse per request, no cache: see `load_elog`).
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path as FsPath, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use askama::Template;
 use axum::{
@@ -42,6 +43,138 @@ const MAX_MATCH_LINES: usize = 2000;
 /// Largest elog file read.
 const ELOG_CAP: usize = 256 * 1024;
 const MAX_QUERY_LEN: usize = 64;
+/// Slots of the `qlop` cache ([`LogCache`]); the least recently used goes.
+pub const LOG_CACHE_SLOTS: usize = 16;
+
+// ------------------------------------------------------------------ qlop cache
+
+/// What `stat` says about the file a command reads: device, inode, size and
+/// mtime (ns). A different value means different contents (append, rotation,
+/// replacement).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileFp {
+    dev: u64,
+    ino: u64,
+    len: u64,
+    mtime_ns: i128,
+}
+
+impl FileFp {
+    /// Follows symlinks (`/var/log/emerge.log` often is one); `None` when
+    /// the file cannot be stat-ed, and then nothing is cached.
+    fn of(path: &FsPath) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::metadata(path).ok()?;
+        Some(Self {
+            dev: m.dev(),
+            ino: m.ino(),
+            len: m.len(),
+            mtime_ns: i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec()),
+        })
+    }
+}
+
+#[derive(Debug)]
+struct LogSlot {
+    argv: Vec<String>,
+    fp: FileFp,
+    out: cli::Output,
+    used: u64,
+}
+
+#[derive(Debug, Default)]
+struct LogSlots {
+    slots: Vec<LogSlot>,
+    clock: u64,
+}
+
+/// Cache of the `sestante qlop` reads of the Emerge tab, with its own
+/// validation: the fingerprint of `emerge.log` (the only file those runs
+/// read), checked with one `stat` at every request, never through the
+/// global watcher. A value is served only if the file is exactly as it was
+/// when the value was computed, so it is never older than the file.
+/// Bounded by [`LOG_CACHE_SLOTS`], least recently used evicted.
+#[derive(Debug, Clone, Default)]
+pub struct LogCache {
+    inner: Arc<Mutex<LogSlots>>,
+}
+
+impl LogCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn get(&self, argv: &[String], fp: FileFp) -> Option<cli::Output> {
+        let mut st = self.inner.lock().expect("log cache lock");
+        st.clock += 1;
+        let clock = st.clock;
+        let slot = st.slots.iter_mut().find(|s| s.argv == argv && s.fp == fp)?;
+        slot.used = clock;
+        Some(slot.out.clone())
+    }
+
+    fn put(&self, argv: &[String], fp: FileFp, out: &cli::Output) {
+        let mut st = self.inner.lock().expect("log cache lock");
+        st.clock += 1;
+        let clock = st.clock;
+        // The same argv with an older fingerprint is obsolete.
+        st.slots.retain(|s| s.argv != argv);
+        if st.slots.len() >= LOG_CACHE_SLOTS
+            && let Some(i) = (0..st.slots.len()).min_by_key(|&i| st.slots[i].used)
+        {
+            st.slots.swap_remove(i);
+        }
+        st.slots.push(LogSlot {
+            argv: argv.to_vec(),
+            fp,
+            out: out.clone(),
+            used: clock,
+        });
+    }
+
+    /// Run `argv` through the cache, keyed on it plus the fingerprint of
+    /// `file`. The fingerprint is taken *before* the run: if the file
+    /// changes meanwhile, the next request sees another one and recomputes.
+    /// Failures (spawn, timeout, non-zero exit) and unreadable `file` are
+    /// never cached.
+    pub async fn run(
+        &self,
+        argv: &[String],
+        file: &FsPath,
+        timeout_ms: u64,
+    ) -> Result<cli::Output, cli::CliError> {
+        let Some(fp) = FileFp::of(file) else {
+            return cli::run_read(argv, timeout_ms).await;
+        };
+        if let Some(out) = self.get(argv, fp) {
+            return Ok(out);
+        }
+        let out = cli::run_read(argv, timeout_ms).await?;
+        if out.exit == 0 {
+            self.put(argv, fp, &out);
+        }
+        Ok(out)
+    }
+
+    /// Slots in use (tests).
+    pub fn len(&self) -> usize {
+        self.inner.lock().expect("log cache lock").slots.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The `emerge.log` that `sestante qlop` reads: `<ROOT>/var/log/emerge.log`,
+/// `ROOT` taken from the environment exactly as sestante does (ponte passes
+/// no `--root`).
+fn emerge_log_path() -> PathBuf {
+    let root = std::env::var_os("ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"));
+    root.join("var/log/emerge.log")
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -322,6 +455,11 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Run `sestante elogv --json [-f q]` and keep the entries matching `level`.
+///
+/// Not cached (backlog P35): it reads every file of
+/// `<PORTAGE_LOGDIR>/elog`, a directory sestante resolves from the Portage
+/// configuration and ponte cannot know reliably (`PONTE_LOG_DIR` is only a
+/// hint), so no cheap, trustworthy fingerprint exists.
 async fn load_elog(state: &AppState, level: Level, q: &str) -> Result<Vec<Entry>, LogErr> {
     let mut argv = vec![
         state.config.sestante_bin.clone(),
@@ -819,7 +957,17 @@ async fn emerge_tab(state: &AppState, q: &HashMap<String, String>) -> Response {
         }
     };
     view.command = tools::display_cmd(&argv);
-    match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+    // `qlop --running` also looks at /proc: never cached. Every other flag
+    // reads `emerge.log` only (see `LogCache`).
+    let res = if argv.iter().any(|a| a == "--running") {
+        cli::run_read(&argv, api::READ_TIMEOUT_MS).await
+    } else {
+        state
+            .logs
+            .run(&argv, &emerge_log_path(), api::READ_TIMEOUT_MS)
+            .await
+    };
+    match res {
         Ok(out) => {
             let shown = tools::tail_str(&out.stdout, tools::DISPLAY_CAP);
             view.truncated = shown.len() < out.stdout.len();
@@ -953,6 +1101,8 @@ async fn api_build(State(state): State<AppState>) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -1081,6 +1231,96 @@ mod tests {
         assert_eq!(human_size(10), "10 B");
         assert_eq!(human_size(2048), "2.0 KB");
         assert_eq!(human_size(3 * 1024 * 1024), "3.0 MB");
+    }
+
+    fn counting_argv(dir: &FsPath, tag: &str) -> Vec<String> {
+        let counter = dir.join("runs");
+        ["sh", "-c", "echo x >> \"$1\"; echo out-$2", "sh"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .chain([counter.display().to_string(), tag.to_owned()])
+            .collect()
+    }
+
+    fn runs(dir: &FsPath) -> usize {
+        std::fs::read_to_string(dir.join("runs")).map_or(0, |t| t.lines().count())
+    }
+
+    #[tokio::test]
+    async fn log_cache_follows_the_file_never_serves_old_data() {
+        let d = std::env::temp_dir().join(format!("ponte-logcache-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("emerge.log");
+        std::fs::write(&file, "one\n").unwrap();
+        let cache = LogCache::new();
+        let a = counting_argv(&d, "a");
+        for _ in 0..3 {
+            let out = cache.run(&a, &file, 5_000).await.unwrap();
+            assert_eq!(out.stdout, "out-a\n");
+        }
+        assert_eq!(runs(&d), 1, "served from the cache");
+        // Append: size changes -> recomputed on the very next request.
+        std::fs::write(&file, "one\ntwo\n").unwrap();
+        cache.run(&a, &file, 5_000).await.unwrap();
+        assert_eq!(runs(&d), 2);
+        cache.run(&a, &file, 5_000).await.unwrap();
+        assert_eq!(runs(&d), 2);
+        // Same size, other mtime (rewrite in place): also recomputed.
+        let f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        f.set_modified(std::time::SystemTime::now() + Duration::from_secs(5))
+            .unwrap();
+        cache.run(&a, &file, 5_000).await.unwrap();
+        assert_eq!(runs(&d), 3);
+        // Replacement by a rename (rotation): another inode.
+        std::fs::write(d.join("new"), "xxxx\nyyyy\n").unwrap();
+        std::fs::rename(d.join("new"), &file).unwrap();
+        cache.run(&a, &file, 5_000).await.unwrap();
+        assert_eq!(runs(&d), 4);
+        assert_eq!(cache.len(), 1, "one slot per argv");
+        // A missing file is never cached.
+        std::fs::remove_file(&file).unwrap();
+        cache.run(&a, &file, 5_000).await.unwrap();
+        cache.run(&a, &file, 5_000).await.unwrap();
+        assert_eq!(runs(&d), 6);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[tokio::test]
+    async fn log_cache_is_bounded_lru_and_skips_failures() {
+        let d = std::env::temp_dir().join(format!("ponte-logcache-lru-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("emerge.log");
+        std::fs::write(&file, "x\n").unwrap();
+        let cache = LogCache::new();
+        let keep = counting_argv(&d, "keep");
+        cache.run(&keep, &file, 5_000).await.unwrap();
+        for i in 0..(LOG_CACHE_SLOTS * 2) {
+            cache
+                .run(&counting_argv(&d, &format!("n{i}")), &file, 5_000)
+                .await
+                .unwrap();
+            // `keep` is used all the time: it must survive the eviction.
+            cache.run(&keep, &file, 5_000).await.unwrap();
+            assert!(cache.len() <= LOG_CACHE_SLOTS);
+        }
+        assert_eq!(cache.len(), LOG_CACHE_SLOTS);
+        let before = runs(&d);
+        cache.run(&keep, &file, 5_000).await.unwrap();
+        assert_eq!(runs(&d), before, "the recently used slot was kept");
+        let old = counting_argv(&d, "n0");
+        cache.run(&old, &file, 5_000).await.unwrap();
+        assert_eq!(runs(&d), before + 1, "the oldest one was evicted");
+        // A non-zero exit is not cached.
+        let bad: Vec<String> = ["sh", "-c", "echo x >> \"$1\"; exit 3", "sh"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .chain([d.join("runs").display().to_string()])
+            .collect();
+        let n = runs(&d);
+        assert_eq!(cache.run(&bad, &file, 5_000).await.unwrap().exit, 3);
+        assert_eq!(cache.run(&bad, &file, 5_000).await.unwrap().exit, 3);
+        assert_eq!(runs(&d), n + 2);
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

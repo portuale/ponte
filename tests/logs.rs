@@ -18,6 +18,7 @@ const KEYS: &[&str] = &[
     "PONTE_SESTANTE_BIN",
     "PONTE_JOB_DIR",
     "PONTE_LOG_DIR",
+    "ROOT",
 ];
 
 struct TestApp {
@@ -99,6 +100,12 @@ async fn setup() -> TestApp {
             .collect::<String>(),
     )
     .unwrap();
+    std::fs::create_dir_all(dir.join("root/var/log")).unwrap();
+    std::fs::write(
+        dir.join("root/var/log/emerge.log"),
+        "1 >>> emerge (1 of 1)\n",
+    )
+    .unwrap();
     std::fs::write(logs.join("notes.log"), "not a build log").unwrap();
     std::os::unix::fs::symlink(
         logs.join("secret.txt"),
@@ -128,6 +135,8 @@ async fn setup() -> TestApp {
         std::env::set_var("PONTE_SESTANTE_BIN", &bin);
         std::env::set_var("PONTE_JOB_DIR", dir.join("jobs"));
         std::env::set_var("PONTE_LOG_DIR", &logs);
+        // `sestante qlop` reads `$ROOT/var/log/emerge.log`.
+        std::env::set_var("ROOT", dir.join("root"));
     }
     let config = Config::from_env();
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
@@ -406,4 +415,51 @@ async fn missing_log_dir_degrades_to_error() {
     assert_eq!(r.status, 500);
     assert!(r.body.contains("role=\"alert\""));
     assert_eq!(get(&t, "/api/v1/logs/build").await.status, 500);
+}
+
+fn qlop_runs(t: &TestApp, needle: &str) -> usize {
+    argv_log(t)
+        .lines()
+        .filter(|l| l.starts_with("qlop") && l.contains(needle))
+        .count()
+}
+
+#[tokio::test]
+async fn emerge_tab_caches_qlop_until_emerge_log_changes() {
+    let t = setup().await;
+    let page = "/logs?s=emerge&flag=-t&atom=app-shells/bash";
+    for _ in 0..3 {
+        assert_eq!(get(&t, page).await.status, 200);
+    }
+    assert_eq!(qlop_runs(&t, "--time app-shells/bash"), 1, "cached");
+    // Another argv is another slot.
+    assert_eq!(get(&t, "/logs?s=emerge&flag=-a").await.status, 200);
+    assert_eq!(get(&t, "/logs?s=emerge&flag=-a").await.status, 200);
+    assert_eq!(qlop_runs(&t, "--average"), 1);
+    // emerge.log grows: the very next request runs qlop again, no waiting
+    // for any poll.
+    let log = t.dir.join("root/var/log/emerge.log");
+    let mut text = std::fs::read_to_string(&log).unwrap();
+    text.push_str("2 >>> emerge (1 of 1)\n");
+    std::fs::write(&log, text).unwrap();
+    assert_eq!(get(&t, page).await.status, 200);
+    assert_eq!(qlop_runs(&t, "--time app-shells/bash"), 2);
+    assert_eq!(get(&t, page).await.status, 200);
+    assert_eq!(qlop_runs(&t, "--time app-shells/bash"), 2);
+    // `--running` also depends on /proc: never cached.
+    for _ in 0..2 {
+        assert_eq!(get(&t, "/logs?s=emerge&flag=-r").await.status, 200);
+    }
+    assert_eq!(qlop_runs(&t, "--running"), 2);
+    // The elog listing is not cached either.
+    for _ in 0..2 {
+        assert_eq!(get(&t, "/logs").await.status, 200);
+    }
+    assert_eq!(
+        argv_log(&t)
+            .lines()
+            .filter(|l| l.starts_with("elogv"))
+            .count(),
+        2
+    );
 }

@@ -805,12 +805,21 @@ pub fn config_roots(config: &Config) -> Vec<(PathBuf, usize)> {
 
 /// Roots that depend on file contents, recomputed at every poll: the files
 /// make.conf `source`s (read with the same parser as the page) and the
-/// active profile with its `parent` chain.
+/// active profile with its `parent` chain, plus the `metadata/news` of
+/// each repository (`repos.conf` and `PONTE_PROFILE_REPOS`).
 pub fn dynamic_config_roots(config: &Config) -> Vec<(PathBuf, usize)> {
     let mut roots: Vec<(PathBuf, usize)> = crate::api::read_make_conf(&config.make_conf)
         .map(|r| r.sourced.into_iter().map(|p| (p, 0)).collect())
         .unwrap_or_default();
     roots.extend(crate::profile::profile_chain_roots(&config.make_profile));
+    // News items of every repository (overlays too): `eselect news` state
+    // alone only changes after the news was read.
+    roots.extend(
+        crate::profile_chain::Repos::load()
+            .news_dirs()
+            .into_iter()
+            .map(|d| (d, 1)),
+    );
     roots
 }
 
@@ -1203,6 +1212,24 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// Wait (polling, up to 10 s) until the generation is above `above`;
+    /// returns the generation seen. Fixed sleeps made the watcher tests
+    /// depend on how loaded the machine was.
+    async fn wait_gen_above(cache: &ReadCache, above: u64) -> u64 {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let g = cache.generation();
+            if g > above || std::time::Instant::now() >= deadline {
+                return g;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Serializes the tests that set `PONTE_REPOS_CONF` /
+    /// `PONTE_PROFILE_REPOS` (process-wide).
+    static REPOS_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn watcher_sees_sourced_files_and_the_profile_chain() {
         let dir = std::env::temp_dir().join(format!("ponte-dynwatch-{}", ulid::Ulid::new()));
@@ -1230,40 +1257,98 @@ mod tests {
             move || dynamic_config_roots(&c),
             Duration::from_millis(30),
         );
-        tokio::time::sleep(Duration::from_millis(150)).await;
-
+        // The watcher takes its first fingerprint at start: let it settle
+        // (a change made before it would be absorbed, not seen).
+        tokio::time::sleep(Duration::from_millis(200)).await;
         let g0 = cache.generation();
+
         std::fs::write(&ext, "A=1\nB=2\n").unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let g1 = cache.generation();
+        let g1 = wait_gen_above(&cache, g0).await;
         assert!(g1 > g0, "sourced file edit not seen");
 
         std::fs::write(base.join("make.defaults"), "USE=\"a b\"\n").unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let g2 = cache.generation();
+        let g2 = wait_gen_above(&cache, g1).await;
         assert!(g2 > g1, "parent profile edit not seen");
 
         // A new file in the active profile directory.
         std::fs::write(top.join("package.use"), "x/y z\n").unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let g3 = cache.generation();
+        let g3 = wait_gen_above(&cache, g2).await;
         assert!(g3 > g2, "new profile file not seen");
 
-        // A sourced file that did not exist yet.
+        // A sourced file that did not exist yet: first make.conf learns
+        // about it (the edit itself is a change), then the file appears.
         let late = dir.join("extra/late.conf");
         let mut conf = std::fs::read_to_string(&cfg.make_conf).unwrap();
         conf.push_str(&format!("source {}\n", late.display()));
         std::fs::write(&cfg.make_conf, conf).unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let g4 = cache.generation();
+        let g4 = wait_gen_above(&cache, g3).await;
+        assert!(g4 > g3, "make.conf edit not seen");
+        // Let the poll that saw the edit finish re-reading the roots.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let g4 = cache.generation().max(g4);
         std::fs::write(&late, "C=3\n").unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(cache.generation() > g4, "late sourced file not seen");
+        assert!(
+            wait_gen_above(&cache, g4).await > g4,
+            "late sourced file not seen"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn watcher_sees_news_of_every_repo() {
+        let _env = REPOS_ENV.lock().await;
+        let dir = std::env::temp_dir().join(format!("ponte-newswatch-{}", ulid::Ulid::new()));
+        let ovl = dir.join("ovl");
+        let extra = dir.join("extra");
+        std::fs::create_dir_all(ovl.join("metadata")).unwrap();
+        std::fs::create_dir_all(extra.join("metadata/news")).unwrap();
+        std::fs::write(
+            dir.join("repos.conf"),
+            format!(
+                "[ovl]\nlocation = {}\n[extra]\nlocation = {}\n",
+                ovl.display(),
+                extra.display()
+            ),
+        )
+        .unwrap();
+        let cfg = config_in(&dir);
+        // SAFETY: serialized by REPOS_ENV among the cache tests; restored
+        // below. (`PONTE_PROFILE_REPOS` is covered by the unit test of
+        // `Repos::news_dirs`: other modules' tests set it concurrently.)
+        unsafe { std::env::set_var("PONTE_REPOS_CONF", dir.join("repos.conf")) };
+        let roots = dynamic_config_roots(&cfg);
+        assert!(roots.contains(&(ovl.join("metadata/news"), 1)));
+        assert!(roots.contains(&(extra.join("metadata/news"), 1)));
+        let cache = ReadCache::new();
+        let c = cfg.clone();
+        cache.spawn_watcher_dyn(
+            Vec::new(),
+            move || dynamic_config_roots(&c),
+            Duration::from_millis(30),
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let g0 = cache.generation();
+        // The overlay's news directory appears (it did not exist).
+        std::fs::create_dir_all(ovl.join("metadata/news")).unwrap();
+        let g1 = wait_gen_above(&cache, g0).await;
+        assert!(g1 > g0, "new metadata/news not seen");
+        // A news item in the overlay, then one in the extra repository.
+        std::fs::create_dir_all(ovl.join("metadata/news/2026-12-01-x")).unwrap();
+        let g2 = wait_gen_above(&cache, g1).await;
+        assert!(g2 > g1, "overlay news item not seen");
+        std::fs::create_dir_all(extra.join("metadata/news/2026-12-02-y")).unwrap();
+        assert!(
+            wait_gen_above(&cache, g2).await > g2,
+            "extra repo news item not seen"
+        );
+        // SAFETY: see above.
+        unsafe { std::env::remove_var("PONTE_REPOS_CONF") };
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
     async fn watcher_follows_repo_colon_parents_through_repos_conf() {
+        let _env = REPOS_ENV.lock().await;
         let dir = std::env::temp_dir().join(format!("ponte-repowatch-{}", ulid::Ulid::new()));
         let top = dir.join("ovl/profiles/top");
         let far = dir.join("gentoo/profiles/far");
@@ -1289,11 +1374,10 @@ mod tests {
             move || dynamic_config_roots(&c),
             Duration::from_millis(30),
         );
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
         let g0 = cache.generation();
         std::fs::write(far.join("make.defaults"), "USE=\"a b\"\n").unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        let g1 = cache.generation();
+        let g1 = wait_gen_above(&cache, g0).await;
         assert!(g1 > g0, "repo:path parent edit not seen");
         // The repos.conf itself is watched: moving the repo changes the chain.
         std::fs::write(
@@ -1301,8 +1385,10 @@ mod tests {
             "[gentoo]\nlocation = /nonexistent\n",
         )
         .unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(cache.generation() > g1, "repos.conf edit not seen");
+        assert!(
+            wait_gen_above(&cache, g1).await > g1,
+            "repos.conf edit not seen"
+        );
         // SAFETY: see above.
         unsafe { std::env::remove_var("PONTE_REPOS_CONF") };
         std::fs::remove_dir_all(&dir).ok();

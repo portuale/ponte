@@ -43,6 +43,8 @@ pub struct AppState {
     pub jobs: JobManager,
     /// Cache of slow reads (`/updates` plan), see [`cache`].
     pub cache: cache::ReadCache,
+    /// Own cache of the `qlop` reads of `/logs`, validated by `stat`.
+    pub logs: logs::LogCache,
 }
 
 impl AppState {
@@ -58,6 +60,7 @@ impl AppState {
             config,
             jobs,
             cache,
+            logs: logs::LogCache::new(),
         }
     }
 
