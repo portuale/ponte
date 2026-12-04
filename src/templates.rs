@@ -213,7 +213,11 @@ async fn render_search_rows(
         "--json".to_owned(),
         q.to_owned(),
     ];
-    let out = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+    let out = match state
+        .cache
+        .lookup_fresh("search", &argv, api::READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => return search_error(format!("backend non disponibile: {e}")),
     };
@@ -452,7 +456,11 @@ async fn render_installed_rows(state: &AppState) -> String {
         "--json".to_owned(),
         "--installed".to_owned(),
     ];
-    let out = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+    let out = match state
+        .cache
+        .lookup_fresh("installed", &argv, api::READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => {
             return render_html(InstalledRowsTpl {
@@ -534,7 +542,11 @@ async fn render_updates_rows(state: &AppState) -> String {
         "@world".to_owned(),
         "--json".to_owned(),
     ];
-    let out = match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+    let out = match state
+        .cache
+        .lookup_fresh(crate::pages_ops::PLAN_NS, &argv, api::READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => {
             return render_html(UpdatesRowsTpl {

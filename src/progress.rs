@@ -11,6 +11,14 @@ use serde_json::Value;
 /// Descriptor number the child sees (any value above 2; portuale rejects 0-2).
 pub const CHILD_EVENT_FD: i32 = 3;
 
+/// What a running read publishes while it works: the latest `progress`
+/// event and the latest non-empty stderr line (backlog P22).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Live {
+    pub progress: Option<Progress>,
+    pub stderr_line: Option<String>,
+}
+
 /// One `progress` event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {

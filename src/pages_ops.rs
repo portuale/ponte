@@ -276,6 +276,8 @@ struct PlanView {
     /// While computing: "1.240 pacchetti analizzati · …" from the latest
     /// `progress` event, or just the elapsed time (backlog P3).
     progress: String,
+    /// Latest stderr line of the running computation (backlog P22).
+    stderr_line: String,
     /// Backtrack budget used, in percent; only when portuale knows a maximum.
     progress_bar: Option<u32>,
 }
@@ -314,7 +316,7 @@ async fn news_count() -> Option<usize> {
 type Plan = (Vec<pretend::Entry>, Vec<pretend::SlotConflict>);
 
 /// Cache namespace of the update plan.
-const PLAN_NS: &str = "updates-plan";
+pub(crate) const PLAN_NS: &str = "updates-plan";
 /// How long a request waits for a never-computed plan before answering
 /// with "calcolo in corso" and letting the page poll.
 const PLAN_WAIT: Duration = Duration::from_millis(1500);
@@ -371,6 +373,7 @@ fn plan_view_error(message: String, oob: bool) -> PlanView {
         oob,
         aborted: String::new(),
         progress: String::new(),
+        stderr_line: String::new(),
         progress_bar: None,
     }
 }
@@ -390,6 +393,15 @@ fn progress_parts(view: &cache::View) -> (String, Option<u32>) {
     }
 }
 
+/// Last stderr line of a running computation (empty when nothing runs).
+fn stderr_line_of(view: &cache::View) -> String {
+    if view.computing {
+        view.stderr_line.clone().unwrap_or_default()
+    } else {
+        String::new()
+    }
+}
+
 /// Plan for `opts` from the read cache: the cached list is shown at once,
 /// flagged obsolete when it no longer matches (see `LLM/backlog-P2.md`).
 async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) -> PlanView {
@@ -406,6 +418,7 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
             stale: true,
             progress,
             progress_bar,
+            stderr_line: stderr_line_of(&view),
             status: "Calcolo del piano in corso…".to_owned(),
             ..plan_view_error(
                 "Il primo calcolo del piano può richiedere diversi secondi.".to_owned(),
@@ -450,6 +463,7 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
         oob,
         aborted,
         progress,
+        stderr_line: stderr_line_of(&view),
         progress_bar,
     }
 }

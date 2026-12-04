@@ -30,4 +30,4 @@ Chiave di cache = argv normalizzato; invalidazione con inotify; `stale-while-rev
 - Perché polling e non inotify: nessuna dipendenza nuova, funziona con percorsi non ancora esistenti, nessun evento perso; costo trascurabile rispetto a ~17 s di `emerge -pu`.
 - Pagina: `src/pages_ops.rs` (`plan_view`, `fragment_updates_plan`), template `updates_plan.html` (blocco con `data-stale`, `aria-busy`, polling ogni 2 s solo se obsoleto) e `updates_apply.html` (conflitti e "Aggiorna tutto", aggiornato fuori banda dal frammento). Un piano mai calcolato si attende fino a 1,5 s, poi "calcolo in corso". All'avvio il piano predefinito si precalcola (`warm_default_plan`).
 - Test: `src/cache.rs` (unit) e `tests/frontend_ops.rs` (`updates_cached_list_turns_obsolete_after_a_system_change`, `updates_reopen_is_served_from_cache`, `updates_fragment_*`).
-- Non fatto, in P17: API e altre letture, ricalcolo eager, invalidazione a fine job.
+- P17 (2026-12-04): API e altre letture via `lookup_fresh`, invalidazione a fine job. Resta il ricalcolo eager (P23).

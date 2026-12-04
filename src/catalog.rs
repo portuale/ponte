@@ -37,7 +37,9 @@ pub(crate) async fn pretend_preview(state: &AppState, atom: &str) -> Result<Vec<
         "--json".to_owned(),
         atom.to_owned(),
     ];
-    let out = cli::run_read(&argv, api::READ_TIMEOUT_MS)
+    let out = state
+        .cache
+        .lookup_fresh("preview", &argv, api::READ_TIMEOUT_MS)
         .await
         .map_err(|e| format!("anteprima non disponibile: {e}"))?;
     if out.exit != 0 {

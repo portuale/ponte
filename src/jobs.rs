@@ -88,7 +88,11 @@ struct Inner {
 pub struct JobManager {
     inner: std::sync::Arc<std::sync::Mutex<Inner>>,
     job_dir: PathBuf,
+    on_finish: std::sync::Arc<std::sync::Mutex<Option<FinishHook>>>,
 }
+
+/// Called whenever a job reaches a terminal state.
+type FinishHook = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 impl std::fmt::Debug for JobManager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -110,7 +114,14 @@ impl JobManager {
                 next_seq: 0,
             })),
             job_dir: job_dir.into(),
+            on_finish: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
+    }
+
+    /// Run `hook` each time a job finishes (done, failed or cancelled):
+    /// the daemon uses it to invalidate the read cache (backlog P17).
+    pub fn set_on_finish(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.on_finish.lock().expect("hook lock") = Some(std::sync::Arc::new(hook));
     }
 
     fn now_secs() -> u64 {
@@ -426,6 +437,10 @@ impl JobManager {
             }
             inner.running = inner.running.saturating_sub(1);
         }
+        let hook = self.on_finish.lock().expect("hook lock").clone();
+        if let Some(hook) = hook {
+            hook();
+        }
         self.pump();
     }
 }
@@ -501,6 +516,21 @@ mod tests {
         assert_eq!(job.exit_code, Some(0));
         let log = std::fs::read_to_string(dir.join(format!("{id}.log"))).expect("log file");
         assert!(log.contains("hello-jobs"), "stdout is logged: {log:?}");
+    }
+
+    #[tokio::test]
+    async fn finish_hook_runs_once_per_finished_job() {
+        let (manager, _dir) = manager();
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let c = calls.clone();
+        manager.set_on_finish(move || {
+            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let ok = manager.create("t", s(&["true"]));
+        wait_terminal(&manager, &ok).await;
+        let bad = manager.create("t", s(&["false"]));
+        wait_terminal(&manager, &bad).await;
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

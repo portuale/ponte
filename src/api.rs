@@ -334,7 +334,13 @@ async fn updates(
     argv.extend(opts.argv_tail(true));
     argv.push("@world".to_owned());
     argv.push("--json".to_owned());
-    let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
+    // Same key as the plan page: served from the read cache only when
+    // fresh, otherwise recomputed and awaited (backlog P17).
+    let out = match state
+        .cache
+        .lookup_fresh(crate::pages_ops::PLAN_NS, &argv, READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => return cli_spawn_error(e),
     };

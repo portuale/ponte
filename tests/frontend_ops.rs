@@ -39,6 +39,7 @@ const KEYS: &[&str] = &[
 
 struct TestApp {
     base: String,
+    cache: ponte_daemon::cache::ReadCache,
     dir: PathBuf,
     _lock: MutexGuard<'static, ()>,
     saved: Vec<(&'static str, Option<String>)>,
@@ -88,7 +89,7 @@ async fn setup() -> TestApp {
 echo "$@" >> "{dir}/argv.log"
 if [[ -f "{dir}/conflict.json" && "$*" == *--json* ]]; then cat "{dir}/conflict.json"; exit 1
 elif [[ -f "{dir}/progress.flag" && "$*" == *--json* ]]; then
-  printf '%s\n' '{{"ev":"progress","phase":"resolve","nodes":1240,"deps":3870,"restarts":2,"max_restarts":20,"elapsed_ms":8200}}' >&"$PORTUALE_EVENT_FD"; sleep 5; cat "{dir}/fixture.json"
+  printf '%s\n' '{{"ev":"progress","phase":"resolve","nodes":1240,"deps":3870,"restarts":2,"max_restarts":20,"elapsed_ms":8200}}' >&"$PORTUALE_EVENT_FD"; echo '[gentoo] Local copy of remote index' >&2; sleep 5; cat "{dir}/fixture.json"
 elif [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
 elif [[ "$*" == *"--jobs 9"* ]]; then sleep 3; cat "{dir}/fixture.json"
 elif [[ "$*" == *--pretend* || "$1 $2" == "emerge -puDN" || "$2" == -p* ]]; then cat "{dir}/fixture.json"
@@ -138,12 +139,14 @@ fi
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let state = AppState::new(config, jobs);
+    let cache = state.cache.clone();
     state.start_watcher_every(Duration::from_millis(100));
     tokio::spawn(async move {
         axum::serve(listener, app(state)).await.unwrap();
     });
     TestApp {
         base: format!("http://{addr}"),
+        cache,
         dir,
         _lock: lock,
         saved,
@@ -401,6 +404,53 @@ async fn plan_fragment_shows_resolver_progress() {
     );
     assert!(frag.body.contains("<progress max=\"100\" value=\"10\">"));
     assert!(frag.body.contains("hx-trigger=\"every 1s\""));
+    // P22: the latest stderr line of the child sits under the progress.
+    assert!(
+        frag.body.contains(
+            "<span class=\"muted ops-stderr mono\">[gentoo] Local copy of remote index</span>"
+        ),
+        "{}",
+        frag.body
+    );
+}
+
+/// P17: the JSON API reuses a fresh cached value (no second spawn) and
+/// recomputes once the cache is invalidated.
+#[tokio::test]
+async fn api_updates_is_served_from_the_cache_when_fresh() {
+    let t = setup().await;
+    let runs = |t: &TestApp| argv_log(t).matches("--json").count();
+    let a = get(&t.base, "/api/v1/updates").await;
+    assert_eq!(a.status, 200);
+    let n = runs(&t);
+    assert!(n >= 1);
+    let b = get(&t.base, "/api/v1/updates").await;
+    assert_eq!(b.body, a.body);
+    // The plan page and the rows fragment share the same key.
+    get(&t.base, "/updates").await;
+    get(&t.base, "/fragments/updates-rows").await;
+    assert_eq!(runs(&t), n, "no further spawn: {}", argv_log(&t));
+    t.cache.invalidate();
+    let c = get(&t.base, "/api/v1/updates").await;
+    assert_eq!(c.status, 200);
+    assert_eq!(runs(&t), n + 1, "recomputed after invalidate");
+}
+
+/// P17: a finished write job bumps the cache generation itself (the
+/// watcher only sees the filesystem change later, or never for a no-op).
+#[tokio::test]
+async fn finished_job_invalidates_the_read_cache() {
+    let t = setup().await;
+    let before = t.cache.generation();
+    let job = post_json(&t.base, "/api/v1/operations/sync", "{}")
+        .await
+        .json();
+    let id = job["job_id"].as_str().unwrap().to_owned();
+    wait_terminal(&t.base, &id).await;
+    assert!(t.cache.generation() > before);
+    let n = argv_log(&t).matches("--json").count();
+    get(&t.base, "/api/v1/updates").await;
+    assert_eq!(argv_log(&t).matches("--json").count(), n + 1);
 }
 
 /// Unchanged system: reopening the page does not run the resolver again.

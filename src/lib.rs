@@ -43,10 +43,15 @@ impl AppState {
     /// State with an empty read cache and no file watcher (tests); the
     /// daemon calls [`AppState::start_watcher`] after building it.
     pub fn new(config: Config, jobs: JobManager) -> Self {
+        let cache = cache::ReadCache::new();
+        // A finished write job changed the system: do not wait for the
+        // watcher's poll (backlog P17).
+        let on_finish = cache.clone();
+        jobs.set_on_finish(move || on_finish.invalidate());
         Self {
             config,
             jobs,
-            cache: cache::ReadCache::new(),
+            cache,
         }
     }
 

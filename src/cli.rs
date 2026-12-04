@@ -11,7 +11,7 @@ use std::os::fd::AsRawFd;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 
-use crate::progress::{self, CHILD_EVENT_FD, Progress};
+use crate::progress::{self, CHILD_EVENT_FD, Live};
 
 /// Maximum captured stdout per read: 16 MiB. Anything larger is rejected with
 /// [`CliError::TooLarge`] instead of being buffered.
@@ -60,14 +60,48 @@ pub async fn run_read(argv: &[String], timeout_ms: u64) -> Result<Output, CliErr
     run_read_events(argv, timeout_ms, None).await
 }
 
+/// Longest stderr line published to `events`, in characters.
+pub const STDERR_LINE_CHARS: usize = 200;
+
+/// Finds the latest non-empty stderr line while the stream is read (`\n`
+/// and `\r` both end a line, so progress-style rewrites count). Only the
+/// current line is buffered, capped, never the whole stream.
+#[derive(Default)]
+struct LineTracker {
+    cur: Vec<u8>,
+    last: Option<String>,
+}
+
+impl LineTracker {
+    /// Feed a chunk; `true` when the latest line changed.
+    fn feed(&mut self, chunk: &[u8]) -> bool {
+        let mut changed = false;
+        for &b in chunk {
+            if b == b'\n' || b == b'\r' {
+                let line = String::from_utf8_lossy(&self.cur);
+                let line = line.trim();
+                if !line.is_empty() {
+                    self.last = Some(line.chars().take(STDERR_LINE_CHARS).collect());
+                    changed = true;
+                }
+                self.cur.clear();
+            } else if self.cur.len() < 4 * STDERR_LINE_CHARS {
+                self.cur.push(b);
+            }
+        }
+        changed
+    }
+}
+
 /// Like [`run_read`], and with `events` set the child also gets an event
 /// pipe (`PORTUALE_EVENT_FD`, backlog P3): every `progress` line it writes
-/// replaces the value in `events`, so a watcher sees only the latest one.
+/// replaces the value in `events`, so a watcher sees only the latest one;
+/// the latest non-empty stderr line is published there too (backlog P22).
 /// Without the variable portuale's cost and output are unchanged.
 pub async fn run_read_events(
     argv: &[String],
     timeout_ms: u64,
-    events: Option<tokio::sync::watch::Sender<Option<Progress>>>,
+    events: Option<tokio::sync::watch::Sender<Live>>,
 ) -> Result<Output, CliError> {
     let (program, args) = argv
         .split_first()
@@ -83,6 +117,7 @@ pub async fn run_read_events(
     // afterwards makes the reader see EOF when the child exits.
     let mut write_end = None;
     let mut reader = None;
+    let stderr_sender = events.clone();
     if let Some(sender) = events {
         let (tx, rx) =
             tokio::net::unix::pipe::pipe().map_err(|e| CliError::Spawn(e.to_string()))?;
@@ -118,7 +153,7 @@ pub async fn run_read_events(
             let mut lines = tokio::io::BufReader::new(rx).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 if let Some(p) = progress::parse_line(&line) {
-                    sender.send_replace(Some(p));
+                    sender.send_modify(|l| l.progress = Some(p));
                 }
             }
         })
@@ -135,9 +170,24 @@ pub async fn run_read_events(
         let stderr_task = tokio::spawn(async move {
             let mut buf = Vec::new();
             if let Some(mut pipe) = stderr_pipe {
-                pipe.read_to_end(&mut buf)
-                    .await
-                    .map_err(|e| CliError::Spawn(e.to_string()))?;
+                let mut tracker = LineTracker::default();
+                let mut chunk = [0u8; 4096];
+                loop {
+                    let n = pipe
+                        .read(&mut chunk)
+                        .await
+                        .map_err(|e| CliError::Spawn(e.to_string()))?;
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(tx) = &stderr_sender
+                        && tracker.feed(&chunk[..n])
+                    {
+                        let line = tracker.last.clone();
+                        tx.send_modify(|l| l.stderr_line = line);
+                    }
+                }
             }
             Ok::<Vec<u8>, CliError>(buf)
         });
@@ -198,14 +248,48 @@ mod tests {
 
     #[tokio::test]
     async fn latest_progress_line_reaches_the_watcher() {
-        let (tx, rx) = tokio::sync::watch::channel(None);
+        let (tx, rx) = tokio::sync::watch::channel(Live::default());
         let script = r#"printf '%s\n' '{"ev":"progress","phase":"resolve","nodes":1,"deps":2,"restarts":0,"max_restarts":20,"elapsed_ms":250}' >&"$PORTUALE_EVENT_FD"; printf '%s\n' '{"ev":"progress","phase":"order","nodes":9,"deps":8,"restarts":1,"max_restarts":20,"elapsed_ms":500}' >&"$PORTUALE_EVENT_FD"; echo done"#;
         let out = run_read_events(&s(&["sh", "-c", script]), 10_000, Some(tx))
             .await
             .unwrap();
         assert_eq!(out.stdout, "done\n");
-        let last = rx.borrow().clone().expect("a progress value");
+        let last = rx.borrow().progress.clone().expect("a progress value");
         assert_eq!((last.phase.as_str(), last.nodes), ("order", 9));
+    }
+
+    #[tokio::test]
+    async fn latest_stderr_line_is_published_while_the_child_runs() {
+        let (tx, rx) = tokio::sync::watch::channel(Live::default());
+        let script = "echo first >&2; printf '\\n  \\n[gentoo] Local copy of remote index\\n' >&2; sleep 1; echo out";
+        let run = tokio::spawn(async move {
+            run_read_events(&s(&["sh", "-c", script]), 10_000, Some(tx)).await
+        });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(
+            rx.borrow().stderr_line.as_deref(),
+            Some("[gentoo] Local copy of remote index")
+        );
+        let out = run.await.unwrap().unwrap();
+        // The captured output is unchanged by the streaming.
+        assert_eq!(out.stdout, "out\n");
+        assert_eq!(
+            out.stderr,
+            "first\n\n  \n[gentoo] Local copy of remote index\n"
+        );
+    }
+
+    #[test]
+    fn line_tracker_caps_and_splits_on_cr() {
+        let mut t = LineTracker::default();
+        assert!(!t.feed(b"partial"));
+        assert!(t.feed(b" line\r  \n"));
+        assert_eq!(t.last.as_deref(), Some("partial line"));
+        let long = format!("{}\n", "é".repeat(500));
+        assert!(t.feed(long.as_bytes()));
+        assert_eq!(t.last.as_ref().unwrap().chars().count(), STDERR_LINE_CHARS);
+        assert!(t.feed(b"bad \xff byte\n"));
+        assert!(t.last.as_deref().unwrap().contains('\u{fffd}'));
     }
 
     #[tokio::test]

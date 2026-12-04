@@ -25,7 +25,7 @@ use tokio::sync::{Notify, watch};
 
 use crate::cli::{self, CliError, Output};
 use crate::config::Config;
-use crate::progress::Progress;
+use crate::progress::{Live, Progress};
 
 /// Result of one subprocess run, exactly as [`cli::run_read`] returned it.
 pub type ReadResult = Result<Output, CliError>;
@@ -70,6 +70,9 @@ pub struct View {
     /// While computing: the latest `progress` event of the child, if it
     /// sent any (backlog P3).
     pub progress: Option<Progress>,
+    /// While computing: the latest non-empty stderr line of the child
+    /// (backlog P22).
+    pub stderr_line: Option<String>,
     /// While computing: seconds since the computation started.
     pub running_secs: Option<u64>,
 }
@@ -78,18 +81,22 @@ pub struct View {
 struct Slot {
     value: Option<Arc<Computed>>,
     computing: bool,
-    /// Latest progress of the running computation, and when it started.
-    progress: Option<watch::Receiver<Option<Progress>>>,
+    /// Latest progress/stderr of the running computation, and when it
+    /// started.
+    live: Option<watch::Receiver<Live>>,
     started: Option<Instant>,
 }
 
 impl Slot {
-    fn live(&self) -> (Option<Progress>, Option<u64>) {
+    fn live(&self) -> (Live, Option<u64>) {
         if !self.computing {
-            return (None, None);
+            return (Live::default(), None);
         }
         (
-            self.progress.as_ref().and_then(|r| r.borrow().clone()),
+            self.live
+                .as_ref()
+                .map(|r| r.borrow().clone())
+                .unwrap_or_default(),
             self.started.map(|t| t.elapsed().as_secs()),
         )
     }
@@ -141,29 +148,31 @@ impl ReadCache {
         if let Some(slot) = st.slots.get(key)
             && let Some(v) = &slot.value
         {
-            let (progress, running_secs) = slot.live();
+            let (live, running_secs) = slot.live();
             return View {
                 value: Some(v.clone()),
                 fresh: v.generation == generation && !slot.computing,
                 other_argv: false,
                 computing: slot.computing,
-                progress,
+                progress: live.progress,
+                stderr_line: live.stderr_line,
                 running_secs,
             };
         }
-        let (computing, progress, running_secs) = match st.slots.get(key) {
+        let (computing, live, running_secs) = match st.slots.get(key) {
             Some(slot) => {
-                let (p, r) = slot.live();
-                (slot.computing, p, r)
+                let (l, r) = slot.live();
+                (slot.computing, l, r)
             }
-            None => (false, None, None),
+            None => (false, Live::default(), None),
         };
         View {
             value: st.last.get(ns).cloned(),
             fresh: false,
             other_argv: true,
             computing,
-            progress,
+            progress: live.progress,
+            stderr_line: live.stderr_line,
             running_secs,
         }
     }
@@ -186,6 +195,9 @@ impl ReadCache {
         let mut events = None;
         let start = {
             let mut st = self.inner.state.lock().expect("cache lock");
+            if !st.slots.contains_key(&key) {
+                evict_idle(&mut st.slots);
+            }
             let slot = st.slots.entry(key.clone()).or_default();
             let need = !slot.computing
                 && (force
@@ -199,8 +211,8 @@ impl ReadCache {
                     });
             if need {
                 slot.computing = true;
-                let (tx, rx) = watch::channel(None);
-                slot.progress = Some(rx);
+                let (tx, rx) = watch::channel(Live::default());
+                slot.live = Some(rx);
                 slot.started = Some(Instant::now());
                 events = Some(tx);
             }
@@ -236,6 +248,41 @@ impl ReadCache {
         }
     }
 
+    /// Like [`ReadCache::lookup`] for callers that need a *fresh* result
+    /// (the JSON API): a value is returned only when it is fresh. A stale
+    /// or missing one is recomputed and awaited, up to `timeout_ms` plus a
+    /// small margin for the spawn; past that the answer is
+    /// [`CliError::Timeout`]. A failed run is never reused from an earlier
+    /// call: only one computed after this call started counts.
+    pub async fn lookup_fresh(&self, ns: &str, argv: &[String], timeout_ms: u64) -> ReadResult {
+        let started = SystemTime::now();
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms) + FRESH_MARGIN;
+        let mut force = false;
+        loop {
+            let notified = self.inner.done.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let view = self
+                .lookup(ns, argv, timeout_ms, Duration::ZERO, force)
+                .await;
+            force = false;
+            if view.fresh
+                && let Some(v) = &view.value
+            {
+                if v.result.is_ok() || v.at >= started {
+                    return v.result.clone();
+                }
+                // An old failure: retry it now instead of after 30 s.
+                force = true;
+                continue;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || tokio::time::timeout(remaining, notified).await.is_err() {
+                return Err(CliError::Timeout);
+            }
+        }
+    }
+
     /// Start the background fingerprint watcher. It ends by itself when the
     /// cache is dropped. The first poll only records the baseline.
     pub fn spawn_watcher(&self, roots: Vec<(PathBuf, usize)>, interval: Duration) {
@@ -259,8 +306,31 @@ impl ReadCache {
     }
 }
 
+/// At most this many distinct argv are kept: the pages and the API key
+/// the cache by user input (search text, atoms), so it must not grow
+/// without bound.
+const MAX_SLOTS: usize = 64;
+
+/// How long past the child's own timeout [`ReadCache::lookup_fresh`] waits.
+const FRESH_MARGIN: Duration = Duration::from_secs(2);
+
+/// Drop the oldest idle values when the table is full (before adding one).
+fn evict_idle(slots: &mut HashMap<String, Slot>) {
+    while slots.len() >= MAX_SLOTS {
+        let oldest = slots
+            .iter()
+            .filter(|(_, s)| !s.computing)
+            .min_by_key(|(_, s)| s.value.as_ref().map(|v| v.at))
+            .map(|(k, _)| k.clone());
+        match oldest {
+            Some(k) => slots.remove(&k),
+            None => return,
+        };
+    }
+}
+
 async fn compute(
-    events: Option<watch::Sender<Option<Progress>>>,
+    events: Option<watch::Sender<Live>>,
     inner: Arc<Inner>,
     ns: String,
     key: String,
@@ -280,7 +350,7 @@ async fn compute(
         let slot = st.slots.entry(key).or_default();
         slot.value = Some(value.clone());
         slot.computing = false;
-        slot.progress = None;
+        slot.live = None;
         slot.started = None;
         st.last.insert(ns, value);
     }
@@ -453,6 +523,82 @@ mod tests {
             .lookup("t", &a, 5_000, Duration::from_secs(5), false)
             .await;
         assert!(done.fresh && done.progress.is_none() && done.running_secs.is_none());
+    }
+
+    #[tokio::test]
+    async fn running_computation_exposes_latest_stderr_line() {
+        let cache = ReadCache::new();
+        let a = argv("echo '[gentoo] Local copy of remote index' >&2; sleep 1; echo ok");
+        cache.lookup("t", &a, 5_000, Duration::ZERO, false).await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let v = cache.lookup("t", &a, 5_000, Duration::ZERO, false).await;
+        assert_eq!(
+            v.stderr_line.as_deref(),
+            Some("[gentoo] Local copy of remote index")
+        );
+        let done = cache
+            .lookup("t", &a, 5_000, Duration::from_secs(5), false)
+            .await;
+        assert!(done.fresh && done.stderr_line.is_none());
+    }
+
+    #[tokio::test]
+    async fn lookup_fresh_reuses_a_fresh_value_and_recomputes_after_invalidate() {
+        let cache = ReadCache::new();
+        let dir = std::env::temp_dir().join(format!("ponte-fresh-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("runs");
+        let a = argv(&format!("echo x >> {}; sleep 0.1; echo ok", log.display()));
+        let runs = || std::fs::read_to_string(&log).unwrap().lines().count();
+        assert!(cache.lookup_fresh("t", &a, 5_000).await.is_ok());
+        assert!(cache.lookup_fresh("t", &a, 5_000).await.is_ok());
+        assert_eq!(runs(), 1, "second call served from the cache");
+        cache.invalidate();
+        assert!(cache.lookup_fresh("t", &a, 5_000).await.is_ok());
+        assert_eq!(runs(), 2, "recomputed after invalidate");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn lookup_fresh_waits_for_a_stale_value_and_retries_old_failures() {
+        let cache = ReadCache::new();
+        let a = argv("date +%s%N; sleep 0.1");
+        let first = cache.lookup_fresh("t", &a, 5_000).await.unwrap().stdout;
+        cache.invalidate();
+        let second = cache.lookup_fresh("t", &a, 5_000).await.unwrap().stdout;
+        assert_ne!(first, second, "never the stale value");
+        // A failure cached by an earlier call is not served again.
+        let bad = vec!["/nonexistent-ponte-test-bin".to_owned()];
+        assert!(matches!(
+            cache.lookup_fresh("t", &bad, 1_000).await,
+            Err(CliError::Spawn(_))
+        ));
+        let again = cache.lookup("t", &bad, 1_000, Duration::ZERO, false).await;
+        assert!(again.fresh && again.value.is_some_and(|v| v.result.is_err()));
+        assert!(cache.lookup_fresh("t", &bad, 1_000).await.is_err());
+        // Timeout surfaces as an error, not a hang.
+        let slow = argv("sleep 5");
+        assert_eq!(
+            cache.lookup_fresh("t", &slow, 200).await.unwrap_err(),
+            CliError::Timeout
+        );
+    }
+
+    #[tokio::test]
+    async fn the_table_stays_bounded() {
+        let cache = ReadCache::new();
+        for i in 0..(MAX_SLOTS + 10) {
+            cache
+                .lookup(
+                    "t",
+                    &argv(&format!("echo {i}")),
+                    5_000,
+                    Duration::from_secs(5),
+                    false,
+                )
+                .await;
+        }
+        assert!(cache.inner.state.lock().unwrap().slots.len() <= MAX_SLOTS);
     }
 
     #[test]
