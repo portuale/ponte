@@ -82,7 +82,7 @@ pub const OPENAPI_JSON: &str = r#"{
       "get": {"summary": "Relevant package.unmask lines (?atom=): { atom, lines, present }"}
     },
     "/api/v1/config/make-conf": {
-      "get": {"summary": "make.conf variables (file or make.conf/ directory): { path, present, variables: [{ name, value, file, hidden }], profile: { name, target } | null (make.profile symlink), effective_available, effective: [{ name, value, hidden, from_make_conf, matches_make_conf }] (portageq envvar, fixed variable list) }; secret values are replaced with a placeholder"}
+      "get": {"summary": "make.conf variables (file or make.conf/ directory, following source/. lines up to 5 levels deep; `file` is the origin file): { path, present, variables: [{ name, value, file, hidden }], profile: { name, target } | null (make.profile symlink), effective_available, effective: [{ name, value, hidden, from_make_conf, matches_make_conf, source_file?, tokens?: [{ token, from_make_conf }] (USE, FEATURES, L10N, PYTHON_TARGETS, VIDEO_CARDS, INPUT_DEVICES, RUBY_TARGETS only) }] (portageq envvar, fixed variable list) }; secret values are replaced with a placeholder"}
     },
     "/api/v1/jobs": {
       "get": {"summary": "All jobs, oldest first"}
@@ -156,6 +156,9 @@ pub const OPENAPI_JSON: &str = r#"{
     },
     "/fragments/installed-rows": {
       "get": {"summary": "Installed rows HTML"}
+    },
+    "/fragments/config-effective": {
+      "get": {"summary": "make.conf tab effective-values block HTML (polled while computing)"}
     },
     "/fragments/updates-rows": {
       "get": {"summary": "Updates rows HTML"}

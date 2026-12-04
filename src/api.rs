@@ -1031,7 +1031,90 @@ fn parse_make_conf_line(line: &str) -> Option<(String, String)> {
     Some((name.to_owned(), value.to_owned()))
 }
 
-/// Read `make.conf` assignments from a file or a directory of files. A
+/// Deepest `source` nesting followed from make.conf.
+const MAX_SOURCE_DEPTH: usize = 5;
+/// Most variables collected over make.conf and its sourced files.
+const MAX_MAKE_CONF_VARS: usize = 500;
+
+/// Path of a `source FILE` / `. FILE` line; `None` for other lines and for
+/// paths that need shell expansion (`$VAR`, backticks), which are not
+/// followed.
+fn parse_source_line(line: &str) -> Option<String> {
+    let line = line.trim();
+    let rest = line
+        .strip_prefix("source")
+        .or_else(|| line.strip_prefix('.'))?;
+    // The keyword must be followed by blank space (`.hidden=1` is not one).
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = rest.trim();
+    let word = if let Some(inner) = rest.strip_prefix('"') {
+        inner.split('"').next()?
+    } else if let Some(inner) = rest.strip_prefix('\'') {
+        inner.split('\'').next()?
+    } else {
+        rest.split(char::is_whitespace).next()?
+    };
+    if word.is_empty() || word.contains(['$', '`']) {
+        return None;
+    }
+    Some(word.to_owned())
+}
+
+/// Append the assignments of `content` (the text of `file`) to `vars`,
+/// following `source` lines in place (read-only). Relative paths are
+/// resolved against the directory of the including file; missing or
+/// unreadable sourced files are ignored, `stack` (the files being read)
+/// breaks cycles and `depth` caps the nesting.
+fn collect_assignments(
+    file: &std::path::Path,
+    content: &str,
+    label: &str,
+    depth: usize,
+    stack: &mut Vec<PathBuf>,
+    vars: &mut Vec<MakeConfVar>,
+) {
+    for line in content.lines() {
+        if vars.len() >= MAX_MAKE_CONF_VARS {
+            break;
+        }
+        if let Some(target) = parse_source_line(line) {
+            if depth >= MAX_SOURCE_DEPTH {
+                continue;
+            }
+            let target = file
+                .parent()
+                .map_or_else(|| PathBuf::from(&target), |d| d.join(&target));
+            let key = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+            if stack.contains(&key) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&target) else {
+                continue;
+            };
+            stack.push(key);
+            let sub_label = target.to_string_lossy().into_owned();
+            collect_assignments(&target, &text, &sub_label, depth + 1, stack, vars);
+            stack.pop();
+        } else if let Some((name, raw_value)) = parse_make_conf_line(line) {
+            let hidden = is_secret_var(&name);
+            vars.push(MakeConfVar {
+                name,
+                value: if hidden {
+                    HIDDEN_VALUE.to_owned()
+                } else {
+                    raw_value
+                },
+                file: label.to_owned(),
+                hidden,
+            });
+        }
+    }
+}
+
+/// Read `make.conf` assignments from a file or a directory of files,
+/// following `source`/`.` lines (backlog P27). A
 /// missing path is `(false, [])`, never an error. Variables whose name
 /// contains PASSWORD/TOKEN/SECRET/KEY are returned with the hidden
 /// placeholder as `value`.
@@ -1077,24 +1160,8 @@ pub(crate) fn read_make_conf_vars(
         } else {
             name
         };
-        for line in content.lines() {
-            if vars.len() >= 500 {
-                break;
-            }
-            if let Some((name, raw_value)) = parse_make_conf_line(line) {
-                let hidden = is_secret_var(&name);
-                vars.push(MakeConfVar {
-                    name,
-                    value: if hidden {
-                        HIDDEN_VALUE.to_owned()
-                    } else {
-                        raw_value
-                    },
-                    file: label.clone(),
-                    hidden,
-                });
-            }
-        }
+        let key = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+        collect_assignments(&file, &content, &label, 0, &mut vec![key], &mut vars);
     }
     Ok((true, vars))
 }
@@ -1128,13 +1195,27 @@ async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Jso
                     "variables": variables,
                     "profile": profile,
                     "effective_available": effective.is_some(),
-                    "effective": effective.unwrap_or_default().into_iter().map(|e| json!({
-                        "name": e.name,
-                        "value": e.value,
-                        "hidden": e.hidden,
-                        "from_make_conf": e.from_make_conf,
-                        "matches_make_conf": e.matches_make_conf,
-                    })).collect::<Vec<_>>(),
+                    "effective": effective.unwrap_or_default().into_iter().map(|e| {
+                        let mut row = json!({
+                            "name": e.name,
+                            "value": e.value,
+                            "hidden": e.hidden,
+                            "from_make_conf": e.from_make_conf,
+                            "matches_make_conf": e.matches_make_conf,
+                        });
+                        // `source_file` where known, `tokens` only for the
+                        // incremental variables (backlog P27).
+                        if let Some(f) = e.source_file {
+                            row["source_file"] = json!(f);
+                        }
+                        if let Some(tokens) = e.tokens {
+                            row["tokens"] = tokens
+                                .into_iter()
+                                .map(|t| json!({ "token": t.token, "from_make_conf": t.from_make_conf }))
+                                .collect();
+                        }
+                        row
+                    }).collect::<Vec<_>>(),
                 })),
             )
         }
@@ -1494,4 +1575,77 @@ async fn events(
                 .text("keep-alive"),
         ),
     )
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::{parse_source_line, read_make_conf_vars};
+
+    #[test]
+    fn source_lines_are_recognised() {
+        assert_eq!(parse_source_line("source /a/b"), Some("/a/b".into()));
+        assert_eq!(parse_source_line("  . \"x y\"  # c"), Some("x y".into()));
+        assert_eq!(parse_source_line("source 'z'"), Some("z".into()));
+        assert_eq!(parse_source_line("source $HOME/x"), None);
+        assert_eq!(parse_source_line(".hidden=1"), None);
+        assert_eq!(parse_source_line("sourcefoo=1"), None);
+        assert_eq!(parse_source_line("USE=a"), None);
+    }
+
+    #[test]
+    fn sourced_files_are_followed_with_their_origin() {
+        let dir = std::env::temp_dir().join(format!("ponte-src-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(
+            dir.join("make.conf"),
+            "A=1\nsource sub/one.conf\n. /nonexistent/file\nB=2\n",
+        )
+        .unwrap();
+        // Relative to the including file; one.conf includes a cycle back.
+        std::fs::write(
+            dir.join("sub/one.conf"),
+            "C=3\nsource two.conf\nsource ../make.conf\nAPI_KEY=sek\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("sub/two.conf"), "D=4\n").unwrap();
+        let (present, vars) = read_make_conf_vars(&dir.join("make.conf")).unwrap();
+        assert!(present);
+        let got: Vec<(&str, &str)> = vars
+            .iter()
+            .map(|v| (v.name.as_str(), v.file.as_str()))
+            .collect();
+        let one = dir.join("sub/one.conf").to_string_lossy().into_owned();
+        let two = dir.join("sub/two.conf").to_string_lossy().into_owned();
+        assert_eq!(
+            got,
+            vec![
+                ("A", "make.conf"),
+                ("C", one.as_str()),
+                ("D", two.as_str()),
+                ("API_KEY", one.as_str()),
+                ("B", "make.conf"),
+            ]
+        );
+        assert!(vars[3].hidden && !vars[3].value.contains("sek"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn source_depth_is_capped() {
+        let dir = std::env::temp_dir().join(format!("ponte-depth-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // make.conf -> f1 -> ... -> f8, each assigning V<n>.
+        std::fs::write(dir.join("make.conf"), "source f1\n").unwrap();
+        for n in 1..=8 {
+            std::fs::write(
+                dir.join(format!("f{n}")),
+                format!("V{n}=1\nsource f{}\n", n + 1),
+            )
+            .unwrap();
+        }
+        let (_, vars) = read_make_conf_vars(&dir.join("make.conf")).unwrap();
+        let names: Vec<&str> = vars.iter().map(|v| v.name.as_str()).collect();
+        assert_eq!(names, vec!["V1", "V2", "V3", "V4", "V5"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

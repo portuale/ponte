@@ -1451,6 +1451,13 @@ async fn config_make_conf_shows_profile_and_effective_values() {
         "{html}"
     );
     assert!(html.contains("dal profilo/ambiente"), "{html}");
+    // Incremental variable: token level, the make.conf one stands out.
+    assert!(
+        html.contains("<span class=\"tok-conf\">alsa</span>"),
+        "{html}"
+    );
+    assert!(html.contains("<span>dbus</span>"), "{html}");
+    assert!(html.contains("in evidenza"), "{html}");
     // ONE portageq invocation for all variables (cached afterwards).
     let log = std::fs::read_to_string(t.dir.join("argv.log")).unwrap();
     let calls: Vec<&str> = log
@@ -1479,4 +1486,42 @@ async fn config_make_conf_survives_portageq_failure() {
         "{}",
         r.body
     );
+}
+
+#[tokio::test]
+async fn config_make_conf_follows_source_and_lists_profiles() {
+    let t = setup().await;
+    let repo = t.dir.join("repo/profiles");
+    std::fs::create_dir_all(repo.join("default/linux/amd64/23.0")).unwrap();
+    std::fs::write(
+        repo.join("profiles.desc"),
+        "amd64 default/linux/amd64/23.0 stable\namd64 default/linux/amd64/23.0/desktop exp\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        repo.join("default/linux/amd64/23.0"),
+        t.dir.join("make.profile"),
+    )
+    .unwrap();
+    std::fs::write(t.dir.join("extra.conf"), "USE=\"alsa\"\n").unwrap();
+    std::fs::write(
+        t.dir.join("make.conf"),
+        "source extra.conf\nCFLAGS=\"-O2 -pipe\"\n",
+    )
+    .unwrap();
+    let html = get(&t.base, "/config?s=make-conf").await.body;
+    // Sourced variable with its origin file (table and effective origin).
+    let extra = t.dir.join("extra.conf").to_string_lossy().into_owned();
+    assert!(
+        html.contains(&format!("<td class=\"mono muted\">{extra}</td>")),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!("combinato con profilo/ambiente ({extra})")),
+        "{html}"
+    );
+    assert!(html.contains("Profili disponibili"), "{html}");
+    assert!(html.contains("default/linux/amd64/23.0/desktop"), "{html}");
+    assert!(html.contains("<strong>(attivo)</strong>"), "{html}");
+    assert!(html.contains("exp"), "{html}");
 }

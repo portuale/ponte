@@ -703,16 +703,31 @@ fn env_path(var: &str, default: &str) -> PathBuf {
 /// Paths whose change makes a cached plan obsolete, with the depth to scan
 /// (0 = the path itself, 1 = also its direct entries, ...).
 pub fn watch_roots(config: &Config) -> Vec<(PathBuf, usize)> {
-    vec![
+    let mut roots = vec![
         // Installed packages: a merge/unmerge touches its category dir.
         (env_path("PONTE_VDB_DIR", "/var/db/pkg"), 1),
         (env_path("PONTE_PORTAGE_DIR", "/etc/portage"), 4),
+        (config.eix_cache(), 0),
+        (config.sync_timestamp(), 0),
+    ];
+    roots.extend(config_roots(config));
+    roots
+}
+
+/// The configured Portage files: a change invalidates the plans and the
+/// effective values (`make-conf-env`). `make.profile` is a symlink and is
+/// stat-ed as such (`symlink_metadata`), so a new target is noticed even
+/// though the link itself is not followed.
+pub fn config_roots(config: &Config) -> Vec<(PathBuf, usize)> {
+    vec![
         (config.world_file.clone(), 0),
         (config.use_file.clone(), 4),
         (config.keywords_file.clone(), 4),
         (config.mask_file.clone(), 4),
-        (config.eix_cache(), 0),
-        (config.sync_timestamp(), 0),
+        (config.unmask_file.clone(), 4),
+        // make.conf: a file or a directory of files.
+        (config.make_conf.clone(), 4),
+        (config.make_profile.clone(), 0),
     ]
 }
 
@@ -1015,6 +1030,54 @@ mod tests {
         std::fs::write(&world, "a/b\nc/d\n").unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(cache.generation() > before);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn config_in(dir: &Path) -> Config {
+        Config {
+            world_file: dir.join("world"),
+            use_file: dir.join("package.use"),
+            keywords_file: dir.join("package.keywords"),
+            mask_file: dir.join("package.mask"),
+            unmask_file: dir.join("package.unmask"),
+            make_conf: dir.join("make.conf"),
+            make_profile: dir.join("make.profile"),
+            ..Config::from_env()
+        }
+    }
+
+    #[tokio::test]
+    async fn watcher_sees_make_conf_and_the_profile_symlink() {
+        let dir = std::env::temp_dir().join(format!("ponte-cfgwatch-{}", ulid::Ulid::new()));
+        std::fs::create_dir_all(dir.join("make.conf.d")).unwrap();
+        let cfg = config_in(&dir);
+        std::fs::write(&cfg.make_conf, "USE=\"a\"\n").unwrap();
+        std::os::unix::fs::symlink("profiles/one", &cfg.make_profile).unwrap();
+        let cache = ReadCache::new();
+        cache.spawn_watcher(config_roots(&cfg), Duration::from_millis(30));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        // New target of the symlink.
+        let g0 = cache.generation();
+        std::fs::remove_file(&cfg.make_profile).unwrap();
+        std::os::unix::fs::symlink("profiles/two-longer", &cfg.make_profile).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let g1 = cache.generation();
+        assert!(g1 > g0, "symlink retarget not seen");
+
+        // New content of make.conf.
+        std::fs::write(&cfg.make_conf, "USE=\"a b c\"\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(cache.generation() > g1, "make.conf edit not seen");
+
+        // make.conf as a directory: a new file in it counts too.
+        std::fs::remove_file(&cfg.make_conf).unwrap();
+        std::fs::create_dir_all(&cfg.make_conf).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let g2 = cache.generation();
+        std::fs::write(cfg.make_conf.join("x.conf"), "A=1\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(cache.generation() > g2, "make.conf/ entry not seen");
         std::fs::remove_dir_all(&dir).ok();
     }
 

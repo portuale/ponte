@@ -1,0 +1,15 @@
+{% if available %}
+<p class="muted">Valori visti da Portage (<code class="mono">portageq envvar</code>), in sola lettura; i segreti sono nascosti.{% if has_tokens %} Nelle variabili incrementali i token <span class="tok-conf">in evidenza</span> vengono da make.conf, gli altri dal profilo o dall'ambiente.{% endif %}</p>
+<div class="card">
+<table class="pkg">
+<thead><tr><th>Variabile</th><th>Valore effettivo</th><th>Origine</th></tr></thead>
+<tbody>
+{% for e in rows %}
+<tr><td class="mono">{{ e.name }}</td><td class="mono{% if e.hidden %} muted{% endif %}">{% if e.tokens.is_empty() %}{{ e.value }}{% else %}{% for t in e.tokens %}{% if t.from_make_conf %}<span class="tok-conf">{{ t.text }}</span>{% else %}<span>{{ t.text }}</span>{% endif %} {% endfor %}{% endif %}</td><td class="muted">{{ e.origin }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p class="muted" role="status">valori effettivi non disponibili.</p>
+{% endif %}

@@ -63,6 +63,103 @@ pub(crate) fn read_profile(path: &Path) -> Option<Profile> {
     })
 }
 
+/// One line of `profiles.desc`, for the read-only list of profiles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProfileEntry {
+    pub(crate) name: String,
+    pub(crate) arch: String,
+    /// `stable`, `dev` or `exp` (`non elencato` for an active profile that
+    /// no `profiles.desc` lists).
+    pub(crate) status: String,
+    pub(crate) active: bool,
+}
+
+/// `arch  profile  status` lines of a `profiles.desc` (comments and blank
+/// lines skipped, lines with fewer than three fields ignored).
+pub(crate) fn parse_profiles_desc(text: &str) -> Vec<(String, String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.split('#').next().unwrap_or("").trim();
+            let mut f = line.split_whitespace();
+            let (arch, name, status) = (f.next()?, f.next()?, f.next()?);
+            Some((arch.to_owned(), name.to_owned(), status.to_owned()))
+        })
+        .collect()
+}
+
+/// `profiles/` directory of the repository that holds the (resolved)
+/// profile path, and the profile name relative to it.
+fn split_profile_path(resolved: &Path) -> Option<(std::path::PathBuf, String)> {
+    let root = resolved
+        .ancestors()
+        .find(|a| a.file_name().is_some_and(|n| n == "profiles"))?;
+    let name = resolved
+        .strip_prefix(root)
+        .ok()?
+        .to_string_lossy()
+        .into_owned();
+    (!name.is_empty()).then(|| (root.to_path_buf(), name))
+}
+
+/// Repository roots whose `profiles.desc` is listed besides the active
+/// profile's own repository: `PONTE_PROFILE_REPOS` (colon separated),
+/// default `/var/db/repos/gentoo`.
+fn extra_repos() -> Vec<std::path::PathBuf> {
+    std::env::var("PONTE_PROFILE_REPOS")
+        .unwrap_or_else(|_| "/var/db/repos/gentoo".to_owned())
+        .split(':')
+        .filter(|p| !p.is_empty())
+        .map(std::path::PathBuf::from)
+        .collect()
+}
+
+/// Available profiles (read-only: `profiles.desc` files, no process), the
+/// active one flagged. Empty when `make.profile` cannot be resolved.
+pub(crate) fn list_profiles(make_profile: &Path) -> Vec<ProfileEntry> {
+    let Ok(resolved) = std::fs::canonicalize(make_profile) else {
+        return Vec::new();
+    };
+    let Some((active_root, active_name)) = split_profile_path(&resolved) else {
+        return Vec::new();
+    };
+    let mut roots = vec![active_root];
+    for repo in extra_repos() {
+        let dir = std::fs::canonicalize(repo.join("profiles")).unwrap_or(repo.join("profiles"));
+        if !roots.contains(&dir) {
+            roots.push(dir);
+        }
+    }
+    let mut out: Vec<ProfileEntry> = Vec::new();
+    for root in roots {
+        let Ok(text) = std::fs::read_to_string(root.join("profiles.desc")) else {
+            continue;
+        };
+        for (arch, name, status) in parse_profiles_desc(&text) {
+            if out.iter().any(|e| e.name == name) {
+                continue;
+            }
+            out.push(ProfileEntry {
+                active: name == active_name,
+                name,
+                arch,
+                status,
+            });
+        }
+    }
+    if !out.iter().any(|e| e.active) {
+        out.insert(
+            0,
+            ProfileEntry {
+                name: active_name,
+                arch: "-".to_owned(),
+                status: "non elencato".to_owned(),
+                active: true,
+            },
+        );
+    }
+    out
+}
+
 /// Parse `portageq envvar -v` output: `NAME=value` where the value is
 /// single-quoted when it is empty or has special characters (embedded
 /// quotes appear as `'\''`, values may span lines). Unparsable text is
@@ -128,6 +225,45 @@ pub(crate) struct EffectiveVar {
     pub(crate) from_make_conf: bool,
     /// Assigned in make.conf with exactly this value (not hidden ones).
     pub(crate) matches_make_conf: bool,
+    /// File of the last make.conf assignment (the main file, a file of a
+    /// `make.conf/` directory or a sourced file), when known.
+    pub(crate) source_file: Option<String>,
+    /// Token-level origin, only for the incremental variables.
+    pub(crate) tokens: Option<Vec<Token>>,
+}
+
+/// One whitespace-separated token of an incremental variable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Token {
+    pub(crate) token: String,
+    /// The token is in a value assigned in make.conf (`-flag` included);
+    /// otherwise it comes from the profile or the environment.
+    pub(crate) from_make_conf: bool,
+}
+
+/// Variables that stack over the profile instead of replacing it.
+const INCREMENTAL_VARS: &[&str] = &[
+    "USE",
+    "FEATURES",
+    "L10N",
+    "PYTHON_TARGETS",
+    "VIDEO_CARDS",
+    "INPUT_DEVICES",
+    "RUBY_TARGETS",
+];
+
+/// Split the effective value of an incremental variable and mark the tokens
+/// that also appear in a make.conf assignment of the same variable.
+fn tokenize(effective: &str, make_conf: &[&crate::api::MakeConfVar]) -> Vec<Token> {
+    effective
+        .split_whitespace()
+        .map(|t| Token {
+            token: t.to_owned(),
+            from_make_conf: make_conf
+                .iter()
+                .any(|v| v.value.split_whitespace().any(|c| c == t)),
+        })
+        .collect()
 }
 
 fn env_argv(state: &AppState) -> Vec<String> {
@@ -173,6 +309,13 @@ fn build_rows(
             let hidden = api::is_secret_var(name);
             // The last assignment wins, like in a sourced file.
             let conf = make_conf.iter().rev().find(|v| v.name == *name);
+            let tokens = (INCREMENTAL_VARS.contains(name) && !hidden).then(|| {
+                let all: Vec<&crate::api::MakeConfVar> = make_conf
+                    .iter()
+                    .filter(|v| v.name == *name && !v.hidden)
+                    .collect();
+                tokenize(raw, &all)
+            });
             Some(EffectiveVar {
                 name: (*name).to_owned(),
                 value: if hidden {
@@ -183,6 +326,8 @@ fn build_rows(
                 hidden,
                 from_make_conf: conf.is_some(),
                 matches_make_conf: conf.is_some_and(|v| !v.hidden && v.value.trim() == raw.trim()),
+                source_file: conf.map(|v| v.file.clone()),
+                tokens,
             })
         })
         .collect()
@@ -267,5 +412,77 @@ mod tests {
         assert!(rows[1].from_make_conf && rows[1].matches_make_conf);
         assert!(rows[2].from_make_conf && !rows[2].matches_make_conf);
         assert!(!rows[3].from_make_conf);
+    }
+
+    #[test]
+    fn incremental_tokens_show_their_origin() {
+        let conf = |name: &str, value: &str, file: &str| crate::api::MakeConfVar {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            file: file.to_owned(),
+            hidden: false,
+        };
+        let parsed = parse_envvar_output("USE='alsa -gtk wayland'\nCFLAGS='-O2 -pipe'\n");
+        let rows = build_rows(
+            &["USE", "CFLAGS"],
+            &parsed,
+            &[
+                conf("USE", "-gtk x", "make.conf"),
+                conf("USE", "alsa", "/etc/portage/use.conf"),
+                conf("CFLAGS", "-O2", "make.conf"),
+            ],
+        );
+        let tokens = rows[0].tokens.as_ref().unwrap();
+        let flags: Vec<(&str, bool)> = tokens
+            .iter()
+            .map(|t| (t.token.as_str(), t.from_make_conf))
+            .collect();
+        assert_eq!(
+            flags,
+            vec![("alsa", true), ("-gtk", true), ("wayland", false)]
+        );
+        assert_eq!(
+            rows[0].source_file.as_deref(),
+            Some("/etc/portage/use.conf")
+        );
+        // Not an incremental variable: no tokens.
+        assert!(rows[1].tokens.is_none());
+        assert_eq!(rows[1].source_file.as_deref(), Some("make.conf"));
+    }
+
+    #[test]
+    fn profiles_desc_is_listed_with_the_active_one_flagged() {
+        let parsed = parse_profiles_desc(
+            "# c\n\namd64\t\tdefault/linux/amd64/23.0\t\tstable\nx86 a/b dev # tail\nbad line\n",
+        );
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[1], ("x86".into(), "a/b".into(), "dev".into()));
+
+        let dir = std::env::temp_dir().join(format!("ponte-prof-{}", ulid::Ulid::new()));
+        let prof = dir.join("repo/profiles");
+        std::fs::create_dir_all(prof.join("default/linux/amd64/23.0")).unwrap();
+        std::fs::write(
+            prof.join("profiles.desc"),
+            "amd64 default/linux/amd64/23.0 stable\namd64 default/linux/amd64/23.0/desktop exp\n",
+        )
+        .unwrap();
+        let link = dir.join("make.profile");
+        std::os::unix::fs::symlink(prof.join("default/linux/amd64/23.0"), &link).unwrap();
+        // SAFETY: no other test reads this variable.
+        unsafe { std::env::set_var("PONTE_PROFILE_REPOS", dir.join("none")) };
+        let list = list_profiles(&link);
+        assert_eq!(list.len(), 2);
+        assert!(list[0].active && list[0].status == "stable");
+        assert!(!list[1].active);
+        // Active profile that profiles.desc does not list.
+        std::fs::create_dir_all(prof.join("mine")).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(prof.join("mine"), &link).unwrap();
+        let list = list_profiles(&link);
+        assert_eq!(list[0].name, "mine");
+        assert!(list[0].active && list[0].status == "non elencato");
+        assert_eq!(list.len(), 3);
+        assert!(list_profiles(&dir.join("absent")).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -1,6 +1,6 @@
 # P27 — Configurazione: residui dei valori effettivi (P24)
 
-Status: open
+Status: DONE 2026-12-04 (branch main; era: OPEN). Residui in P30.
 
 ## Cosa manca
 

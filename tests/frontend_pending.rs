@@ -272,3 +272,42 @@ async fn whole_pages_get_a_bounded_noscript_refresh() {
     let frag = get(&host, "/fragments/installed-rows").await;
     assert!(!frag.contains("http-equiv"), "{frag}");
 }
+
+#[tokio::test]
+async fn config_effective_values_render_at_once_and_the_block_polls() {
+    let (host, dir) = setup(4).await;
+    write_exec(
+        &dir.join("portuale"),
+        "#!/bin/bash\necho '[gentoo] Local <copy>' >&2\nsleep 3\nprintf '%s\\n' \"ARCH=amd64\" \"USE='alsa dbus'\"\n",
+    );
+    std::os::unix::fs::symlink("/r/profiles/vivo/desktop", dir.join("make.profile")).unwrap();
+    std::fs::write(dir.join("make.conf"), "USE=\"alsa\"\n").unwrap();
+    let t = std::time::Instant::now();
+    let page = get(&host, "/config?s=make-conf").await;
+    assert!(t.elapsed() < Duration::from_secs(2), "did not block");
+    // Profile and file are there, the effective block is the pending one.
+    assert!(page.contains("vivo/desktop"), "{page}");
+    assert!(page.contains("Variabili di"), "{page}");
+    assert_pending(&page, "/fragments/config-effective");
+    assert!(page.contains("hx-target=\"this\""), "{page}");
+    assert!(
+        page.contains("<noscript> <a href=\"\">Ricarica</a>"),
+        "{page}"
+    );
+    assert!(!page.contains("valori effettivi non disponibili"), "{page}");
+    // The fragment alone, still pending.
+    let frag = get(&host, "/fragments/config-effective").await;
+    assert_pending(&frag, "/fragments/config-effective");
+    // Once computed the fragment is the table, with token origins.
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+    let frag = get(&host, "/fragments/config-effective").await;
+    assert!(!frag.contains("Calcolo in corso"), "{frag}");
+    assert!(
+        frag.contains("<span class=\"tok-conf\">alsa</span>"),
+        "{frag}"
+    );
+    assert!(frag.contains("<span>dbus</span>"), "{frag}");
+    let page = get(&host, "/config?s=make-conf").await;
+    assert!(!page.contains("Calcolo in corso"), "{page}");
+    assert!(page.contains("tok-conf"), "{page}");
+}

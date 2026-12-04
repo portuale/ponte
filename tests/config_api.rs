@@ -606,3 +606,52 @@ async fn config_use_post_to_directory_is_409() {
         "sys-apps/seed flag1\n"
     );
 }
+
+#[tokio::test]
+async fn config_make_conf_get_effective_has_tokens_and_source_file() {
+    let t = setup(NewsStub::Absent).await;
+    let bin = t.dir.join("portuale");
+    std::fs::write(
+        &bin,
+        "#!/bin/bash\nprintf '%s\\n' \"CFLAGS='-O2'\" \"USE='alsa dbus'\"\n",
+    )
+    .unwrap();
+    std::fs::write(t.dir.join("extra.conf"), "USE=\"alsa\"\n").unwrap();
+    std::fs::write(
+        t.dir.join("make.conf"),
+        "source extra.conf\nCFLAGS=\"-O2\"\n",
+    )
+    .unwrap();
+    let (_, body) = get_json(&t.base, "/api/v1/config/make-conf").await;
+    assert_eq!(body["effective_available"], true, "{body}");
+    let rows = body["effective"].as_array().unwrap();
+    let get = |n: &str| rows.iter().find(|r| r["name"] == n).unwrap();
+    let use_row = get("USE");
+    assert!(
+        use_row["source_file"]
+            .as_str()
+            .unwrap()
+            .ends_with("extra.conf"),
+        "{use_row}"
+    );
+    assert_eq!(
+        use_row["tokens"],
+        serde_json::json!([
+            { "token": "alsa", "from_make_conf": true },
+            { "token": "dbus", "from_make_conf": false },
+        ])
+    );
+    // Not incremental: source_file but no tokens.
+    let cflags = get("CFLAGS");
+    assert_eq!(cflags["source_file"], "make.conf");
+    assert!(cflags.get("tokens").is_none(), "{cflags}");
+    // The sourced file's variable is also in `variables`.
+    assert!(
+        body["variables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "USE" && v["file"].as_str().unwrap().ends_with("extra.conf")),
+        "{body}"
+    );
+}

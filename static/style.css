@@ -458,3 +458,9 @@ td .badge { white-space: nowrap; }
 .ops-excluded { margin: 0.75rem 0; padding: 0.625rem 0.875rem; border: 1px solid #e3e4e8; border-radius: 0.75rem; background: var(--panel); }
 .ops-excluded ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0.375rem 0 0; padding: 0; }
 .ops-excluded li { display: inline-flex; align-items: center; gap: 0.5rem; }
+
+/* make.conf tab: tokens that come from make.conf (backlog P27) */
+.tok-conf { font-weight: 700; background: #e8f0fe; border-radius: 0.25rem; padding: 0 0.25rem; text-decoration: underline; }
+.ops-profiles { margin-top: 0.5rem; }
+.ops-profiles table { margin-top: 0.5rem; }
+.ops-profile-on { font-weight: 600; background: #e8f6ec; }

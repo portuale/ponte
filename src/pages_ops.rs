@@ -44,6 +44,10 @@ pub fn router() -> Router<AppState> {
         .route("/fragments/queue-list", get(fragment_queue_list))
         .route("/fragments/queue-job", get(fragment_queue_job))
         .route("/config", get(config_page))
+        .route(
+            "/fragments/config-effective",
+            get(fragment_config_effective),
+        )
         .route("/config/world", post(config_world_post))
         .route("/config/use", post(config_use_post))
 }
@@ -1014,7 +1018,33 @@ struct EffectiveRow {
     value: String,
     hidden: bool,
     /// Where the value comes from, in Italian.
-    origin: &'static str,
+    origin: String,
+    /// Token-level origin (incremental variables only; empty otherwise).
+    tokens: Vec<TokenRow>,
+}
+
+struct TokenRow {
+    text: String,
+    from_make_conf: bool,
+}
+
+/// One available profile of the read-only list.
+struct ProfileRow {
+    name: String,
+    arch: String,
+    status: String,
+    active: bool,
+}
+
+/// The effective-values block of the make.conf tab: the table, or the
+/// "not available" note. The "still computing" block is the polling
+/// pending block instead (backlog P27).
+#[derive(Template)]
+#[template(path = "config_effective.html")]
+struct EffectiveTpl {
+    available: bool,
+    rows: Vec<EffectiveRow>,
+    has_tokens: bool,
 }
 
 struct NewsRow {
@@ -1075,9 +1105,9 @@ struct ConfigPage {
     profile_target: String,
     profile_found: bool,
     make_profile_path: String,
-    effective_rows: Vec<EffectiveRow>,
-    /// 0 = values shown, 1 = not available, 2 = still computing.
-    effective_state: u8,
+    /// The effective-values block (table or polling pending block).
+    effective_html: String,
+    profiles: Vec<ProfileRow>,
     news_available: bool,
     news: Vec<NewsRow>,
     cfg_files: Vec<CfgFile>,
@@ -1253,6 +1283,82 @@ struct Flash {
     err: String,
 }
 
+/// How long the make.conf tab waits for the effective values before it
+/// renders anyway and lets the fragment poll.
+const CONFIG_PAGE_WAIT: Duration = Duration::from_millis(300);
+
+/// Italian origin of an effective value.
+fn effective_origin(e: &crate::profile::EffectiveVar) -> String {
+    if !e.from_make_conf {
+        return "dal profilo/ambiente".to_owned();
+    }
+    let base = if e.matches_make_conf {
+        "make.conf"
+    } else {
+        "make.conf, combinato con profilo/ambiente"
+    };
+    match e.source_file.as_deref() {
+        // The main file is already named «make.conf».
+        Some(f) if f != "make.conf" => format!("{base} ({f})"),
+        _ => base.to_owned(),
+    }
+}
+
+/// HTML of the effective-values block: the table when the values are ready
+/// within `wait`, else the pending block polling
+/// `/fragments/config-effective` (the page itself renders at once).
+async fn effective_block(
+    state: &AppState,
+    make_conf_vars: &[api::MakeConfVar],
+    wait: Duration,
+) -> String {
+    match crate::profile::effective_ready(state, make_conf_vars, wait).await {
+        Ok(Some(rows)) => {
+            let rows: Vec<EffectiveRow> = rows
+                .into_iter()
+                .map(|e| EffectiveRow {
+                    origin: effective_origin(&e),
+                    tokens: e
+                        .tokens
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|t| TokenRow {
+                            text: t.token,
+                            from_make_conf: t.from_make_conf,
+                        })
+                        .collect(),
+                    name: e.name,
+                    value: e.value,
+                    hidden: e.hidden,
+                })
+                .collect();
+            render_html(EffectiveTpl {
+                available: true,
+                has_tokens: rows.iter().any(|r| !r.tokens.is_empty()),
+                rows,
+            })
+        }
+        Ok(None) => render_html(EffectiveTpl {
+            available: false,
+            rows: Vec::new(),
+            has_tokens: false,
+        }),
+        Err(view) => crate::templates::pending_html(
+            &view,
+            "/fragments/config-effective".to_owned(),
+            crate::templates::PendingKind::Block,
+        ),
+    }
+}
+
+/// `GET /fragments/config-effective`: the effective-values block alone,
+/// polled by the make.conf tab while it computes.
+async fn fragment_config_effective(State(state): State<AppState>) -> Html<String> {
+    let (_, vars) =
+        api::read_make_conf_vars(&state.config.make_conf).unwrap_or((false, Vec::new()));
+    Html(effective_block(&state, &vars, PLAN_WAIT).await)
+}
+
 async fn render_config(state: &AppState, section: Section, flash: Flash) -> String {
     let (news_res, cfg_files) =
         tokio::join!(api::news(), load_cfg_files(section != Section::Files));
@@ -1327,30 +1433,21 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
     let unmask_rows = config_line_rows(unmask_lines);
     let (make_conf_present, make_conf_vars) =
         api::read_make_conf_vars(&state.config.make_conf).unwrap_or((false, Vec::new()));
-    let (effective_rows, effective_state) = if section == Section::MakeConf {
-        match crate::profile::effective_ready(state, &make_conf_vars, PLAN_WAIT).await {
-            Ok(Some(rows)) => (
-                rows.into_iter()
-                    .map(|e| EffectiveRow {
-                        origin: if !e.from_make_conf {
-                            "dal profilo/ambiente"
-                        } else if e.matches_make_conf {
-                            "make.conf"
-                        } else {
-                            "make.conf, combinato con profilo/ambiente"
-                        },
-                        name: e.name,
-                        value: e.value,
-                        hidden: e.hidden,
-                    })
-                    .collect(),
-                0,
-            ),
-            Ok(None) => (Vec::new(), 1),
-            Err(_) => (Vec::new(), 2),
-        }
+    let (effective_html, profiles) = if section == Section::MakeConf {
+        (
+            effective_block(state, &make_conf_vars, CONFIG_PAGE_WAIT).await,
+            crate::profile::list_profiles(&state.config.make_profile)
+                .into_iter()
+                .map(|p| ProfileRow {
+                    name: p.name,
+                    arch: p.arch,
+                    status: p.status,
+                    active: p.active,
+                })
+                .collect(),
+        )
     } else {
-        (Vec::new(), 1)
+        (String::new(), Vec::new())
     };
     let profile = crate::profile::read_profile(&state.config.make_profile);
     let make_conf_rows = make_conf_vars
@@ -1401,8 +1498,8 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
         profile_name: profile.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
         profile_target: profile.map(|p| p.target).unwrap_or_default(),
         make_profile_path: state.config.make_profile.to_string_lossy().into_owned(),
-        effective_rows,
-        effective_state,
+        effective_html,
+        profiles,
         news_available,
         news,
         cfg_files: if section == Section::Files {

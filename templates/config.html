@@ -154,25 +154,22 @@
 {% else %}
 <p class="muted">profilo non rilevato (<span class="mono">{{ make_profile_path }}</span> manca o non è un link).</p>
 {% endif %}
-</div>
-<h3>Valori effettivi</h3>
-{% if effective_state == 0 %}
-<p class="muted">Valori visti da Portage (<code class="mono">portageq envvar</code>), in sola lettura; i segreti sono nascosti.</p>
-<div class="card">
+{% if !profiles.is_empty() %}
+<details class="ops-profiles"><summary>Profili disponibili ({{ profiles.len() }}, sola lettura)</summary>
 <table class="pkg">
-<thead><tr><th>Variabile</th><th>Valore effettivo</th><th>Origine</th></tr></thead>
+<thead><tr><th>Profilo</th><th>Arch</th><th>Stato</th></tr></thead>
 <tbody>
-{% for e in effective_rows %}
-<tr><td class="mono">{{ e.name }}</td><td class="mono{% if e.hidden %} muted{% endif %}">{{ e.value }}</td><td class="muted">{{ e.origin }}</td></tr>
+{% for p in profiles %}
+<tr{% if p.active %} class="ops-profile-on" aria-current="true"{% endif %}><td class="mono">{{ p.name }}{% if p.active %} <strong>(attivo)</strong>{% endif %}</td><td class="mono">{{ p.arch }}</td><td class="muted">{{ p.status }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
-</div>
-{% else if effective_state == 2 %}
-<p class="muted" role="status">Valori effettivi in calcolo: ricarica la pagina tra qualche secondo.</p>
-{% else %}
-<p class="muted" role="status">valori effettivi non disponibili.</p>
+<p class="muted">Da <span class="mono">profiles.desc</span>; il cambio di profilo si fa con <code class="mono">eselect profile set</code> in un terminale.</p>
+</details>
 {% endif %}
+</div>
+<h3>Valori effettivi</h3>
+<div id="config-effective">{{ effective_html|safe }}</div>
 <h3>File</h3>
 <p class="muted">Variabili di <span class="mono">{{ make_conf_path }}</span>, in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti.</p>
 {% if make_conf_present %}

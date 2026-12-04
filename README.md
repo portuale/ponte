@@ -34,6 +34,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_UNMASK_FILE` | `/etc/portage/package.unmask` | package.unmask file or directory |
 | `PONTE_MAKE_CONF` | `/etc/portage/make.conf` | make.conf file or `make.conf/` directory |
 | `PONTE_MAKE_PROFILE` | `/etc/portage/make.profile` | symlink to the active Portage profile (read, never followed by a process) |
+| `PONTE_PROFILE_REPOS` | `/var/db/repos/gentoo` | colon-separated repository roots whose `profiles/profiles.desc` feeds the read-only list of available profiles in `/config?s=make-conf` (the active profile's own repository is always read) |
 | `PONTE_LOG_DIR` | `/var/log/portage` | Portage log dir: build logs `*.log` and `elog/<cat>/` (page `/logs`) |
 | `PONTE_EAGER_REFRESH` | `1` | `0` turns off the eager recompute of the hot cache entries after a change (2 s quiet period, never while a write job is queued or running); reads are then recomputed on the next visit; the five `PONTE_EAGER_*` below tune it (a non-numeric or zero value keeps the default) |
 | `PONTE_EAGER_QUIET_MS` | `2000` | quiet time after the last change before the eager recompute starts |
