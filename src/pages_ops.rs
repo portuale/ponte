@@ -357,11 +357,10 @@ fn plan_from_result(result: &cache::ReadResult) -> Result<Plan, String> {
 /// Index of the *fresh* default plan for the catalog badges (backlog P25),
 /// or `None` when the cache is cold, obsolete, being recomputed or failed:
 /// never starts a computation.
-pub(crate) fn fresh_plan_index(state: &AppState) -> Option<pretend::PlanIndex> {
+/// The index is built once per cached value (backlog P28).
+pub(crate) fn fresh_plan_index(state: &AppState) -> Option<std::sync::Arc<pretend::PlanIndex>> {
     let argv = plan_argv(state, &plan_tail(&UpdateOpts::default()));
-    let value = state.cache.peek_fresh(PLAN_NS, &argv)?;
-    let out = value.result.as_ref().ok()?;
-    pretend::PlanIndex::from_stdout(&out.stdout)
+    state.cache.peek_fresh(PLAN_NS, &argv)?.plan_index()
 }
 
 /// Compute the first plan in the background at startup so the first visit

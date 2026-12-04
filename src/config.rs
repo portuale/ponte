@@ -41,6 +41,12 @@ pub struct Config {
     pub mask_file: PathBuf,
     /// `package.unmask` file or directory.
     pub unmask_file: PathBuf,
+    /// `package.env` file or directory (`/etc/portage/package.env`): only
+    /// its `ACCEPT_KEYWORDS` assignments are used (backlog P28).
+    pub package_env_file: PathBuf,
+    /// Directory of the env files named by `package.env`
+    /// (`/etc/portage/env`).
+    pub env_dir: PathBuf,
     /// `make.conf` file or directory (`/etc/portage/make.conf`).
     pub make_conf: PathBuf,
     /// `make.profile` symlink (`/etc/portage/make.profile`).
@@ -126,6 +132,8 @@ impl Config {
             ),
             mask_file: path_or("PONTE_MASK_FILE", "/etc/portage/package.mask"),
             unmask_file: path_or("PONTE_UNMASK_FILE", "/etc/portage/package.unmask"),
+            package_env_file: path_or("PONTE_PACKAGE_ENV_FILE", "/etc/portage/package.env"),
+            env_dir: path_or("PONTE_ENV_DIR", "/etc/portage/env"),
             make_conf: path_or("PONTE_MAKE_CONF", "/etc/portage/make.conf"),
             make_profile: path_or("PONTE_MAKE_PROFILE", "/etc/portage/make.profile"),
             log_dir: path_or("PONTE_LOG_DIR", "/var/log/portage"),
@@ -172,6 +180,8 @@ mod tests {
         "PONTE_KEYWORDS_FILE",
         "PONTE_MASK_FILE",
         "PONTE_UNMASK_FILE",
+        "PONTE_PACKAGE_ENV_FILE",
+        "PONTE_ENV_DIR",
         "PONTE_MAKE_CONF",
         "PONTE_MAKE_PROFILE",
         "PONTE_LOG_DIR",
@@ -243,6 +253,11 @@ mod tests {
             cfg.unmask_file,
             PathBuf::from("/etc/portage/package.unmask")
         );
+        assert_eq!(
+            cfg.package_env_file,
+            PathBuf::from("/etc/portage/package.env")
+        );
+        assert_eq!(cfg.env_dir, PathBuf::from("/etc/portage/env"));
         assert_eq!(cfg.make_conf, PathBuf::from("/etc/portage/make.conf"));
         assert_eq!(cfg.make_profile, PathBuf::from("/etc/portage/make.profile"));
         assert_eq!(cfg.log_dir, PathBuf::from("/var/log/portage"));
@@ -277,6 +292,8 @@ mod tests {
             env::set_var("PONTE_KEYWORDS_FILE", "/tmp/package.accept_keywords");
             env::set_var("PONTE_MASK_FILE", "/tmp/package.mask");
             env::set_var("PONTE_UNMASK_FILE", "/tmp/package.unmask");
+            env::set_var("PONTE_PACKAGE_ENV_FILE", "/tmp/package.env");
+            env::set_var("PONTE_ENV_DIR", "/tmp/env");
             env::set_var("PONTE_MAKE_CONF", "/tmp/make.conf");
             env::set_var("PONTE_MAKE_PROFILE", "/tmp/make.profile");
             env::set_var("PONTE_LOG_DIR", "/tmp/logs");
@@ -291,6 +308,8 @@ mod tests {
         );
         assert_eq!(cfg.mask_file, PathBuf::from("/tmp/package.mask"));
         assert_eq!(cfg.unmask_file, PathBuf::from("/tmp/package.unmask"));
+        assert_eq!(cfg.package_env_file, PathBuf::from("/tmp/package.env"));
+        assert_eq!(cfg.env_dir, PathBuf::from("/tmp/env"));
         assert_eq!(cfg.make_conf, PathBuf::from("/tmp/make.conf"));
         assert_eq!(cfg.make_profile, PathBuf::from("/tmp/make.profile"));
     }

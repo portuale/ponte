@@ -47,9 +47,23 @@ pub struct Computed {
     pub result: ReadResult,
     pub at: SystemTime,
     generation: u64,
+    /// Index of the plan in `result`, built the first time it is asked for
+    /// and kept as long as this value lives (backlog P28).
+    plan_index: std::sync::OnceLock<Option<Arc<crate::pretend::PlanIndex>>>,
 }
 
 impl Computed {
+    /// [`crate::pretend::PlanIndex`] of a successful plan output, parsed
+    /// once per cached value (`None` if the run failed or is not a plan).
+    pub fn plan_index(&self) -> Option<Arc<crate::pretend::PlanIndex>> {
+        self.plan_index
+            .get_or_init(|| {
+                let out = self.result.as_ref().ok()?;
+                crate::pretend::PlanIndex::from_stdout(&out.stdout).map(Arc::new)
+            })
+            .clone()
+    }
+
     /// Seconds since the value was computed.
     pub fn age_secs(&self) -> u64 {
         SystemTime::now()
@@ -672,6 +686,7 @@ async fn compute(
         result,
         at: SystemTime::now(),
         generation,
+        plan_index: std::sync::OnceLock::new(),
     });
     {
         let mut st = inner.state.lock().expect("cache lock");
@@ -725,6 +740,8 @@ pub fn config_roots(config: &Config) -> Vec<(PathBuf, usize)> {
         (config.keywords_file.clone(), 4),
         (config.mask_file.clone(), 4),
         (config.unmask_file.clone(), 4),
+        (config.package_env_file.clone(), 4),
+        (config.env_dir.clone(), 4),
         // make.conf: a file or a directory of files.
         (config.make_conf.clone(), 4),
         (config.make_profile.clone(), 0),
@@ -877,6 +894,40 @@ mod tests {
             .lookup("t", &a, 5_000, Duration::from_secs(5), false)
             .await;
         assert!(done.fresh && done.stderr_line.is_none());
+    }
+
+    #[tokio::test]
+    async fn plan_index_is_built_once_per_cached_value() {
+        let cache = ReadCache::new();
+        // A big synthetic plan: 20000 entries, half of them upgrades.
+        let script = r#"awk 'BEGIN{printf "{\"entries\":["; for(i=0;i<20000;i++){ if(i) printf ","; printf "{\"category\":\"c\",\"package\":\"p%d\",\"outcome\":\"%s\",\"version\":\"2\",\"from_version\":\"1\"}", i, (i%2?"upgrade":"already_installed") } printf "]}\n"}'"#;
+        let a = argv(script);
+        let v = cache
+            .lookup("plan", &a, 20_000, Duration::from_secs(15), false)
+            .await;
+        let value = v.value.expect("computed");
+        let t0 = Instant::now();
+        let first = value.plan_index().expect("plan document");
+        let build = t0.elapsed();
+        let t1 = Instant::now();
+        let second = value.plan_index().unwrap();
+        let again = t1.elapsed();
+        assert!(Arc::ptr_eq(&first, &second), "same index, not rebuilt");
+        assert_eq!(first.verdict("c/p1"), Some(true));
+        assert_eq!(first.verdict("c/p0"), Some(false));
+        eprintln!("plan_index: build {build:?}, memoized {again:?}");
+        assert!(again < build || again < Duration::from_micros(50));
+        // A failed run has no index.
+        let bad = cache
+            .lookup(
+                "plan",
+                &argv("echo nope >&2; exit 3"),
+                5_000,
+                Duration::from_secs(5),
+                false,
+            )
+            .await;
+        assert!(bad.value.unwrap().plan_index().is_none());
     }
 
     #[tokio::test]
@@ -1040,6 +1091,8 @@ mod tests {
             keywords_file: dir.join("package.keywords"),
             mask_file: dir.join("package.mask"),
             unmask_file: dir.join("package.unmask"),
+            package_env_file: dir.join("package.env"),
+            env_dir: dir.join("env"),
             make_conf: dir.join("make.conf"),
             make_profile: dir.join("make.profile"),
             ..Config::from_env()

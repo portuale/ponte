@@ -104,6 +104,8 @@ async fn setup(cache: Option<bool>) -> TestApp {
         keywords_file: std::path::PathBuf::from("/nonexistent-package.keywords"),
         mask_file: std::path::PathBuf::from("/nonexistent-package.mask"),
         unmask_file: std::path::PathBuf::from("/nonexistent-package.unmask"),
+        package_env_file: std::path::PathBuf::from("/nonexistent-package.env"),
+        env_dir: std::path::PathBuf::from("/nonexistent-env"),
         make_conf: std::path::PathBuf::from("/nonexistent-make.conf"),
         make_profile: std::path::PathBuf::from("/nonexistent-make.profile"),
         log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),

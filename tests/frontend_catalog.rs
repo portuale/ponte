@@ -18,6 +18,7 @@ const EIX_PY: &str = r#"{"category":"dev-lang","name":"python","description":"Py
 const EIX_KW: &str = r#"{"category":"app-misc","name":"kwtest","description":"K","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false}],"installed":[{"version":"1.0","slot":"0"}]}"#;
 const EIX_UNMASK: &str = r#"{"category":"app-misc","name":"unmtest","description":"U","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":true}],"installed":[{"version":"1.0","slot":"0"}]}"#;
 const EIX_MASK: &str = r#"{"category":"app-misc","name":"msktest","description":"M","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false}],"installed":[{"version":"1.0","slot":"0"}]}"#;
+const EIX_ENV: &str = r#"{"category":"app-misc","name":"envtest","description":"E","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false}],"installed":[{"version":"1.0","slot":"0"}]}"#;
 const PRETEND: &str = r#"{"entries":[{"category":"app-shells","package":"bash","outcome":"upgrade","version":"5.2","from_version":"5.1"}]}"#;
 
 struct Dirs {
@@ -35,6 +36,10 @@ fn dirs() -> &'static Dirs {
         for (f, d) in [("kwtest", EIX_KW), ("unmtest", EIX_UNMASK), ("msktest", EIX_MASK)] {
             std::fs::write(dir.join(format!("{f}.json")), format!("{d}\n")).unwrap();
         }
+        std::fs::write(dir.join("envtest.json"), format!("{EIX_ENV}\n")).unwrap();
+        std::fs::create_dir_all(dir.join("env")).unwrap();
+        std::fs::write(dir.join("env/testing"), "ACCEPT_KEYWORDS=\"~amd64\"\n").unwrap();
+        std::fs::write(dir.join("package.env"), "app-misc/env* testing\n").unwrap();
         std::fs::write(dir.join("package.keywords"), "# test\napp-misc/kwtest\n").unwrap();
         std::fs::write(dir.join("package.unmask"), "=app-misc/unmtest-1.1\n").unwrap();
         std::fs::write(dir.join("package.mask"), ">=app-misc/msktest-1.1\n").unwrap();
@@ -53,7 +58,7 @@ fn dirs() -> &'static Dirs {
             std::fs::write(
                 &p,
                 format!(
-                    "#!/bin/sh\ncase \"$1\" in\n qlist) cat '{d}/qlist.txt';;\n qlop) cat '{d}/qlop.txt';;\n eix) case \"$*\" in *edge*) cat '{d}/edge.json';; *kwtest*) cat '{d}/kwtest.json';; *unmtest*) cat '{d}/unmtest.json';; *msktest*) cat '{d}/msktest.json';; *ruby*) cat '{d}/ruby.json';; *) cat '{f}';; esac;;\n portageq) case \"$3\" in ARCH) echo amd64;; ACCEPT_KEYWORDS) echo amd64;; *) cat '{f}';; esac;;\n *) cat '{f}';;\nesac\n",
+                    "#!/bin/sh\ncase \"$1\" in\n qlist) cat '{d}/qlist.txt';;\n qlop) cat '{d}/qlop.txt';;\n eix) case \"$*\" in *edge*) cat '{d}/edge.json';; *kwtest*) cat '{d}/kwtest.json';; *envtest*) cat '{d}/envtest.json';; *unmtest*) cat '{d}/unmtest.json';; *msktest*) cat '{d}/msktest.json';; *ruby*) cat '{d}/ruby.json';; *) cat '{f}';; esac;;\n portageq) case \"$3\" in ARCH) echo amd64;; ACCEPT_KEYWORDS) echo amd64;; *) cat '{f}';; esac;;\n *) cat '{f}';;\nesac\n",
                     f = dir.join(data).display(),
                     d = dir.display()
                 ),
@@ -80,6 +85,8 @@ async fn boot() -> String {
         keywords_file: d.dir.join("package.keywords"),
         mask_file: d.dir.join("package.mask"),
         unmask_file: d.dir.join("package.unmask"),
+        package_env_file: d.dir.join("package.env"),
+        env_dir: d.dir.join("env"),
         make_conf: d.dir.join("make.conf"),
         make_profile: d.dir.join("make.profile"),
         log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),
@@ -252,6 +259,14 @@ async fn per_package_rules_change_the_badge() {
         j.contains("\"upgradable\":true") && !j.contains("in_plan"),
         "{j}"
     );
+}
+
+#[tokio::test]
+async fn package_env_accept_keywords_change_the_badge() {
+    let h = boot().await;
+    // package.env covers `app-misc/env*` with ACCEPT_KEYWORDS="~amd64".
+    let (_, html) = get(&h, "/fragments/search-rows?q=envtest").await;
+    assert!(html.contains("title=\"slot 0: 1.0 → 1.1\""), "{html}");
 }
 
 #[tokio::test]

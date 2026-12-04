@@ -2,12 +2,19 @@
 //! `package.accept_keywords`, `package.unmask` and `package.mask` lines,
 //! parsed once per request and matched against eix versions.
 //!
-//! Supported atoms: `cat/pkg`, `*/*`-style wildcards on a whole component,
-//! `:slot[/subslot]`, and the version operators `= ~ >= > <= <` (with `=…*`
-//! prefix globs). `::repo` and `[use]` parts are ignored.
+//! Supported atoms: `cat/pkg`, `*` globs anywhere in the category or package
+//! name (`*/*`, `dev-python/foo-*`, `dev-python/py*`, `*/foo`),
+//! `:slot[/subslot]`, `::repo` (matched against the repo of the eix version)
+//! and the version operators `= ~ >= > <= <` (with `=…*` prefix globs).
+//! An atom with a `[use]` part is explicitly ignored: eix gives no USE flags
+//! per version, so applying the line to every version would be wrong.
+//!
+//! `package.env` is supported only for `ACCEPT_KEYWORDS` (see
+//! [`package_env_keywords`]).
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::path::Path;
 
 use crate::eix::{Accept, VersionInfo, vercmp};
 
@@ -31,6 +38,37 @@ pub struct Atom {
     version: Option<String>,
     glob: bool,
     slot: Option<String>,
+    /// `::repo`: only versions from that repository.
+    repo: Option<String>,
+    /// The atom has a `[use]` part: not evaluable, see the module docs.
+    use_dep: bool,
+}
+
+/// Simple glob: `*` matches any run of characters (also empty), everything
+/// else is literal.
+fn glob_match(pat: &str, text: &str) -> bool {
+    if !pat.contains('*') {
+        return pat == text;
+    }
+    let (p, t) = (pat.as_bytes(), text.as_bytes());
+    let (mut pi, mut ti) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == b'*' {
+            star = Some((pi, ti));
+            pi += 1;
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if let Some((sp, st)) = star {
+            pi = sp + 1;
+            ti = st + 1;
+            star = Some((sp, st + 1));
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|&c| c == b'*')
 }
 
 /// Slot without its `/subslot` part.
@@ -60,8 +98,15 @@ fn strip_revision(v: &str) -> &str {
 impl Atom {
     /// `None` for anything that is not a usable atom.
     pub fn parse(text: &str) -> Option<Atom> {
-        let s = text.trim().split('[').next()?;
-        let s = s.split("::").next()?;
+        let text = text.trim();
+        let (s, use_dep) = match text.split_once('[') {
+            Some((a, _)) => (a, true),
+            None => (text, false),
+        };
+        let (s, repo) = match s.split_once("::") {
+            Some((a, r)) => (a, Some(r.trim().to_owned()).filter(|r| !r.is_empty())),
+            None => (s, None),
+        };
         let (s, slot) = match s.split_once(':') {
             Some((a, b)) => (a, Some(b.trim_end_matches('=').to_owned())),
             None => (s, None),
@@ -99,16 +144,29 @@ impl Atom {
             version,
             glob,
             slot,
+            repo,
+            use_dep,
         })
     }
 
-    /// Both category and package are literal (not `*`).
+    /// Both category and package are literal (no `*`).
     fn is_exact(&self) -> bool {
-        self.cat != "*" && self.pkg != "*"
+        !self.cat.contains('*') && !self.pkg.contains('*')
     }
 
     fn matches_cp(&self, cat: &str, pkg: &str) -> bool {
-        (self.cat == "*" || self.cat == cat) && (self.pkg == "*" || self.pkg == pkg)
+        glob_match(&self.cat, cat) && glob_match(&self.pkg, pkg)
+    }
+
+    /// [`Atom::matches_version`] plus the `::repo` restriction; a version
+    /// with an unknown (empty) repo is never covered by a repo atom.
+    fn matches(&self, v: &VersionInfo) -> bool {
+        if let Some(want) = &self.repo
+            && *want != v.repo
+        {
+            return false;
+        }
+        self.matches_version(&v.version, &v.slot)
     }
 
     /// Does the atom cover `version` in `slot` (the package is already
@@ -153,6 +211,8 @@ struct KwRule {
 #[derive(Debug, Default)]
 struct CpRules {
     keywords: Vec<KwRule>,
+    /// `package.env` lines that set `ACCEPT_KEYWORDS` (file order).
+    env_kw: Vec<KwRule>,
     unmask: Vec<Atom>,
     mask: Vec<Atom>,
 }
@@ -169,6 +229,7 @@ pub struct PkgRules {
 #[derive(Debug, Default)]
 pub struct Applicable<'a> {
     keywords: Vec<&'a KwRule>,
+    env_kw: Vec<&'a KwRule>,
     unmask: Vec<&'a Atom>,
     mask: Vec<&'a Atom>,
 }
@@ -182,6 +243,45 @@ struct Eff {
     all: bool,
 }
 
+/// The host-arch keyword spellings a rule word is compared with.
+struct Names<'a> {
+    arch: &'a str,
+    testing: String,
+    off_stable: String,
+    off_testing: String,
+}
+
+impl Eff {
+    fn none() -> Eff {
+        Eff {
+            stable: false,
+            testing: false,
+            any_stable: false,
+            any_testing: false,
+            all: false,
+        }
+    }
+
+    fn apply(&mut self, words: &[String], n: &Names) {
+        for w in words {
+            match w.as_str() {
+                "**" => self.all = true,
+                "*" => self.any_stable = true,
+                "~*" => self.any_testing = true,
+                "-*" => *self = Eff::none(),
+                w if w == n.testing => {
+                    self.testing = true;
+                    self.stable = true;
+                }
+                w if w == n.arch => self.stable = true,
+                w if w == n.off_stable => self.stable = false,
+                w if w == n.off_testing => self.testing = false,
+                _ => {}
+            }
+        }
+    }
+}
+
 impl PkgRules {
     /// Build from the meaningful lines of the three files (comments and
     /// blank lines already dropped). Unparseable atoms are ignored.
@@ -189,7 +289,7 @@ impl PkgRules {
         let mut rules = PkgRules::default();
         for (seq, line) in keywords.iter().enumerate() {
             let mut words = line.split_whitespace();
-            let Some(atom) = words.next().and_then(Atom::parse) else {
+            let Some(atom) = words.next().and_then(Atom::parse).filter(|a| !a.use_dep) else {
                 continue;
             };
             let slot = rules.slot_for(&atom);
@@ -201,7 +301,12 @@ impl PkgRules {
         }
         for (lines, is_unmask) in [(unmask, true), (mask, false)] {
             for line in lines {
-                let Some(atom) = line.split_whitespace().next().and_then(Atom::parse) else {
+                let Some(atom) = line
+                    .split_whitespace()
+                    .next()
+                    .and_then(Atom::parse)
+                    .filter(|a| !a.use_dep)
+                else {
                     continue;
                 };
                 let slot = rules.slot_for(&atom);
@@ -213,6 +318,26 @@ impl PkgRules {
             }
         }
         rules
+    }
+
+    /// Add the `ACCEPT_KEYWORDS` that `package.env` assigns to atoms (see
+    /// [`package_env_keywords`]): for the covered versions they replace the
+    /// host's global keywords, `package.accept_keywords` still applies on
+    /// top. A later line wins over an earlier one.
+    pub fn with_env_keywords(mut self, env: &[(String, Vec<String>)]) -> Self {
+        for (seq, (atom, words)) in env.iter().enumerate() {
+            let Some(atom) = Atom::parse(atom).filter(|a| !a.use_dep) else {
+                continue;
+            };
+            let mut keywords = vec!["-*".to_owned()];
+            keywords.extend(words.iter().cloned());
+            self.slot_for(&atom).env_kw.push(KwRule {
+                seq,
+                atom,
+                keywords,
+            });
+        }
+        self
     }
 
     fn slot_for(&mut self, atom: &Atom) -> &mut CpRules {
@@ -228,6 +353,7 @@ impl PkgRules {
     pub fn is_empty(&self) -> bool {
         self.by_cp.is_empty()
             && self.wild.keywords.is_empty()
+            && self.wild.env_kw.is_empty()
             && self.wild.unmask.is_empty()
             && self.wild.mask.is_empty()
     }
@@ -242,12 +368,15 @@ impl PkgRules {
         for set in exact.into_iter().chain([&self.wild]) {
             ap.keywords
                 .extend(set.keywords.iter().filter(|r| r.atom.matches_cp(cat, pkg)));
+            ap.env_kw
+                .extend(set.env_kw.iter().filter(|r| r.atom.matches_cp(cat, pkg)));
             ap.unmask
                 .extend(set.unmask.iter().filter(|a| a.matches_cp(cat, pkg)));
             ap.mask
                 .extend(set.mask.iter().filter(|a| a.matches_cp(cat, pkg)));
         }
         ap.keywords.sort_by_key(|r| r.seq);
+        ap.env_kw.sort_by_key(|r| r.seq);
         ap
     }
 }
@@ -256,24 +385,16 @@ impl Applicable<'_> {
     /// Not masked once `package.unmask` / `package.mask` are applied on top
     /// of eix's `masked` (which already covers profile and `package.mask`).
     pub fn visible(&self, v: &VersionInfo) -> bool {
-        if self
-            .unmask
-            .iter()
-            .any(|a| a.matches_version(&v.version, &v.slot))
-        {
+        if self.unmask.iter().any(|a| a.matches(v)) {
             return true;
         }
-        !v.masked
-            && !self
-                .mask
-                .iter()
-                .any(|a| a.matches_version(&v.version, &v.slot))
+        !v.masked && !self.mask.iter().any(|a| a.matches(v))
     }
 
     /// Keyword acceptance of `v`: the host's globals adjusted by the
     /// matching `package.accept_keywords` lines.
     pub fn keyword_ok(&self, v: &VersionInfo, accept: &Accept) -> bool {
-        if self.keywords.is_empty() {
+        if self.keywords.is_empty() && self.env_kw.is_empty() {
             // Common case, no allocation: only the host's globals count.
             return match crate::catalog::keyword_status(&v.keywords, &accept.arch).0 {
                 "st" => true,
@@ -288,42 +409,25 @@ impl Applicable<'_> {
             any_testing: false,
             all: false,
         };
-        let testing_kw = format!("~{}", accept.arch);
-        let off_stable = format!("-{}", accept.arch);
-        let off_testing = format!("-~{}", accept.arch);
+        let names = Names {
+            arch: &accept.arch,
+            testing: format!("~{}", accept.arch),
+            off_stable: format!("-{}", accept.arch),
+            off_testing: format!("-~{}", accept.arch),
+        };
+        // `package.env` replaces the global keywords (its words start with
+        // `-*`); the last covering line wins.
+        if let Some(rule) = self.env_kw.iter().rev().find(|r| r.atom.matches(v)) {
+            eff.apply(&rule.keywords, &names);
+        }
         for rule in &self.keywords {
-            if !rule.atom.matches_version(&v.version, &v.slot) {
+            if !rule.atom.matches(v) {
                 continue;
             }
-            let default = [testing_kw.clone()];
-            let words = if rule.keywords.is_empty() {
-                &default[..]
+            if rule.keywords.is_empty() {
+                eff.apply(std::slice::from_ref(&names.testing), &names);
             } else {
-                &rule.keywords[..]
-            };
-            for w in words {
-                match w.as_str() {
-                    "**" => eff.all = true,
-                    "*" => eff.any_stable = true,
-                    "~*" => eff.any_testing = true,
-                    "-*" => {
-                        eff = Eff {
-                            stable: false,
-                            testing: false,
-                            any_stable: false,
-                            any_testing: false,
-                            all: false,
-                        }
-                    }
-                    w if w == testing_kw => {
-                        eff.testing = true;
-                        eff.stable = true;
-                    }
-                    w if w == accept.arch => eff.stable = true,
-                    w if w == off_stable => eff.stable = false,
-                    w if w == off_testing => eff.testing = false,
-                    _ => {}
-                }
+                eff.apply(&rule.keywords, &names);
             }
         }
         if eff.all {
@@ -338,6 +442,122 @@ impl Applicable<'_> {
         (eff.any_stable && has(|k| !k.starts_with(['-', '~'])))
             || (eff.any_testing && has(|k| k.starts_with('~')))
     }
+}
+
+/// Deepest directory nesting followed below a `package.*` directory.
+const MAX_DIR_DEPTH: usize = 4;
+
+/// Portage ignores hidden files and editor backups.
+fn ignored_name(name: &str) -> bool {
+    name.starts_with('.') || name.ends_with('~') || name.ends_with(".bak")
+}
+
+fn collect_files(dir: &Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<(String, std::path::PathBuf)> = rd
+        .filter_map(Result::ok)
+        .filter_map(|e| Some((e.file_name().into_string().ok()?, e.path())))
+        .filter(|(name, _)| !ignored_name(name))
+        .collect();
+    // Alphabetical, files and subdirectories together, like Portage.
+    entries.sort();
+    for (_, path) in entries {
+        // `metadata` follows symlinks, as Portage does.
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() => out.push(path),
+            Ok(m) if m.is_dir() && depth < MAX_DIR_DEPTH => collect_files(&path, depth + 1, out),
+            _ => {}
+        }
+    }
+}
+
+/// Meaningful lines (no blanks or `#` comments) of a `package.*` path: a
+/// plain file, or a directory read recursively (at most [`MAX_DIR_DEPTH`]
+/// levels below it, regular files only, alphabetical order, hidden files
+/// and `~`/`.bak` backups skipped). A missing path yields no lines.
+pub fn read_rule_lines(path: &Path) -> Vec<String> {
+    let files = if path.is_dir() {
+        let mut v = Vec::new();
+        collect_files(path, 0, &mut v);
+        v
+    } else {
+        vec![path.to_path_buf()]
+    };
+    let mut out = Vec::new();
+    for file in files {
+        let content = std::fs::read_to_string(&file).unwrap_or_default();
+        out.extend(
+            content
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(str::to_owned),
+        );
+    }
+    out
+}
+
+/// The `ACCEPT_KEYWORDS` words an env file (`/etc/portage/env/<name>`)
+/// assigns, the last assignment winning; `None` when it does not set it or
+/// needs shell evaluation. `$ACCEPT_KEYWORDS` / `${ACCEPT_KEYWORDS}` stand
+/// for the host's global value; any other `$` makes the assignment unusable.
+/// Nothing is executed. Other variables are ignored.
+pub fn env_accept_keywords(content: &str, accept: &Accept) -> Option<Vec<String>> {
+    let value = content
+        .lines()
+        .filter_map(crate::api::parse_make_conf_line)
+        .filter(|(name, _)| name == "ACCEPT_KEYWORDS")
+        .map(|(_, v)| v)
+        .next_back()?;
+    let mut words = Vec::new();
+    for w in value.split_whitespace() {
+        if w == "$ACCEPT_KEYWORDS" || w == "${ACCEPT_KEYWORDS}" {
+            words.push(accept.arch.clone());
+            if accept.testing {
+                words.push(format!("~{}", accept.arch));
+            }
+        } else if w.contains(['$', '`']) {
+            return None;
+        } else {
+            words.push(w.to_owned());
+        }
+    }
+    Some(words)
+}
+
+/// `package.env` lines (`atom envfile…`) whose env files set
+/// `ACCEPT_KEYWORDS`: `(atom, words)` in file order (with several env files
+/// on a line the last one that sets it wins). Env file names are relative
+/// to `env_dir`; absolute names and `..` are refused. Other variables are
+/// ignored. Missing files yield an empty list.
+pub fn package_env_keywords(
+    package_env: &Path,
+    env_dir: &Path,
+    accept: &Accept,
+) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    for line in read_rule_lines(package_env) {
+        let mut parts = line.split_whitespace();
+        let Some(atom) = parts.next() else { continue };
+        let mut words = None;
+        for name in parts {
+            let safe = !name.starts_with('/') && name.split('/').all(|c| c != "..");
+            if !safe {
+                continue;
+            }
+            if let Ok(text) = std::fs::read_to_string(env_dir.join(name))
+                && let Some(w) = env_accept_keywords(&text, accept)
+            {
+                words = Some(w);
+            }
+        }
+        if let Some(w) = words {
+            out.push((atom.to_owned(), w));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -355,6 +575,13 @@ mod tests {
             keywords: keywords.into(),
             repo: String::new(),
             masked,
+        }
+    }
+
+    fn vr(version: &str, repo: &str) -> VersionInfo {
+        VersionInfo {
+            repo: repo.into(),
+            ..vi(version, "0", "~amd64", false)
         }
     }
 
@@ -476,5 +703,209 @@ mod tests {
         assert!(!none.for_cp("app", "x").visible(&masked));
         assert!(none.for_cp("app", "x").visible(&open));
         assert!(rules.for_cp("app", "z").visible(&open));
+    }
+
+    #[test]
+    fn glob_matching() {
+        assert!(glob_match("foo-*", "foo-bar"));
+        assert!(glob_match("foo-*", "foo-"));
+        assert!(!glob_match("foo-*", "foo"));
+        assert!(glob_match("py*", "python"));
+        assert!(glob_match("*", "anything"));
+        assert!(glob_match("*foo", "xfoo"));
+        assert!(!glob_match("*foo", "foox"));
+        assert!(glob_match("a*b*c", "aXXbYYc"));
+        assert!(!glob_match("a*b*c", "aXXbYY"));
+        assert!(glob_match("a**", "a"));
+        assert!(!glob_match("foo", "foo2"));
+    }
+
+    #[test]
+    fn partial_name_globs_match_packages() {
+        let x = a("dev-python/foo-*");
+        assert!(x.matches_cp("dev-python", "foo-bar") && x.matches_cp("dev-python", "foo-"));
+        assert!(!x.matches_cp("dev-python", "foo") && !x.matches_cp("dev-lang", "foo-bar"));
+        assert!(!x.is_exact());
+        let x = a("dev-python/py*");
+        assert!(x.matches_cp("dev-python", "pytest") && !x.matches_cp("dev-python", "numpy"));
+        let x = a("*/foo");
+        assert!(x.matches_cp("app-misc", "foo") && !x.matches_cp("app-misc", "foo2"));
+        let x = a("dev-*/foo");
+        assert!(x.matches_cp("dev-libs", "foo") && !x.matches_cp("app-libs", "foo"));
+        // With an operator the name glob stays in the package part.
+        let x = a(">=dev-python/py*-1.0");
+        assert!(x.matches_cp("dev-python", "pytest") && x.matches_version("1.1", "0"));
+        assert!(!x.matches_version("0.9", "0"));
+        // Through the rule index: keyword line on a glob covers the package.
+        let t = vi("2", "0", "~amd64", false);
+        let rules = PkgRules::from_lines(&lines(&["app/x-* ~amd64"]), &[], &[]);
+        assert!(rules.for_cp("app", "x-y").keyword_ok(&t, &amd64(false)));
+        assert!(!rules.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+        assert!(!rules.for_cp("app", "z-y").keyword_ok(&t, &amd64(false)));
+    }
+
+    #[test]
+    fn repo_atoms_limit_the_rule() {
+        let x = a("app/x::guru");
+        assert_eq!(x.repo.as_deref(), Some("guru"));
+        assert!(x.matches(&vr("1", "guru")));
+        assert!(!x.matches(&vr("1", "gentoo")));
+        assert!(!x.matches(&vr("1", "")), "unknown repo never matches");
+        assert!(a("app/x").matches(&vr("1", "")));
+        let x = a(">=app/x-1:0::gentoo");
+        assert!(x.matches(&vr("2", "gentoo")) && !x.matches(&vr("2", "guru")));
+        let t_guru = vr("2", "guru");
+        let t_gentoo = vr("2", "gentoo");
+        let rules = PkgRules::from_lines(&lines(&["app/x::guru ~amd64"]), &[], &[]);
+        let ap = rules.for_cp("app", "x");
+        assert!(ap.keyword_ok(&t_guru, &amd64(false)));
+        assert!(!ap.keyword_ok(&t_gentoo, &amd64(false)));
+        let rules = PkgRules::from_lines(&[], &[], &lines(&["app/x::guru"]));
+        let ap = rules.for_cp("app", "x");
+        assert!(!ap.visible(&t_guru) && ap.visible(&t_gentoo));
+    }
+
+    #[test]
+    fn use_dependency_lines_are_ignored_explicitly() {
+        assert!(a("app/x[ssl]").use_dep);
+        assert!(!a("app/x").use_dep);
+        let t = vi("2", "0", "~amd64", false);
+        let masked = vi("2", "0", "amd64", true);
+        let rules = PkgRules::from_lines(
+            &lines(&["app/x[ssl] ~amd64"]),
+            &lines(&["app/x[ssl]"]),
+            &lines(&["app/x[ssl]", "app/x:0[-ssl]"]),
+        );
+        assert!(rules.is_empty(), "{rules:?}");
+        let ap = rules.for_cp("app", "x");
+        assert!(!ap.keyword_ok(&t, &amd64(false)), "must not apply to all");
+        assert!(!ap.visible(&masked));
+        assert!(ap.visible(&vi("1", "0", "amd64", false)));
+    }
+
+    #[test]
+    fn env_accept_keywords_parses_assignments_only() {
+        let acc = amd64(false);
+        let w = |c: &str| env_accept_keywords(c, &acc);
+        assert_eq!(
+            w("ACCEPT_KEYWORDS=\"~amd64\"\n"),
+            Some(vec!["~amd64".into()])
+        );
+        assert_eq!(w("CFLAGS=-O3\n"), None);
+        assert_eq!(
+            w("export ACCEPT_KEYWORDS='amd64 ~amd64'\nACCEPT_KEYWORDS=amd64"),
+            Some(vec!["amd64".into()])
+        );
+        assert_eq!(
+            w("ACCEPT_KEYWORDS=\"${ACCEPT_KEYWORDS} ~amd64\""),
+            Some(vec!["amd64".into(), "~amd64".into()])
+        );
+        assert_eq!(w("ACCEPT_KEYWORDS=\"$(echo x)\""), None);
+        assert_eq!(w("ACCEPT_KEYWORDS=\"\"\n"), Some(vec![]));
+    }
+
+    #[test]
+    fn package_env_replaces_global_keywords_for_covered_packages() {
+        let t = vi("2", "0", "~amd64", false);
+        let s = vi("1", "0", "amd64", false);
+        let env = |atom: &str, words: &[&str]| {
+            vec![(
+                atom.to_owned(),
+                words.iter().map(|w| (*w).to_owned()).collect(),
+            )]
+        };
+        let rules = |env: &[(String, Vec<String>)]| PkgRules::default().with_env_keywords(env);
+        // Stable host, env turns testing on for app/x only.
+        let r = rules(&env("app/x", &["~amd64"]));
+        assert!(r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+        assert!(!r.for_cp("app", "y").keyword_ok(&t, &amd64(false)));
+        // Testing host, env pins the package to stable (replaces globals).
+        let r = rules(&env("app/x", &["amd64"]));
+        assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(true)));
+        assert!(r.for_cp("app", "x").keyword_ok(&s, &amd64(true)));
+        assert!(r.for_cp("app", "y").keyword_ok(&t, &amd64(true)));
+        // Versioned atom: other versions keep the host's keywords.
+        let r = rules(&env(">=app/x-3", &["~amd64"]));
+        assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+        // package.accept_keywords still applies on top of the env value.
+        let r = PkgRules::from_lines(&lines(&["app/x ~amd64"]), &[], &[])
+            .with_env_keywords(&env("app/x", &["amd64"]));
+        assert!(r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+        // The last covering line wins.
+        let mut e = env("app/x", &["~amd64"]);
+        e.extend(env("app/*", &["amd64"]));
+        let r = rules(&e);
+        assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+        // [use] atoms are ignored.
+        let r = rules(&env("app/x[ssl]", &["~amd64"]));
+        assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+    }
+
+    fn tmpdir(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("ponte-pkgrules-{tag}-{}", std::process::id()));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn rule_lines_read_nested_directories_in_order() {
+        let d = tmpdir("nested");
+        let w = |rel: &str, text: &str| {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        w("b", "b1\n");
+        w("a/z", "a-z\n# c\n\n");
+        w("a/sub/y", "a-sub-y\n");
+        w("a/.hidden", "hidden\n");
+        w("a/old~", "backup\n");
+        w("a/old.bak", "backup\n");
+        w(".dot/f", "hidden-dir\n");
+        w("c/1/2/3/ok", "depth4\n");
+        w("c/1/2/3/4/too-deep", "depth5\n");
+        assert_eq!(
+            read_rule_lines(&d),
+            ["a-sub-y", "a-z", "b1", "depth4"],
+            "alphabetical, files and dirs together"
+        );
+        // A plain file is read as is; a missing path gives nothing.
+        assert_eq!(read_rule_lines(&d.join("b")), ["b1"]);
+        assert!(read_rule_lines(&d.join("nope")).is_empty());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn package_env_reads_files_and_env_dir() {
+        let d = tmpdir("env");
+        std::fs::create_dir_all(d.join("env/sub")).unwrap();
+        std::fs::write(
+            d.join("env/testing"),
+            "ACCEPT_KEYWORDS=\"~amd64\"\nCFLAGS=-O0\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("env/sub/flags"), "CFLAGS=-O0\n").unwrap();
+        std::fs::write(d.join("env/stable"), "ACCEPT_KEYWORDS=amd64\n").unwrap();
+        std::fs::write(
+            d.join("package.env"),
+            "# c\napp/x testing\napp/y sub/flags\napp/z testing stable\napp/w ../env/testing\napp/v missing\n",
+        )
+        .unwrap();
+        let got = package_env_keywords(&d.join("package.env"), &d.join("env"), &amd64(false));
+        assert_eq!(
+            got,
+            vec![
+                ("app/x".to_owned(), vec!["~amd64".to_owned()]),
+                ("app/z".to_owned(), vec!["amd64".to_owned()]),
+            ]
+        );
+        // package.env may also be a directory.
+        std::fs::create_dir_all(d.join("pe")).unwrap();
+        std::fs::write(d.join("pe/10"), "app/x testing\n").unwrap();
+        let got = package_env_keywords(&d.join("pe"), &d.join("env"), &amd64(false));
+        assert_eq!(got.len(), 1);
+        assert!(package_env_keywords(&d.join("none"), &d.join("env"), &amd64(false)).is_empty());
+        std::fs::remove_dir_all(&d).ok();
     }
 }

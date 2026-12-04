@@ -52,6 +52,8 @@ async fn setup(slow_secs: u32) -> (String, PathBuf) {
         keywords_file: dir.join("package.keywords"),
         mask_file: dir.join("package.mask"),
         unmask_file: dir.join("package.unmask"),
+        package_env_file: dir.join("package.env"),
+        env_dir: dir.join("env"),
         make_conf: dir.join("make.conf"),
         make_profile: dir.join("make.profile"),
         log_dir: dir.join("log"),

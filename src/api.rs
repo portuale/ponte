@@ -1005,7 +1005,7 @@ mod secret_tests {
 
 /// One shell-style assignment (`export NAME=value` accepted); quotes are
 /// stripped only when they wrap the whole value. Anything else is ignored.
-fn parse_make_conf_line(line: &str) -> Option<(String, String)> {
+pub(crate) fn parse_make_conf_line(line: &str) -> Option<(String, String)> {
     let line = line.trim();
     if line.is_empty() || line.starts_with('#') {
         return None;

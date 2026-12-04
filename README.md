@@ -32,6 +32,8 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_KEYWORDS_FILE` | `/etc/portage/package.accept_keywords` | package.accept_keywords file or directory |
 | `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file or directory |
 | `PONTE_UNMASK_FILE` | `/etc/portage/package.unmask` | package.unmask file or directory |
+| `PONTE_PACKAGE_ENV_FILE` | `/etc/portage/package.env` | package.env file or directory: only `ACCEPT_KEYWORDS` assignments are used, to decide the «Aggiornabile» badge per package (replaces the host's global keywords for the covered packages; nothing is executed) |
+| `PONTE_ENV_DIR` | `/etc/portage/env` | directory of the env files named by package.env |
 | `PONTE_MAKE_CONF` | `/etc/portage/make.conf` | make.conf file or `make.conf/` directory |
 | `PONTE_MAKE_PROFILE` | `/etc/portage/make.profile` | symlink to the active Portage profile (read, never followed by a process) |
 | `PONTE_PROFILE_REPOS` | `/var/db/repos/gentoo` | colon-separated repository roots whose `profiles/profiles.desc` feeds the read-only list of available profiles in `/config?s=make-conf` (the active profile's own repository is always read) |

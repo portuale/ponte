@@ -228,25 +228,22 @@ pub(crate) async fn host_accept(state: &AppState) -> eix::Accept {
 pub(crate) struct Annotator {
     accept: eix::Accept,
     rules: crate::pkgrules::PkgRules,
-    plan: Option<crate::pretend::PlanIndex>,
+    plan: Option<std::sync::Arc<crate::pretend::PlanIndex>>,
 }
 
 impl Annotator {
     pub(crate) async fn load(state: &AppState) -> Self {
         let accept = host_accept(state).await;
         let cfg = &state.config;
-        let lines = |path: &std::path::Path| {
-            crate::pages_ops::read_package_lines_max(path, usize::MAX)
-                .0
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect::<Vec<_>>()
-        };
+        let lines = |path: &std::path::Path| crate::pkgrules::read_rule_lines(path);
+        let env_kw =
+            crate::pkgrules::package_env_keywords(&cfg.package_env_file, &cfg.env_dir, &accept);
         let rules = crate::pkgrules::PkgRules::from_lines(
             &lines(&cfg.keywords_file),
             &lines(&cfg.unmask_file),
             &lines(&cfg.mask_file),
-        );
+        )
+        .with_env_keywords(&env_kw);
         Annotator {
             accept,
             rules,
@@ -256,12 +253,12 @@ impl Annotator {
 
     pub(crate) fn items(&self, items: &mut [eix::SearchItem]) {
         for i in items {
-            i.annotate(&self.accept, &self.rules, self.plan.as_ref());
+            i.annotate(&self.accept, &self.rules, self.plan.as_deref());
         }
     }
 
     pub(crate) fn detail(&self, d: &mut eix::Detail) {
-        d.annotate(&self.accept, &self.rules, self.plan.as_ref());
+        d.annotate(&self.accept, &self.rules, self.plan.as_deref());
     }
 
     pub(crate) fn arch(&self) -> &str {
