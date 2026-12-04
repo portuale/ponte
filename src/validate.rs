@@ -296,6 +296,8 @@ const UPDATE_OPTS: &[OptSpec] = &[
     opt("oneshot", Some('1'), Val::None),
     opt("usepkg", Some('k'), Val::None),
     opt("usepkgonly", Some('K'), Val::None),
+    opt("getbinpkg", Some('g'), Val::None),
+    opt("getbinpkgonly", Some('G'), Val::None),
     opt("buildpkg", Some('b'), Val::None),
     opt("verbose", Some('v'), Val::None),
     opt("quiet", Some('q'), Val::None),
@@ -651,6 +653,16 @@ mod tests {
 
     fn rejected(s: &str) -> InvalidArg {
         extra(s).expect_err(s)
+    }
+
+    #[test]
+    fn getbinpkg_forms_are_accepted() {
+        for ok in ["--getbinpkg", "-g", "--getbinpkgonly", "-G", "-gk"] {
+            assert!(extra(ok).is_ok(), "{ok} must be accepted");
+        }
+        // They take no value.
+        assert!(extra("--getbinpkg=y").is_err());
+        assert!(extra("--getbinpkgonly=y").is_err());
     }
 
     #[test]
