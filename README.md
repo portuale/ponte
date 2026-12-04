@@ -28,8 +28,10 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_EIX_CACHE` | `/var/cache/eix/portage.eix` | eix cache (409 + `run eix-update` hint when absent) |
 | `PONTE_WORLD_FILE` | `/var/lib/portage/world` | world file |
 | `PONTE_USE_FILE` | `/etc/portage/package.use` | package.use file |
-| `PONTE_KEYWORDS_FILE` | `/etc/portage/package.keywords` | package.keywords file |
-| `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file |
+| `PONTE_KEYWORDS_FILE` | `/etc/portage/package.accept_keywords` | package.accept_keywords file or directory |
+| `PONTE_MASK_FILE` | `/etc/portage/package.mask` | package.mask file or directory |
+| `PONTE_UNMASK_FILE` | `/etc/portage/package.unmask` | package.unmask file or directory |
+| `PONTE_MAKE_CONF` | `/etc/portage/make.conf` | make.conf file or `make.conf/` directory |
 | `PONTE_LOG_DIR` | `/var/log/portage` | Portage log dir: build logs `*.log` and `elog/<cat>/` (page `/logs`) |
 
 ## systemd

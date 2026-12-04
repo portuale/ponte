@@ -30,6 +30,8 @@ const KEYS: &[&str] = &[
     "PONTE_USE_FILE",
     "PONTE_KEYWORDS_FILE",
     "PONTE_MASK_FILE",
+    "PONTE_UNMASK_FILE",
+    "PONTE_MAKE_CONF",
     "PONTE_CONFIG_PROTECT",
     "PONTE_VDB_DIR",
     "PONTE_PORTAGE_DIR",
@@ -129,6 +131,19 @@ fi
         std::env::set_var("PONTE_JOB_DIR", dir.join("jobs").to_str().unwrap());
         std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
         std::env::set_var("PONTE_USE_FILE", dir.join("package.use").to_str().unwrap());
+        std::env::set_var(
+            "PONTE_KEYWORDS_FILE",
+            dir.join("package.accept_keywords").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "PONTE_MASK_FILE",
+            dir.join("package.mask").to_str().unwrap(),
+        );
+        std::env::set_var(
+            "PONTE_UNMASK_FILE",
+            dir.join("package.unmask").to_str().unwrap(),
+        );
+        std::env::set_var("PONTE_MAKE_CONF", dir.join("make.conf").to_str().unwrap());
         std::env::set_var("PONTE_CONFIG_PROTECT", dir.join("etc").to_str().unwrap());
         // Hermetic read-cache watcher: never look at the host's VDB.
         std::env::set_var("PONTE_VDB_DIR", dir.join("vdb").to_str().unwrap());
@@ -1109,6 +1124,115 @@ async fn config_use_add_list_and_remove_exact_line() {
     // Bad flag value is rejected.
     let r = post_form(&t.base, "/config/use", "atom=a%2Fb&value=x%3By").await;
     assert_eq!(r.status, 422);
+}
+
+#[tokio::test]
+async fn config_keywords_tab_reads_file_and_directory() {
+    let t = setup().await;
+    let path = t.dir.join("package.accept_keywords");
+    // Missing path: a clear message, never an error.
+    let r = get(&t.base, "/config?s=keywords").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("file non presente"), "{}", r.body);
+    // Plain file: atom and keywords are split, comments skipped.
+    std::fs::write(
+        &path,
+        "# comment\napp-editors/vim ~amd64\ndev-lang/rust ~amd64\n",
+    )
+    .unwrap();
+    let html = get(&t.base, "/config?s=keywords").await.body;
+    assert!(html.contains("app-editors/vim") && html.contains("~amd64"));
+    assert!(html.contains("package.accept_keywords"), "source file");
+    assert!(!html.contains("in arrivo"), "tab is implemented: {html}");
+    // Directory layout: every file is read, sorted, and labelled.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("00-base"), "sys-apps/portage ~amd64\n").unwrap();
+    std::fs::write(path.join("10-local"), "app-misc/tool **\n").unwrap();
+    let html = get(&t.base, "/config?s=keywords").await.body;
+    assert!(html.contains("package.accept_keywords/00-base"), "{html}");
+    assert!(html.contains("package.accept_keywords/10-local"), "{html}");
+    assert!(html.contains("sys-apps/portage") && html.contains("app-misc/tool"));
+}
+
+#[tokio::test]
+async fn config_mask_tab_shows_mask_and_unmask() {
+    let t = setup().await;
+    let r = get(&t.base, "/config?s=mask").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        r.body.matches("file non presente").count(),
+        2,
+        "both sections report the missing files: {}",
+        r.body
+    );
+    std::fs::write(t.dir.join("package.mask"), ">=sys-apps/portage-3.0\n").unwrap();
+    std::fs::write(t.dir.join("package.unmask"), "sys-apps/portage\n").unwrap();
+    let html = get(&t.base, "/config?s=mask").await.body;
+    assert!(html.contains("package.mask") && html.contains("package.unmask"));
+    assert!(html.contains("sys-apps/portage-3.0"), "{html}");
+    assert!(html.contains("sys-apps/portage"));
+    assert!(!html.contains("file non presente"), "{html}");
+}
+
+#[tokio::test]
+async fn config_mask_tab_reads_directories() {
+    let t = setup().await;
+    for (name, line) in [
+        ("package.mask", "app-editors/vim\n"),
+        ("package.unmask", "app-editors/vim\n"),
+    ] {
+        let path = t.dir.join(name);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("00-base"), line).unwrap();
+        std::fs::write(path.join("10-local"), "dev-lang/rust\n").unwrap();
+    }
+    let html = get(&t.base, "/config?s=mask").await.body;
+    for label in [
+        "package.mask/00-base",
+        "package.mask/10-local",
+        "package.unmask/00-base",
+        "package.unmask/10-local",
+    ] {
+        assert!(html.contains(label), "missing {label}: {html}");
+    }
+}
+
+#[tokio::test]
+async fn config_make_conf_hides_secret_values() {
+    let t = setup().await;
+    let r = get(&t.base, "/config?s=make-conf").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("file non presente"), "{}", r.body);
+    std::fs::write(
+        t.dir.join("make.conf"),
+        "# comment\nCFLAGS=\"-O2 -pipe\"\nexport GENTOO_MIRRORS=https://example.invalid\nAPI_TOKEN=\"tok-123\"\nSECRET_KEY=abc\nPASSWORD= hunter2\nsource /etc/portage/make.conf.local\n",
+    )
+    .unwrap();
+    let html = get(&t.base, "/config?s=make-conf").await.body;
+    assert!(
+        html.contains("CFLAGS") && html.contains("-O2 -pipe"),
+        "{html}"
+    );
+    assert!(html.contains("GENTOO_MIRRORS") && html.contains("https://example.invalid"));
+    assert!(html.contains("API_TOKEN") && html.contains("SECRET_KEY") && html.contains("PASSWORD"));
+    assert_eq!(html.matches("••• nascosto").count(), 3, "{html}");
+    for secret in ["tok-123", "abc", "hunter2"] {
+        assert!(!html.contains(secret), "secret {secret} leaked: {html}");
+    }
+}
+
+#[tokio::test]
+async fn config_make_conf_reads_directory() {
+    let t = setup().await;
+    let dir = t.dir.join("make.conf");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("00-base.conf"), "CFLAGS=\"-O2\"\n").unwrap();
+    std::fs::write(dir.join("10-local.conf"), "MAKEOPTS=\"-j8\"\n").unwrap();
+    let html = get(&t.base, "/config?s=make-conf").await.body;
+    assert!(html.contains("make.conf/00-base.conf"), "{html}");
+    assert!(html.contains("make.conf/10-local.conf"), "{html}");
+    assert!(html.contains("CFLAGS") && html.contains("MAKEOPTS"));
 }
 
 #[tokio::test]

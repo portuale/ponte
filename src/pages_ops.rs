@@ -912,6 +912,9 @@ async fn queue_log(State(state): State<AppState>, Path(id): Path<String>) -> Res
 enum Section {
     World,
     Use,
+    Keywords,
+    Mask,
+    MakeConf,
     News,
     Files,
 }
@@ -920,6 +923,9 @@ impl Section {
     fn parse(s: Option<&str>) -> Self {
         match s {
             Some("use") => Self::Use,
+            Some("keywords") => Self::Keywords,
+            Some("mask") => Self::Mask,
+            Some("make-conf") => Self::MakeConf,
             Some("news") => Self::News,
             Some("files") => Self::Files,
             _ => Self::World,
@@ -937,6 +943,23 @@ struct UseRow {
     flags: String,
     file: String,
     removable: bool,
+}
+
+/// One `atom value…` line from `package.accept_keywords`, `package.mask`
+/// or `package.unmask`; read-only.
+struct ConfigLineRow {
+    atom: String,
+    value: String,
+    file: String,
+}
+
+/// One displayed `make.conf` variable; hidden values already carry the
+/// placeholder, so the raw secret never reaches the template.
+struct MakeConfRow {
+    name: String,
+    value: String,
+    file: String,
+    hidden: bool,
 }
 
 struct NewsRow {
@@ -964,6 +987,9 @@ struct ConfigPage {
     active: &'static str,
     world_on: bool,
     use_on: bool,
+    keywords_on: bool,
+    mask_on: bool,
+    make_conf_on: bool,
     news_on: bool,
     files_on: bool,
     news_count: usize,
@@ -974,6 +1000,22 @@ struct ConfigPage {
     use_rows: Vec<UseRow>,
     use_is_dir: bool,
     use_path: String,
+    keyword_rows: Vec<ConfigLineRow>,
+    keyword_is_dir: bool,
+    keyword_present: bool,
+    keyword_path: String,
+    mask_rows: Vec<ConfigLineRow>,
+    mask_is_dir: bool,
+    mask_present: bool,
+    mask_path: String,
+    unmask_rows: Vec<ConfigLineRow>,
+    unmask_is_dir: bool,
+    unmask_present: bool,
+    unmask_path: String,
+    make_conf_rows: Vec<MakeConfRow>,
+    make_conf_is_dir: bool,
+    make_conf_present: bool,
+    make_conf_path: String,
     news_available: bool,
     news: Vec<NewsRow>,
     cfg_files: Vec<CfgFile>,
@@ -1118,6 +1160,25 @@ fn read_package_lines(path: &FsPath) -> (Vec<(String, String)>, bool) {
     (out, is_dir)
 }
 
+/// `atom value…` view of [`read_package_lines`] output.
+fn config_line_rows(lines: Vec<(String, String)>) -> Vec<ConfigLineRow> {
+    lines
+        .into_iter()
+        .map(|(file, line)| {
+            let (atom, value) = match line.split_once(char::is_whitespace) {
+                Some((a, v)) => (a.to_owned(), v.trim().to_owned()),
+                None => (line, String::new()),
+            };
+            ConfigLineRow { atom, value, file }
+        })
+        .collect()
+}
+
+/// A missing path is shown as "file non presente" by the read-only tabs.
+fn path_present(path: &FsPath) -> bool {
+    std::fs::metadata(path).is_ok()
+}
+
 #[derive(Default)]
 struct Flash {
     ok: String,
@@ -1190,11 +1251,32 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
         })
         .collect();
 
+    let (keyword_lines, keyword_is_dir) = read_package_lines(&state.config.keywords_file);
+    let keyword_rows = config_line_rows(keyword_lines);
+    let (mask_lines, mask_is_dir) = read_package_lines(&state.config.mask_file);
+    let mask_rows = config_line_rows(mask_lines);
+    let (unmask_lines, unmask_is_dir) = read_package_lines(&state.config.unmask_file);
+    let unmask_rows = config_line_rows(unmask_lines);
+    let (make_conf_present, make_conf_vars) =
+        api::read_make_conf_vars(&state.config.make_conf).unwrap_or((false, Vec::new()));
+    let make_conf_rows = make_conf_vars
+        .into_iter()
+        .map(|v| MakeConfRow {
+            name: v.name,
+            value: v.value,
+            file: v.file,
+            hidden: v.hidden,
+        })
+        .collect();
+
     render_html(ConfigPage {
         title: "Configurazione",
         active: "config",
         world_on: section == Section::World,
         use_on: section == Section::Use,
+        keywords_on: section == Section::Keywords,
+        mask_on: section == Section::Mask,
+        make_conf_on: section == Section::MakeConf,
         news_on: section == Section::News,
         files_on: section == Section::Files,
         news_count: news.len(),
@@ -1205,6 +1287,22 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
         use_rows,
         use_is_dir,
         use_path: state.config.use_file.to_string_lossy().into_owned(),
+        keyword_rows,
+        keyword_is_dir,
+        keyword_present: path_present(&state.config.keywords_file),
+        keyword_path: state.config.keywords_file.to_string_lossy().into_owned(),
+        mask_rows,
+        mask_is_dir,
+        mask_present: path_present(&state.config.mask_file),
+        mask_path: state.config.mask_file.to_string_lossy().into_owned(),
+        unmask_rows,
+        unmask_is_dir,
+        unmask_present: path_present(&state.config.unmask_file),
+        unmask_path: state.config.unmask_file.to_string_lossy().into_owned(),
+        make_conf_rows,
+        make_conf_is_dir: state.config.make_conf.is_dir(),
+        make_conf_present,
+        make_conf_path: state.config.make_conf.to_string_lossy().into_owned(),
         news_available,
         news,
         cfg_files: if section == Section::Files {

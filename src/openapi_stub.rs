@@ -67,16 +67,22 @@ pub const OPENAPI_JSON: &str = r#"{
       "post": {"summary": "Atomic world-file add/remove (202 done { job_id })"}
     },
     "/api/v1/config/use": {
-      "get": {"summary": "Relevant package.use lines (?atom=): { atom, lines }"},
+      "get": {"summary": "Relevant package.use lines (?atom=): { atom, lines, present }"},
       "post": {"summary": "Append (or with remove=true delete) a package.use line (202 done { job_id }, descriptive argv, no spawn)"}
     },
     "/api/v1/config/keywords": {
-      "get": {"summary": "Relevant package.keywords lines (?atom=): { atom, lines }"},
-      "post": {"summary": "Append a package.keywords line (202 done { job_id }, descriptive argv, no spawn)"}
+      "get": {"summary": "Relevant package.accept_keywords lines (?atom=): { atom, lines, present }"},
+      "post": {"summary": "Append a package.accept_keywords line (202 done { job_id }, descriptive argv, no spawn)"}
     },
     "/api/v1/config/mask": {
-      "get": {"summary": "Relevant package.mask lines (?atom=): { atom, lines }"},
+      "get": {"summary": "Relevant package.mask lines (?atom=): { atom, lines, present }"},
       "post": {"summary": "Append a package.mask line (202 done { job_id }, descriptive argv, no spawn)"}
+    },
+    "/api/v1/config/unmask": {
+      "get": {"summary": "Relevant package.unmask lines (?atom=): { atom, lines, present }"}
+    },
+    "/api/v1/config/make-conf": {
+      "get": {"summary": "make.conf variables (file or make.conf/ directory): { path, present, variables: [{ name, value, file, hidden }] }; secret values are replaced with a placeholder"}
     },
     "/api/v1/jobs": {
       "get": {"summary": "All jobs, oldest first"}
@@ -131,7 +137,7 @@ pub const OPENAPI_JSON: &str = r#"{
       "get": {"summary": "Job header HTML with status, cancel/retry (?job=; polled while active)"}
     },
     "/config": {
-      "get": {"summary": "Configurazione page (?s=world|use|news|files)"}
+      "get": {"summary": "Configurazione page (?s=world|use|keywords|mask|make-conf|news|files)"}
     },
     "/config/world": {
       "post": {"summary": "Atomic world add/remove through the config API (form add= or remove=), re-renders the page"}

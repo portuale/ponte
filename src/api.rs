@@ -71,6 +71,8 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/config/mask",
             get(config_mask_get).post(config_mask),
         )
+        .route("/api/v1/config/unmask", get(config_unmask_get))
+        .route("/api/v1/config/make-conf", get(config_make_conf_get))
         .route("/api/v1/jobs", get(jobs_list))
         .route("/api/v1/jobs/{id}", get(job_get))
         .route("/api/v1/jobs/{id}/cancel", post(job_cancel))
@@ -717,7 +719,7 @@ async fn op_sync(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
 /// Rewrite `path` atomically (tmp file plus rename) so a crashed daemon
 /// never leaves a half-written config file. The tmp path appends a
 /// suffix (never `with_extension`, which would collapse `package.use`,
-/// `package.keywords`, and `package.mask` onto one tmp file).
+/// `package.accept_keywords`, and `package.mask` onto one tmp file).
 fn atomic_edit(path: &std::path::Path, apply: impl FnOnce(&str) -> String) -> Result<(), String> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -854,17 +856,19 @@ pub(crate) fn read_config_lines(
 }
 
 /// Shared `GET /api/v1/config/{use,keywords,mask}[?atom=]`: `{ atom,
-/// lines }`. A present `?atom=` goes through the atom allowlist (422).
+/// lines, present }`. A present `?atom=` goes through the atom allowlist
+/// (422). `present` distinguishes a missing file from an empty one.
 fn config_values_get(path: &std::path::Path, atom: Option<&str>) -> (StatusCode, Json<Value>) {
     if let Some(atom) = atom
         && let Err(e) = validate::validate_atom(atom)
     {
         return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY);
     }
+    let present = path.exists();
     match read_config_lines(path, atom) {
         Ok(lines) => (
             StatusCode::OK,
-            Json(json!({ "atom": atom, "lines": lines })),
+            Json(json!({ "atom": atom, "lines": lines, "present": present })),
         ),
         Err(message) => error(
             "config_unreadable",
@@ -885,7 +889,7 @@ async fn config_use_get(
     )
 }
 
-/// `GET /api/v1/config/keywords[?atom=]` → relevant `package.keywords` lines.
+/// `GET /api/v1/config/keywords[?atom=]` → relevant `package.accept_keywords` lines.
 async fn config_keywords_get(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
@@ -905,6 +909,196 @@ async fn config_mask_get(
         &state.config.mask_file,
         params.get("atom").map(String::as_str),
     )
+}
+
+/// `GET /api/v1/config/unmask[?atom=]` → relevant `package.unmask` lines.
+async fn config_unmask_get(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    config_values_get(
+        &state.config.unmask_file,
+        params.get("atom").map(String::as_str),
+    )
+}
+
+/// One `NAME=value` line from `make.conf` (or a file in a `make.conf/`
+/// directory). `hidden` is set for variable names that look like secrets;
+/// `value` already carries the placeholder, the original never leaves the
+/// read helper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MakeConfVar {
+    pub(crate) name: String,
+    pub(crate) value: String,
+    pub(crate) file: String,
+    pub(crate) hidden: bool,
+}
+
+/// Placeholder shown instead of a secret value.
+pub(crate) const HIDDEN_VALUE: &str = "••• nascosto";
+
+/// Variable-name words whose value must never be rendered. Matched per
+/// `_`-separated word, so `API_KEY` is hidden but `ACCEPT_KEYWORDS` is not.
+const SECRET_NAME_PARTS: &[&str] = &["PASSWORD", "PASSWD", "TOKEN", "SECRET", "KEY", "KEYS"];
+
+fn is_secret_var(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    upper.split('_').any(|w| SECRET_NAME_PARTS.contains(&w))
+        || upper.starts_with("PASSWORD")
+        || upper.ends_with("TOKEN")
+        || upper.ends_with("SECRET")
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::is_secret_var;
+
+    #[test]
+    fn secret_names_are_matched_per_word() {
+        for n in [
+            "API_KEY",
+            "GPG_KEY",
+            "PASSWORD",
+            "MY_TOKEN",
+            "SIGN_SECRET",
+            "KEY",
+        ] {
+            assert!(is_secret_var(n), "{n}");
+        }
+        for n in ["ACCEPT_KEYWORDS", "CFLAGS", "FEATURES", "KEYWORDS"] {
+            assert!(!is_secret_var(n), "{n}");
+        }
+    }
+}
+
+/// One shell-style assignment (`export NAME=value` accepted); quotes are
+/// stripped only when they wrap the whole value. Anything else is ignored.
+fn parse_make_conf_line(line: &str) -> Option<(String, String)> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let line = line.strip_prefix("export ").unwrap_or(line).trim_start();
+    let (name, value) = line.split_once('=')?;
+    let name = name.trim();
+    let mut chars = name.chars();
+    let first = chars.next()?;
+    if !(first.is_ascii_alphabetic() || first == '_')
+        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let value = value.trim();
+    let value = if let Some(inner) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+        inner
+    } else if let Some(inner) = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')) {
+        inner
+    } else {
+        value
+    };
+    Some((name.to_owned(), value.to_owned()))
+}
+
+/// Read `make.conf` assignments from a file or a directory of files. A
+/// missing path is `(false, [])`, never an error. Variables whose name
+/// contains PASSWORD/TOKEN/SECRET/KEY are returned with the hidden
+/// placeholder as `value`.
+pub(crate) fn read_make_conf_vars(
+    path: &std::path::Path,
+) -> Result<(bool, Vec<MakeConfVar>), String> {
+    let meta = match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((false, Vec::new())),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+        Ok(meta) => meta,
+    };
+    let is_dir = meta.is_dir();
+    let files: Vec<PathBuf> = if is_dir {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
+            .map_err(|e| format!("cannot list {}: {e}", path.display()))?
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                path.is_file().then_some(path)
+            })
+            .collect();
+        entries.sort();
+        entries
+    } else {
+        vec![path.to_path_buf()]
+    };
+    let root_label = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut vars = Vec::new();
+    for file in files {
+        let content = match std::fs::read_to_string(&file) {
+            Ok(content) => content,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+        };
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let label = if is_dir {
+            format!("{root_label}/{name}")
+        } else {
+            name
+        };
+        for line in content.lines() {
+            if vars.len() >= 500 {
+                break;
+            }
+            if let Some((name, raw_value)) = parse_make_conf_line(line) {
+                let hidden = is_secret_var(&name);
+                vars.push(MakeConfVar {
+                    name,
+                    value: if hidden {
+                        HIDDEN_VALUE.to_owned()
+                    } else {
+                        raw_value
+                    },
+                    file: label.clone(),
+                    hidden,
+                });
+            }
+        }
+    }
+    Ok((true, vars))
+}
+
+/// `GET /api/v1/config/make-conf` → `{ path, present, variables }`. Secret
+/// values are replaced before serialization, so they never reach the wire.
+async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let path = &state.config.make_conf;
+    match read_make_conf_vars(path) {
+        Ok((present, variables)) => {
+            let variables: Vec<Value> = variables
+                .into_iter()
+                .map(|v| {
+                    json!({
+                        "name": v.name,
+                        "value": v.value,
+                        "file": v.file,
+                        "hidden": v.hidden,
+                    })
+                })
+                .collect();
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "path": path.to_string_lossy(),
+                    "present": present,
+                    "variables": variables,
+                })),
+            )
+        }
+        Err(message) => error(
+            "config_unreadable",
+            message,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    }
 }
 
 /// `GET /api/v1/news`: unread GLEP 42 items. Backend: `eselect news list

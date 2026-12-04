@@ -34,10 +34,14 @@ pub struct Config {
     pub world_file: PathBuf,
     /// `package.use` file or directory (`/etc/portage/package.use`).
     pub use_file: PathBuf,
-    /// `package.keywords` file or directory.
+    /// `package.accept_keywords` file or directory.
     pub keywords_file: PathBuf,
     /// `package.mask` file or directory.
     pub mask_file: PathBuf,
+    /// `package.unmask` file or directory.
+    pub unmask_file: PathBuf,
+    /// `make.conf` file or directory (`/etc/portage/make.conf`).
+    pub make_conf: PathBuf,
     /// Portage log directory (`/var/log/portage`): build logs `*.log` and
     /// the `elog/<category>/` tree.
     pub log_dir: PathBuf,
@@ -74,8 +78,13 @@ impl Config {
             job_dir: env::var("PONTE_JOB_DIR").unwrap_or_else(|_| DEFAULT_JOB_DIR.to_owned()),
             world_file: path_or("PONTE_WORLD_FILE", "/var/lib/portage/world"),
             use_file: path_or("PONTE_USE_FILE", "/etc/portage/package.use"),
-            keywords_file: path_or("PONTE_KEYWORDS_FILE", "/etc/portage/package.keywords"),
+            keywords_file: path_or(
+                "PONTE_KEYWORDS_FILE",
+                "/etc/portage/package.accept_keywords",
+            ),
             mask_file: path_or("PONTE_MASK_FILE", "/etc/portage/package.mask"),
+            unmask_file: path_or("PONTE_UNMASK_FILE", "/etc/portage/package.unmask"),
+            make_conf: path_or("PONTE_MAKE_CONF", "/etc/portage/make.conf"),
             log_dir: path_or("PONTE_LOG_DIR", "/var/log/portage"),
         }
     }
@@ -110,6 +119,8 @@ mod tests {
         "PONTE_USE_FILE",
         "PONTE_KEYWORDS_FILE",
         "PONTE_MASK_FILE",
+        "PONTE_UNMASK_FILE",
+        "PONTE_MAKE_CONF",
         "PONTE_LOG_DIR",
     ];
 
@@ -166,9 +177,14 @@ mod tests {
         assert_eq!(cfg.use_file, PathBuf::from("/etc/portage/package.use"));
         assert_eq!(
             cfg.keywords_file,
-            PathBuf::from("/etc/portage/package.keywords")
+            PathBuf::from("/etc/portage/package.accept_keywords")
         );
         assert_eq!(cfg.mask_file, PathBuf::from("/etc/portage/package.mask"));
+        assert_eq!(
+            cfg.unmask_file,
+            PathBuf::from("/etc/portage/package.unmask")
+        );
+        assert_eq!(cfg.make_conf, PathBuf::from("/etc/portage/make.conf"));
         assert_eq!(cfg.log_dir, PathBuf::from("/var/log/portage"));
     }
 
@@ -198,16 +214,23 @@ mod tests {
             env::set_var("PONTE_SESTANTE_BIN", "/opt/sestante");
             env::set_var("PONTE_WORLD_FILE", "/tmp/world");
             env::set_var("PONTE_USE_FILE", "/tmp/package.use");
-            env::set_var("PONTE_KEYWORDS_FILE", "/tmp/package.keywords");
+            env::set_var("PONTE_KEYWORDS_FILE", "/tmp/package.accept_keywords");
             env::set_var("PONTE_MASK_FILE", "/tmp/package.mask");
+            env::set_var("PONTE_UNMASK_FILE", "/tmp/package.unmask");
+            env::set_var("PONTE_MAKE_CONF", "/tmp/make.conf");
             env::set_var("PONTE_LOG_DIR", "/tmp/logs");
         }
         let cfg = Config::from_env();
         assert_eq!(cfg.sestante_bin, "/opt/sestante");
         assert_eq!(cfg.world_file, PathBuf::from("/tmp/world"));
         assert_eq!(cfg.use_file, PathBuf::from("/tmp/package.use"));
-        assert_eq!(cfg.keywords_file, PathBuf::from("/tmp/package.keywords"));
+        assert_eq!(
+            cfg.keywords_file,
+            PathBuf::from("/tmp/package.accept_keywords")
+        );
         assert_eq!(cfg.mask_file, PathBuf::from("/tmp/package.mask"));
+        assert_eq!(cfg.unmask_file, PathBuf::from("/tmp/package.unmask"));
+        assert_eq!(cfg.make_conf, PathBuf::from("/tmp/make.conf"));
     }
 
     #[test]

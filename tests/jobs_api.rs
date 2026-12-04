@@ -40,6 +40,8 @@ const KEYS: &[&str] = &[
     "PONTE_USE_FILE",
     "PONTE_KEYWORDS_FILE",
     "PONTE_MASK_FILE",
+    "PONTE_UNMASK_FILE",
+    "PONTE_MAKE_CONF",
 ];
 
 struct TestApp {
@@ -124,6 +126,11 @@ fi
             "PONTE_MASK_FILE",
             dir.join("package.mask").to_str().unwrap(),
         );
+        std::env::set_var(
+            "PONTE_UNMASK_FILE",
+            dir.join("package.unmask").to_str().unwrap(),
+        );
+        std::env::set_var("PONTE_MAKE_CONF", dir.join("make.conf").to_str().unwrap());
     }
     let config = Config::from_env();
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);

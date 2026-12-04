@@ -44,6 +44,8 @@ const KEYS: &[&str] = &[
     "PONTE_USE_FILE",
     "PONTE_KEYWORDS_FILE",
     "PONTE_MASK_FILE",
+    "PONTE_UNMASK_FILE",
+    "PONTE_MAKE_CONF",
     "PATH",
 ];
 
@@ -172,6 +174,11 @@ fi
             "PONTE_MASK_FILE",
             dir.join("package.mask").to_str().unwrap(),
         );
+        std::env::set_var(
+            "PONTE_UNMASK_FILE",
+            dir.join("package.unmask").to_str().unwrap(),
+        );
+        std::env::set_var("PONTE_MAKE_CONF", dir.join("make.conf").to_str().unwrap());
         std::fs::write(dir.join("world"), "# test world\nsys-apps/portage\n").expect("world file");
         match news {
             // The stub shadows any system `eselect`; deterministic either way.
@@ -419,6 +426,46 @@ async fn config_keywords_and_mask_post() {
     .await;
     assert_eq!(status, 422);
     assert_eq!(body["error"]["code"], "invalid_value");
+}
+
+#[tokio::test]
+async fn config_unmask_and_make_conf_get() {
+    let t = setup(NewsStub::Absent).await;
+    // Missing files: 200 with `present: false`, never an error.
+    let (status, body) = get_json(&t.base, "/api/v1/config/unmask").await;
+    assert_eq!(status, 200, "unmask GET works: {body}");
+    assert_eq!(body["present"], false);
+    assert_eq!(body["lines"].as_array().unwrap().len(), 0);
+    let (status, body) = get_json(&t.base, "/api/v1/config/make-conf").await;
+    assert_eq!(status, 200, "make.conf GET works: {body}");
+    assert_eq!(body["present"], false);
+    assert_eq!(body["variables"].as_array().unwrap().len(), 0);
+
+    std::fs::write(t.dir.join("package.unmask"), "sys-apps/hello\n").unwrap();
+    std::fs::write(
+        t.dir.join("make.conf"),
+        "CFLAGS=\"-O2\"\nAPI_TOKEN=\"tok-123\"\n",
+    )
+    .unwrap();
+    let (status, body) = get_json(&t.base, "/api/v1/config/unmask?atom=sys-apps/hello").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["present"], true);
+    assert_eq!(body["lines"][0], "sys-apps/hello");
+    let (status, body) = get_json(&t.base, "/api/v1/config/make-conf").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["present"], true);
+    let variables = body["variables"].as_array().expect("variables array");
+    assert_eq!(variables.len(), 2);
+    assert_eq!(variables[0]["name"], "CFLAGS");
+    assert_eq!(variables[0]["value"], "-O2");
+    assert_eq!(variables[0]["hidden"], false);
+    assert_eq!(variables[1]["name"], "API_TOKEN");
+    assert_eq!(variables[1]["value"], "••• nascosto");
+    assert_eq!(variables[1]["hidden"], true);
+    assert!(
+        !body.to_string().contains("tok-123"),
+        "secret leaked: {body}"
+    );
 }
 
 #[tokio::test]

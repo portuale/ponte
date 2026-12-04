@@ -5,12 +5,12 @@
 <h1>Configurazione</h1>
 <a class="ops-sub{% if world_on %} on{% endif %}" href="/config?s=world">World</a>
 <a class="ops-sub{% if use_on %} on{% endif %}" href="/config?s=use">USE per pacchetto</a>
-<span class="ops-sub off" aria-disabled="true">Keyword accettate <span class="ops-soon">in arrivo</span></span>
-<span class="ops-sub off" aria-disabled="true">Mask / unmask <span class="ops-soon">in arrivo</span></span>
+<a class="ops-sub{% if keywords_on %} on{% endif %}" href="/config?s=keywords">Keyword accettate</a>
+<a class="ops-sub{% if mask_on %} on{% endif %}" href="/config?s=mask">Mask / unmask</a>
 <a class="ops-sub{% if news_on %} on{% endif %}" href="/config?s=news">News{% if news_count > 0 %} <span class="ops-n">{{ news_count }}</span>{% endif %}</a>
 <a class="ops-sub{% if files_on %} on{% endif %}" href="/config?s=files">File da aggiornare{% if files_count > 0 %} <span class="ops-n">{{ files_count }}</span>{% endif %}</a>
-<span class="ops-sub off" aria-disabled="true">make.conf e profilo <span class="ops-soon">sola lettura</span></span>
-<p class="muted ops-config-note">Qui si aggiunge e si toglie una riga alla volta (modifica atomica del file, registrata come job). Scritture sotto /etc/portage fuori da questi casi passeranno da portuale-agent.</p>
+<a class="ops-sub{% if make_conf_on %} on{% endif %}" href="/config?s=make-conf">make.conf</a>
+<p class="muted ops-config-note">World e USE per pacchetto si modificano una riga alla volta (modifica atomica del file, registrata come job). Keyword, Mask e make.conf sono in sola lettura; le altre scritture sotto /etc/portage passeranno da portuale-agent.</p>
 </nav>
 
 <div class="ops-config-main">
@@ -77,6 +77,93 @@
 </tbody>
 </table>
 </div>
+</section>
+{% endif %}
+
+{% if keywords_on %}
+<section class="plain" aria-label="Keyword accettate">
+<h2>Keyword accettate</h2>
+<p class="muted">Righe di <span class="mono">{{ keyword_path }}</span>, in sola lettura.</p>
+{% if keyword_present %}
+{% if keyword_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+<div class="card">
+<table class="pkg">
+<thead><tr><th>Atomo</th><th>Keyword</th><th>File</th></tr></thead>
+<tbody>
+{% if keyword_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna riga.</td></tr>{% endif %}
+{% for k in keyword_rows %}
+<tr><td class="mono">{{ k.atom }}</td><td class="mono">{{ k.value }}</td><td class="mono muted">{{ k.file }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p class="ops-empty">file non presente: <span class="mono">{{ keyword_path }}</span>.</p>
+{% endif %}
+</section>
+{% endif %}
+
+{% if mask_on %}
+<section class="plain" aria-label="Mask e unmask">
+<h2>Mask e unmask</h2>
+<p class="muted">Righe di <span class="mono">{{ mask_path }}</span> e <span class="mono">{{ unmask_path }}</span>, in sola lettura.</p>
+<h3>package.mask</h3>
+{% if mask_present %}
+{% if mask_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+<div class="card">
+<table class="pkg">
+<thead><tr><th>Atomo</th><th>Versione / nota</th><th>File</th></tr></thead>
+<tbody>
+{% if mask_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna riga.</td></tr>{% endif %}
+{% for m in mask_rows %}
+<tr><td class="mono">{{ m.atom }}</td><td class="mono">{{ m.value }}</td><td class="mono muted">{{ m.file }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p class="ops-empty">file non presente: <span class="mono">{{ mask_path }}</span>.</p>
+{% endif %}
+<h3>package.unmask</h3>
+{% if unmask_present %}
+{% if unmask_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+<div class="card">
+<table class="pkg">
+<thead><tr><th>Atomo</th><th>Versione / nota</th><th>File</th></tr></thead>
+<tbody>
+{% if unmask_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna riga.</td></tr>{% endif %}
+{% for m in unmask_rows %}
+<tr><td class="mono">{{ m.atom }}</td><td class="mono">{{ m.value }}</td><td class="mono muted">{{ m.file }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p class="ops-empty">file non presente: <span class="mono">{{ unmask_path }}</span>.</p>
+{% endif %}
+</section>
+{% endif %}
+
+{% if make_conf_on %}
+<section class="plain" aria-label="make.conf">
+<h2>make.conf</h2>
+<p class="muted">Variabili di <span class="mono">{{ make_conf_path }}</span>, in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti.</p>
+{% if make_conf_present %}
+{% if make_conf_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+<div class="card">
+<table class="pkg">
+<thead><tr><th>Variabile</th><th>Valore</th><th>File</th></tr></thead>
+<tbody>
+{% if make_conf_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna variabile.</td></tr>{% endif %}
+{% for v in make_conf_rows %}
+<tr><td class="mono">{{ v.name }}</td><td class="mono{% if v.hidden %} muted{% endif %}">{{ v.value }}</td><td class="mono muted">{{ v.file }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p class="ops-empty">file non presente: <span class="mono">{{ make_conf_path }}</span>.</p>
+{% endif %}
 </section>
 {% endif %}
 
