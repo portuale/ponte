@@ -146,6 +146,42 @@ pub fn abort_reason(stdout: &str) -> Option<String> {
     })
 }
 
+/// What the catalog badges need from a plan (backlog P25): the packages
+/// the plan upgrades and whether the plan is complete (resolver not aborted).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanIndex {
+    upgrades: std::collections::HashSet<String>,
+    complete: bool,
+}
+
+impl PlanIndex {
+    /// `None` when `stdout` is not a plan document.
+    pub fn from_stdout(stdout: &str) -> Option<Self> {
+        let entries = parse_entries(stdout).ok()?;
+        Some(Self {
+            upgrades: entries
+                .iter()
+                .filter(|e| e.outcome == "upgrade")
+                .map(|e| format!("{}/{}", e.category, e.package))
+                .collect(),
+            // Output with log lines around the JSON cannot vouch for completeness.
+            complete: serde_json::from_str::<serde_json::Value>(stdout.trim()).is_ok()
+                && abort_reason(stdout).is_none(),
+        })
+    }
+
+    /// `Some(true)` when the plan upgrades `cp`; `Some(false)` when it does
+    /// not and the plan is complete (so the absence means something);
+    /// `None` when an aborted plan cannot tell.
+    pub fn verdict(&self, cp: &str) -> Option<bool> {
+        if self.upgrades.contains(cp) {
+            Some(true)
+        } else {
+            self.complete.then_some(false)
+        }
+    }
+}
+
 /// Number of `slot_conflicts` the resolver reported.
 pub fn slot_conflicts(stdout: &str) -> usize {
     slot_conflict_list(stdout).len()

@@ -17,6 +17,7 @@ pub mod jobs;
 pub mod logs;
 pub mod openapi_stub;
 pub mod pages_ops;
+pub mod pkgrules;
 pub mod pretend;
 pub mod profile;
 pub mod progress;

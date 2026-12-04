@@ -1,6 +1,6 @@
 # P25 — Badge «Aggiornabile»: keyword e unmask per pacchetto
 
-Status: open
+Status: DONE 2026-12-04 (branch main). Residui in P28 (`LLM/backlog-P28.md`).
 
 ## Cosa manca
 

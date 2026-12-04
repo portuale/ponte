@@ -15,7 +15,7 @@ pub const OPENAPI_JSON: &str = r#"{
     },
     "/api/v1/packages/search": {
       "get": {
-        "summary": "Search packages via the eix cache",
+        "summary": "Search packages via the eix cache; items carry upgrades[] / upgradable (per slot, with package.accept_keywords/unmask/mask applied) and, only when a fresh default update plan is cached, in_plan (bool) for upgradable items",
         "parameters": [
           {"name": "q", "in": "query", "required": true, "schema": {"type": "string"}},
           {"name": "installed_only", "in": "query", "schema": {"type": "boolean", "default": false}},
@@ -24,7 +24,7 @@ pub const OPENAPI_JSON: &str = r#"{
       }
     },
     "/api/v1/packages/{cat}/{pkg}": {
-      "get": {"summary": "Package detail from eix --exact plus installed version"}
+      "get": {"summary": "Package detail from eix --exact plus installed version; upgrades[] / upgradable / in_plan as in search"}
     },
     "/api/v1/installed": {
       "get": {"summary": "Installed packages from eix --installed: [{ cp, version, slot, repo, use }]; slot/repo are null (eix --json carries none), use is []"}

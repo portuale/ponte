@@ -125,6 +125,53 @@ pub(crate) async fn host_accept(state: &AppState) -> eix::Accept {
     ACCEPT.get_or_init(|| eix::Accept { arch, testing }).clone()
 }
 
+/// Everything the «Aggiornabile» badge needs besides the eix data (backlog
+/// P25), gathered once per request: host keywords, the per-package rule
+/// files and, only if already cached and fresh, the default update plan.
+pub(crate) struct Annotator {
+    accept: eix::Accept,
+    rules: crate::pkgrules::PkgRules,
+    plan: Option<crate::pretend::PlanIndex>,
+}
+
+impl Annotator {
+    pub(crate) async fn load(state: &AppState) -> Self {
+        let accept = host_accept(state).await;
+        let cfg = &state.config;
+        let lines = |path: &std::path::Path| {
+            crate::pages_ops::read_package_lines_max(path, usize::MAX)
+                .0
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect::<Vec<_>>()
+        };
+        let rules = crate::pkgrules::PkgRules::from_lines(
+            &lines(&cfg.keywords_file),
+            &lines(&cfg.unmask_file),
+            &lines(&cfg.mask_file),
+        );
+        Annotator {
+            accept,
+            rules,
+            plan: crate::pages_ops::fresh_plan_index(state),
+        }
+    }
+
+    pub(crate) fn items(&self, items: &mut [eix::SearchItem]) {
+        for i in items {
+            i.annotate(&self.accept, &self.rules, self.plan.as_ref());
+        }
+    }
+
+    pub(crate) fn detail(&self, d: &mut eix::Detail) {
+        d.annotate(&self.accept, &self.rules, self.plan.as_ref());
+    }
+
+    pub(crate) fn arch(&self) -> &str {
+        &self.accept.arch
+    }
+}
+
 /// Rust/kernel machine name → Gentoo keyword arch.
 fn arch_from_machine(machine: &str) -> &str {
     match machine {
@@ -345,11 +392,11 @@ pub(crate) async fn package_page(
                 .collect();
         }
     }
-    let accept = host_accept(&state).await;
+    let annot = Annotator::load(&state).await;
     match load_versions(&state, &cp).await {
         Ok((mut d, versions)) => {
-            d.annotate(&accept);
-            page.upgrade_title = eix::describe_upgrades(&d.upgrades);
+            annot.detail(&mut d);
+            page.upgrade_title = eix::upgrade_title(&d.upgrades, d.in_plan);
             page.description = d.description.unwrap_or_default();
             page.homepage = d.homepage.unwrap_or_default();
             page.license = d.license.unwrap_or_default();
@@ -360,8 +407,8 @@ pub(crate) async fn package_page(
                 .find(|v| !v.masked)
                 .map(|v| v.version.clone())
                 .unwrap_or_default();
-            let arch = accept.arch.as_str();
-            page.arch = accept.arch.clone();
+            let arch = annot.arch();
+            page.arch = arch.to_owned();
             page.versions = versions
                 .into_iter()
                 .map(|v| VerRow {

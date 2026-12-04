@@ -217,8 +217,9 @@ async fn search(
         items.retain(|item| !item.installed.is_empty());
     }
     items.truncate(limit);
-    let accept = crate::catalog::host_accept(&state).await;
-    items.iter_mut().for_each(|i| i.annotate(&accept));
+    crate::catalog::Annotator::load(&state)
+        .await
+        .items(&mut items);
     (
         StatusCode::OK,
         Json(json!({ "items": items, "count": items.len() })),
@@ -247,7 +248,7 @@ async fn detail(
     }
     match eix::parse_detail(&out.stdout, &cp) {
         Ok(mut d) => {
-            d.annotate(&crate::catalog::host_accept(&state).await);
+            crate::catalog::Annotator::load(&state).await.detail(&mut d);
             (
                 StatusCode::OK,
                 Json(serde_json::to_value(d).unwrap_or(Value::Null)),

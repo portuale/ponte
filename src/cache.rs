@@ -248,6 +248,18 @@ impl ReadCache {
         }
     }
 
+    /// The value for `argv` only when it is fresh (computed after the last
+    /// invalidation, nothing recomputing it). Never starts a computation and
+    /// never waits: for decorations that must cost nothing (backlog P25).
+    pub fn peek_fresh(&self, ns: &str, argv: &[String]) -> Option<Arc<Computed>> {
+        let view = self.view(ns, &key_of(argv));
+        if view.fresh && !view.other_argv {
+            view.value
+        } else {
+            None
+        }
+    }
+
     /// Look `argv` up in namespace `ns`, starting a background computation
     /// when there is no value, the value predates an invalidation, or
     /// `force` is set. Never blocks on an existing value; with no value for

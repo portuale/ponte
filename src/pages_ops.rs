@@ -350,6 +350,16 @@ fn plan_from_result(result: &cache::ReadResult) -> Result<Plan, String> {
     }
 }
 
+/// Index of the *fresh* default plan for the catalog badges (backlog P25),
+/// or `None` when the cache is cold, obsolete, being recomputed or failed:
+/// never starts a computation.
+pub(crate) fn fresh_plan_index(state: &AppState) -> Option<pretend::PlanIndex> {
+    let argv = plan_argv(state, &plan_tail(&UpdateOpts::default()));
+    let value = state.cache.peek_fresh(PLAN_NS, &argv)?;
+    let out = value.result.as_ref().ok()?;
+    pretend::PlanIndex::from_stdout(&out.stdout)
+}
+
 /// Compute the first plan in the background at startup so the first visit
 /// of `/updates` already finds a value.
 pub fn warm_default_plan(state: &AppState) {
@@ -1171,6 +1181,12 @@ async fn load_cfg_files(limit_diffs: bool) -> Vec<CfgFile> {
 /// Meaningful lines of a `package.*` file or directory with the file each
 /// comes from; blank lines and `#` comments skipped.
 fn read_package_lines(path: &FsPath) -> (Vec<(String, String)>, bool) {
+    read_package_lines_max(path, 500)
+}
+
+/// [`read_package_lines`] with an explicit cap on the number of lines
+/// (the per-package rules of backlog P25 want them all).
+pub(crate) fn read_package_lines_max(path: &FsPath, max: usize) -> (Vec<(String, String)>, bool) {
     let is_dir = path.is_dir();
     let files: Vec<PathBuf> = if is_dir {
         let mut v: Vec<PathBuf> = std::fs::read_dir(path)
@@ -1204,7 +1220,7 @@ fn read_package_lines(path: &FsPath) -> (Vec<(String, String)>, bool) {
         };
         let content = std::fs::read_to_string(&file).unwrap_or_default();
         for line in content.lines().map(str::trim) {
-            if !line.is_empty() && !line.starts_with('#') && out.len() < 500 {
+            if !line.is_empty() && !line.starts_with('#') && out.len() < max {
                 out.push((label.clone(), line.to_owned()));
             }
         }

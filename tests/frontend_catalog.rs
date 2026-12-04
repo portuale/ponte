@@ -15,6 +15,9 @@ const EIX: &str = r#"{"category":"app-shells","name":"bash","description":"Bourn
 const EIX_TESTING: &str = r#"{"category":"app-misc","name":"edge","description":"Edge","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false},{"version":"1.2","slot":"0","keywords":"amd64","repo":"gentoo","masked":true}],"installed":[{"version":"1.0","slot":"0"}]}"#;
 const EIX_SLOTS: &str = r#"{"category":"dev-lang","name":"ruby","description":"Ruby","versions":[{"version":"3.2.1","slot":"3.2","keywords":"amd64","repo":"gentoo","masked":false},{"version":"3.2.2","slot":"3.2","keywords":"amd64","repo":"gentoo","masked":false},{"version":"3.3.0","slot":"3.3","keywords":"amd64","repo":"gentoo","masked":false}],"installed":[{"version":"3.2.1","slot":"3.2"},{"version":"3.3.0","slot":"3.3"}]}"#;
 const EIX_PY: &str = r#"{"category":"dev-lang","name":"python","description":"Python","homepage":"https://example.org/py","licenses":"PSF","versions":[{"version":"3.11.9","slot":"3.11","keywords":"amd64","repo":"gentoo","masked":false},{"version":"3.12.4","slot":"3.12","keywords":"amd64","repo":"guru","masked":false}],"installed":[{"version":"3.11.9","slot":"3.11"},{"version":"3.12.4","slot":"3.12"}]}"#;
+const EIX_KW: &str = r#"{"category":"app-misc","name":"kwtest","description":"K","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"~amd64","repo":"gentoo","masked":false}],"installed":[{"version":"1.0","slot":"0"}]}"#;
+const EIX_UNMASK: &str = r#"{"category":"app-misc","name":"unmtest","description":"U","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":true}],"installed":[{"version":"1.0","slot":"0"}]}"#;
+const EIX_MASK: &str = r#"{"category":"app-misc","name":"msktest","description":"M","versions":[{"version":"1.0","slot":"0","keywords":"amd64","repo":"gentoo","masked":false},{"version":"1.1","slot":"0","keywords":"amd64","repo":"gentoo","masked":false}],"installed":[{"version":"1.0","slot":"0"}]}"#;
 const PRETEND: &str = r#"{"entries":[{"category":"app-shells","package":"bash","outcome":"upgrade","version":"5.2","from_version":"5.1"}]}"#;
 
 struct Dirs {
@@ -29,6 +32,12 @@ fn dirs() -> &'static Dirs {
         std::fs::write(dir.join("portage.eix"), "x").unwrap();
         std::fs::write(dir.join("eix.json"), format!("{EIX}\n{EIX_PY}\n")).unwrap();
         std::fs::write(dir.join("edge.json"), format!("{EIX_TESTING}\n")).unwrap();
+        for (f, d) in [("kwtest", EIX_KW), ("unmtest", EIX_UNMASK), ("msktest", EIX_MASK)] {
+            std::fs::write(dir.join(format!("{f}.json")), format!("{d}\n")).unwrap();
+        }
+        std::fs::write(dir.join("package.keywords"), "# test\napp-misc/kwtest\n").unwrap();
+        std::fs::write(dir.join("package.unmask"), "=app-misc/unmtest-1.1\n").unwrap();
+        std::fs::write(dir.join("package.mask"), ">=app-misc/msktest-1.1\n").unwrap();
         std::fs::write(dir.join("ruby.json"), format!("{EIX_SLOTS}\n")).unwrap();
         std::fs::write(dir.join("pretend.json"), format!("{PRETEND}\n")).unwrap();
         std::fs::write(dir.join("world"), "app-shells/bash\n").unwrap();
@@ -44,7 +53,7 @@ fn dirs() -> &'static Dirs {
             std::fs::write(
                 &p,
                 format!(
-                    "#!/bin/sh\ncase \"$1\" in\n qlist) cat '{d}/qlist.txt';;\n qlop) cat '{d}/qlop.txt';;\n eix) case \"$*\" in *edge*) cat '{d}/edge.json';; *ruby*) cat '{d}/ruby.json';; *) cat '{f}';; esac;;\n portageq) case \"$3\" in ARCH) echo amd64;; ACCEPT_KEYWORDS) echo amd64;; *) cat '{f}';; esac;;\n *) cat '{f}';;\nesac\n",
+                    "#!/bin/sh\ncase \"$1\" in\n qlist) cat '{d}/qlist.txt';;\n qlop) cat '{d}/qlop.txt';;\n eix) case \"$*\" in *edge*) cat '{d}/edge.json';; *kwtest*) cat '{d}/kwtest.json';; *unmtest*) cat '{d}/unmtest.json';; *msktest*) cat '{d}/msktest.json';; *ruby*) cat '{d}/ruby.json';; *) cat '{f}';; esac;;\n portageq) case \"$3\" in ARCH) echo amd64;; ACCEPT_KEYWORDS) echo amd64;; *) cat '{f}';; esac;;\n *) cat '{f}';;\nesac\n",
                     f = dir.join(data).display(),
                     d = dir.display()
                 ),
@@ -221,4 +230,46 @@ async fn upgradable_badge_follows_slots_masks_and_keywords() {
     assert!(p.contains("Aggiornabile"), "{p}");
     let (_, p) = get(&h, "/packages/app-misc/edge").await;
     assert!(!p.contains("Aggiornabile"), "{p}");
+}
+
+#[tokio::test]
+async fn per_package_rules_change_the_badge() {
+    let h = boot().await;
+    // package.accept_keywords line: ~amd64 version accepted on a stable host.
+    let (_, html) = get(&h, "/fragments/search-rows?q=kwtest").await;
+    assert!(html.contains("title=\"slot 0: 1.0 → 1.1\""), "{html}");
+    // package.unmask: the masked 1.1 becomes visible.
+    let (_, html) = get(&h, "/fragments/search-rows?q=unmtest").await;
+    assert!(html.contains("title=\"slot 0: 1.0 → 1.1\""), "{html}");
+    // package.mask: the visible 1.1 is hidden.
+    let (_, html) = get(&h, "/fragments/search-rows?q=msktest").await;
+    assert!(!html.contains("Aggiornabile"), "{html}");
+    // Same answer from the package page and the JSON API.
+    let (_, p) = get(&h, "/packages/app-misc/kwtest").await;
+    assert!(p.contains("Aggiornabile"), "{p}");
+    let (_, j) = get(&h, "/api/v1/packages/search?q=kwtest").await;
+    assert!(
+        j.contains("\"upgradable\":true") && !j.contains("in_plan"),
+        "{j}"
+    );
+}
+
+#[tokio::test]
+async fn fresh_plan_confirms_or_questions_the_badge() {
+    let h = boot().await;
+    // Cold plan cache: no note, titles unchanged.
+    let (_, html) = get(&h, "/fragments/search-rows?q=ruby").await;
+    assert!(html.contains("title=\"slot 3.2: 3.2.1 → 3.2.2\""), "{html}");
+    // Visiting /updates computes the default plan (only bash is upgraded).
+    let (_, u) = get(&h, "/updates").await;
+    assert!(u.contains("app-shells"), "{u}");
+    let (_, html) = get(&h, "/fragments/search-rows?q=ruby").await;
+    assert!(
+        html.contains("(non nel piano corrente: bloccato o escluso)"),
+        "{html}"
+    );
+    let (_, html) = get(&h, "/discover?q=bash").await;
+    assert!(html.contains("(nel piano di aggiornamento)"), "{html}");
+    let (_, j) = get(&h, "/api/v1/packages/search?q=ruby").await;
+    assert!(j.contains("\"in_plan\":false"), "{j}");
 }

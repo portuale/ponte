@@ -10,9 +10,13 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
+use crate::pkgrules::{Applicable, PkgRules};
+use crate::pretend::PlanIndex;
+
 /// Keyword acceptance of this host: its `ARCH` and whether `ACCEPT_KEYWORDS`
-/// contains `~ARCH` (testing). Per-package `package.accept_keywords` and
-/// `package.unmask` are not considered (see backlog P25).
+/// contains `~ARCH` (testing). Per-package rules (`package.accept_keywords`,
+/// `package.unmask`, `package.mask`) are applied on top, see
+/// [`crate::pkgrules`] (backlog P25).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Accept {
     pub arch: String,
@@ -42,6 +46,18 @@ pub fn describe_upgrades(upgrades: &[SlotUpgrade]) -> String {
         .map(SlotUpgrade::describe)
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// `title` text of the badge: the upgrades plus, when a fresh update plan
+/// is known, whether it agrees (`in_plan`, see [`crate::pretend::PlanIndex`]).
+pub fn upgrade_title(upgrades: &[SlotUpgrade], in_plan: Option<bool>) -> String {
+    let text = describe_upgrades(upgrades);
+    match in_plan {
+        _ if text.is_empty() => text,
+        Some(true) => format!("{text} (nel piano di aggiornamento)"),
+        Some(false) => format!("{text} (non nel piano corrente: bloccato o escluso)"),
+        None => text,
+    }
 }
 
 /// Split a Gentoo version into its PMS parts and compare (numeric
@@ -141,13 +157,14 @@ fn base_slot(slot: &str) -> &str {
 }
 
 /// Per installed slot, the best visible (not masked, keyword accepted by
-/// `accept`) version of the same slot newer than the installed one.
+/// `accept` and the package's `rules`) version of the same slot newer than the installed one.
 /// `installed` is `(version, slot)`; an unknown slot is looked up from the
 /// available version with the same string, else every slot is considered.
 pub fn slot_upgrades(
     available: &[VersionInfo],
     installed: &[(String, String)],
     accept: &Accept,
+    rules: &Applicable<'_>,
 ) -> Vec<SlotUpgrade> {
     let mut by_slot: Vec<(String, String)> = Vec::new();
     for (ver, slot) in installed {
@@ -175,7 +192,7 @@ pub fn slot_upgrades(
             let to = available
                 .iter()
                 .filter(|a| slot.is_empty() || base_slot(&a.slot) == slot)
-                .filter(|a| !a.masked && keyword_accepted(&a.keywords, accept))
+                .filter(|a| rules.visible(a) && rules.keyword_ok(a, accept))
                 .map(|a| a.version.as_str())
                 .max_by(|x, y| vercmp(x, y))?;
             (vercmp(to, &from) == Ordering::Greater).then(|| SlotUpgrade {
@@ -185,15 +202,6 @@ pub fn slot_upgrades(
             })
         })
         .collect()
-}
-
-/// Stable for the arch, or `~arch` when the host accepts testing.
-fn keyword_accepted(keywords: &str, accept: &Accept) -> bool {
-    match crate::catalog::keyword_status(keywords, &accept.arch).0 {
-        "st" => true,
-        "te" => accept.testing,
-        _ => false,
-    }
 }
 
 /// One search hit served by `GET /api/v1/packages/search`.
@@ -215,6 +223,10 @@ pub struct SearchItem {
     /// `upgrades` is not empty.
     #[serde(default)]
     pub upgradable: bool,
+    /// Only for upgradable packages and only when a fresh complete update
+    /// plan is cached: whether the plan upgrades the package (backlog P25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_plan: Option<bool>,
     #[serde(skip)]
     avail: Vec<VersionInfo>,
     #[serde(skip)]
@@ -222,11 +234,19 @@ pub struct SearchItem {
 }
 
 impl SearchItem {
-    /// Compute `upgrades`/`upgradable` for this host.
-    pub fn annotate(&mut self, accept: &Accept) {
-        self.upgrades = slot_upgrades(&self.avail, &self.inst, accept);
+    /// Compute `upgrades`/`upgradable` for this host and its per-package
+    /// rules; `plan` (fresh default plan, if any) fills `in_plan`.
+    pub fn annotate(&mut self, accept: &Accept, rules: &PkgRules, plan: Option<&PlanIndex>) {
+        let ap = rules.for_cp(&self.category, &self.package);
+        self.upgrades = slot_upgrades(&self.avail, &self.inst, accept, &ap);
         self.upgradable = !self.upgrades.is_empty();
+        self.in_plan = plan_verdict(self.upgradable, plan, &self.category, &self.package);
     }
+}
+
+fn plan_verdict(upgradable: bool, plan: Option<&PlanIndex>, cat: &str, pkg: &str) -> Option<bool> {
+    plan.filter(|_| upgradable)
+        .and_then(|p| p.verdict(&format!("{cat}/{pkg}")))
 }
 
 /// Detail served by `GET /api/v1/packages/{cat}/{pkg}`: the subset of the
@@ -250,6 +270,9 @@ pub struct Detail {
     pub upgrades: Vec<SlotUpgrade>,
     #[serde(default)]
     pub upgradable: bool,
+    /// See [`SearchItem::in_plan`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_plan: Option<bool>,
     #[serde(skip)]
     avail: Vec<VersionInfo>,
     #[serde(skip)]
@@ -257,10 +280,13 @@ pub struct Detail {
 }
 
 impl Detail {
-    /// Compute `upgrades`/`upgradable` for this host.
-    pub fn annotate(&mut self, accept: &Accept) {
-        self.upgrades = slot_upgrades(&self.avail, &self.inst, accept);
+    /// See [`SearchItem::annotate`].
+    pub fn annotate(&mut self, accept: &Accept, rules: &PkgRules, plan: Option<&PlanIndex>) {
+        let (cat, pkg) = self.cp.split_once('/').unwrap_or(("", &self.cp));
+        let ap = rules.for_cp(cat, pkg);
+        self.upgrades = slot_upgrades(&self.avail, &self.inst, accept, &ap);
         self.upgradable = !self.upgrades.is_empty();
+        self.in_plan = plan_verdict(self.upgradable, plan, cat, pkg);
     }
 }
 
@@ -325,6 +351,7 @@ fn hit_item(raw: RawHit) -> SearchItem {
             .collect(),
         upgrades: Vec::new(),
         upgradable: false,
+        in_plan: None,
         category: raw.category,
         package: raw.name,
         versions: raw.versions.into_iter().map(|v| v.version).collect(),
@@ -367,6 +394,7 @@ pub fn parse_detail(stdout: &str, cp: &str) -> Result<Detail, String> {
             .collect(),
         upgrades: Vec::new(),
         upgradable: false,
+        in_plan: None,
         cp: cp.to_owned(),
         available_versions: raw.versions.into_iter().map(|v| v.version).collect(),
         installed_version: raw.installed.into_iter().next().map(|v| v.version),
@@ -491,6 +519,10 @@ mod tests {
         }
     }
 
+    fn none() -> Applicable<'static> {
+        Applicable::default()
+    }
+
     #[test]
     fn vercmp_follows_pms() {
         use std::cmp::Ordering::{Equal, Greater, Less};
@@ -520,6 +552,7 @@ mod tests {
             &avail,
             &[inst("3.11.8", "3.11"), inst("3.12.4", "3.12")],
             &stable(),
+            &none(),
         );
         assert_eq!(
             up,
@@ -531,7 +564,7 @@ mod tests {
         );
         assert_eq!(describe_upgrades(&up), "slot 3.11: 3.11.8 → 3.11.9");
         // A newer version in another (uninstalled) slot is not an upgrade.
-        assert!(slot_upgrades(&avail, &[inst("3.12.4", "3.12")], &stable()).is_empty());
+        assert!(slot_upgrades(&avail, &[inst("3.12.4", "3.12")], &stable(), &none()).is_empty());
     }
 
     #[test]
@@ -543,12 +576,12 @@ mod tests {
             vi("1.3", "0", "-* ~arm64", false),
         ];
         let i = [inst("1.0", "0")];
-        assert!(slot_upgrades(&avail, &i, &stable()).is_empty());
+        assert!(slot_upgrades(&avail, &i, &stable(), &none()).is_empty());
         let testing = Accept {
             arch: "amd64".into(),
             testing: true,
         };
-        let up = slot_upgrades(&avail, &i, &testing);
+        let up = slot_upgrades(&avail, &i, &testing, &none());
         assert_eq!(up[0].to, "1.2");
     }
 
@@ -558,21 +591,25 @@ mod tests {
             vi("2.0", "2", "amd64", false),
             vi("2.0-r1", "2", "amd64", false),
         ];
-        let up = slot_upgrades(&avail, &[inst("2.0", "")], &stable());
+        let up = slot_upgrades(&avail, &[inst("2.0", "")], &stable(), &none());
         assert_eq!((up[0].slot.as_str(), up[0].to.as_str()), ("2", "2.0-r1"));
-        assert!(slot_upgrades(&avail, &[inst("2.0-r1", "2/2.1")], &stable()).is_empty());
+        assert!(slot_upgrades(&avail, &[inst("2.0-r1", "2/2.1")], &stable(), &none()).is_empty());
     }
 
     #[test]
     fn search_item_is_annotated() {
         let line = r#"{"category":"a","name":"b","versions":[{"version":"1","slot":"0","keywords":"amd64","masked":false},{"version":"2","slot":"0","keywords":"~amd64","masked":false}],"installed":[{"version":"1","slot":"0"}]}"#;
         let mut it = parse_search(line).unwrap().remove(0);
-        it.annotate(&stable());
+        it.annotate(&stable(), &PkgRules::default(), None);
         assert!(!it.upgradable && it.upgrades.is_empty());
-        it.annotate(&Accept {
-            arch: "amd64".into(),
-            testing: true,
-        });
+        it.annotate(
+            &Accept {
+                arch: "amd64".into(),
+                testing: true,
+            },
+            &PkgRules::default(),
+            None,
+        );
         assert!(it.upgradable);
     }
 
@@ -599,5 +636,68 @@ mod tests {
                 "portage"
             ]
         );
+    }
+
+    const HIT: &str = r#"{"category":"a","name":"b","versions":[{"version":"1","slot":"0","keywords":"amd64","masked":false},{"version":"2","slot":"0","keywords":"~amd64","masked":false},{"version":"3","slot":"0","keywords":"amd64","masked":true}],"installed":[{"version":"1","slot":"0"}]}"#;
+
+    fn annotated(kw: &[&str], unmask: &[&str], mask: &[&str], testing: bool) -> SearchItem {
+        let l = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let rules = PkgRules::from_lines(&l(kw), &l(unmask), &l(mask));
+        let mut it = parse_search(HIT).unwrap().remove(0);
+        let accept = Accept {
+            arch: "amd64".into(),
+            testing,
+        };
+        it.annotate(&accept, &rules, None);
+        it
+    }
+
+    #[test]
+    fn accept_keywords_make_a_testing_version_a_candidate() {
+        // No files: unchanged behaviour (testing and masked ignored).
+        assert!(!annotated(&[], &[], &[], false).upgradable);
+        let it = annotated(&["a/b ~amd64"], &[], &[], false);
+        assert!(it.upgradable);
+        assert_eq!(it.upgrades[0].to, "2");
+        // A line for another package or version changes nothing.
+        assert!(!annotated(&["a/c ~amd64"], &[], &[], false).upgradable);
+        assert!(!annotated(&[">=a/b-3 ~amd64"], &[], &[], false).upgradable);
+    }
+
+    #[test]
+    fn unmask_and_mask_change_visibility() {
+        let it = annotated(&["a/b **"], &["=a/b-3"], &[], false);
+        assert_eq!(it.upgrades[0].to, "3");
+        let it = annotated(&[], &["=a/b-3"], &[], false);
+        assert_eq!(it.upgrades[0].to, "3");
+        // package.mask hides version 2 on a testing host.
+        let it = annotated(&[], &[], &["=a/b-2"], true);
+        assert!(!it.upgradable);
+    }
+
+    #[test]
+    fn plan_verdict_sets_in_plan_and_title() {
+        let ok = r#"{"entries":[{"category":"a","package":"b","outcome":"upgrade","version":"2"}],"aborted":null}"#;
+        let plan = PlanIndex::from_stdout(ok).unwrap();
+        let mut it = parse_search(HIT).unwrap().remove(0);
+        let rules = PkgRules::from_lines(&["a/b ~amd64".to_owned()], &[], &[]);
+        it.annotate(&stable(), &rules, Some(&plan));
+        assert_eq!(it.in_plan, Some(true));
+        assert!(upgrade_title(&it.upgrades, it.in_plan).ends_with("(nel piano di aggiornamento)"));
+        let empty = PlanIndex::from_stdout(r#"{"entries":[],"aborted":null}"#).unwrap();
+        it.annotate(&stable(), &rules, Some(&empty));
+        assert_eq!(it.in_plan, Some(false));
+        assert!(upgrade_title(&it.upgrades, it.in_plan).contains("non nel piano corrente"));
+        // An aborted plan cannot vouch for an absence.
+        let aborted = PlanIndex::from_stdout(
+            r#"{"entries":[],"aborted":{"reason":"masked-dep","atom":"x","parent":"y"}}"#,
+        )
+        .unwrap();
+        it.annotate(&stable(), &rules, Some(&aborted));
+        assert_eq!(it.in_plan, None);
+        // Not upgradable: no verdict, no title.
+        it.annotate(&stable(), &PkgRules::default(), Some(&empty));
+        assert_eq!(it.in_plan, None);
+        assert_eq!(upgrade_title(&it.upgrades, Some(false)), "");
     }
 }
