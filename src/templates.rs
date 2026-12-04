@@ -39,6 +39,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/fragments/package-detail", get(fragment_package_detail))
         .route("/fragments/jobs", get(fragment_jobs))
         .route("/fragments/installed-rows", get(fragment_installed_rows))
+        .route(
+            "/fragments/depclean-preview",
+            get(fragment_depclean_preview),
+        )
         .route("/fragments/updates-rows", get(fragment_updates_rows))
         .route("/static/style.css", get(style))
         .route("/static/htmx.min.js", get(htmx_js))
@@ -438,7 +442,47 @@ struct InstalledRowsTpl {
 struct InstalledRow {
     cp: String,
     version: String,
+    slot: String,
+    repo: String,
+    /// Last merge from `emerge.log`; empty when unknown.
+    date: String,
     in_world: bool,
+}
+
+/// Slot/repo and merge dates for the extra columns, each read through the
+/// cache. A failing tool leaves its columns empty: the table still shows.
+async fn installed_extras(
+    state: &AppState,
+) -> (
+    HashMap<String, crate::installed::SlotRepo>,
+    HashMap<String, u64>,
+) {
+    let argv = |args: &[&str]| -> Vec<String> {
+        std::iter::once(state.config.sestante_bin.clone())
+            .chain(args.iter().map(|a| (*a).to_owned()))
+            .collect()
+    };
+    let (qlist, qlop) = (
+        argv(crate::installed::QLIST_ARGS),
+        argv(crate::installed::QLOP_ARGS),
+    );
+    let (slots, merges) = tokio::join!(
+        state
+            .cache
+            .lookup_fresh("installed-slots", &qlist, api::READ_TIMEOUT_MS),
+        state
+            .cache
+            .lookup_fresh("installed-merges", &qlop, api::READ_TIMEOUT_MS),
+    );
+    let ok = |r: crate::cache::ReadResult| r.ok().filter(|o| o.exit == 0).map(|o| o.stdout);
+    (
+        ok(slots)
+            .map(|t| crate::installed::parse_qlist(&t))
+            .unwrap_or_default(),
+        ok(merges)
+            .map(|t| crate::installed::parse_qlop(&t))
+            .unwrap_or_default(),
+    )
 }
 
 async fn render_installed_rows(state: &AppState) -> String {
@@ -478,16 +522,26 @@ async fn render_installed_rows(state: &AppState) -> String {
         });
     }
     let world = crate::catalog::world_set(state);
+    let (slots, merges) = installed_extras(state).await;
     match eix::parse_search(&out.stdout) {
         Ok(items) => render_html(InstalledRowsTpl {
             rows: items
                 .into_iter()
                 .map(|item| {
                     let cp = format!("{}/{}", item.category, item.package);
+                    let version = item.installed.first().cloned().unwrap_or_default();
+                    let cpv = format!("{cp}-{version}");
+                    let sr = slots.get(&cpv).cloned().unwrap_or_default();
                     InstalledRow {
                         in_world: world.contains(&cp),
+                        slot: sr.slot,
+                        repo: sr.repo,
+                        date: merges
+                            .get(&cpv)
+                            .map(|t| crate::pages_ops::fmt_ts(*t))
+                            .unwrap_or_default(),
                         cp,
-                        version: item.installed.first().cloned().unwrap_or_default(),
+                        version,
                     }
                 })
                 .collect(),
@@ -504,6 +558,58 @@ async fn render_installed_rows(state: &AppState) -> String {
 
 async fn fragment_installed_rows(State(state): State<AppState>) -> Html<String> {
     Html(render_installed_rows(&state).await)
+}
+
+#[derive(Template)]
+#[template(path = "depclean_preview.html")]
+struct DepcleanPreviewTpl {
+    /// Set when the preview could not be produced; nothing else is shown.
+    error: String,
+    removal: Vec<pretend::Removal>,
+    preserved: Vec<String>,
+    /// The validated atoms, space-separated, re-posted by the apply form.
+    atoms: String,
+}
+
+/// The depclean pretend (`portuale emerge --depclean --pretend --json
+/// [atom…]`, through the cache) with the confirmation form that starts
+/// the real job. `atoms` is validated before anything runs.
+async fn render_depclean_preview(state: &AppState, raw_atoms: &str) -> String {
+    let fail = |error: String| DepcleanPreviewTpl {
+        error,
+        removal: Vec::new(),
+        preserved: Vec::new(),
+        atoms: String::new(),
+    };
+    let atoms = match api::parse_depclean_atoms(raw_atoms) {
+        Ok(atoms) => atoms,
+        Err(e) => return render_html(fail(e)),
+    };
+    match api::depclean_preview(state, &atoms).await {
+        Ok((removal, preserved)) => render_html(DepcleanPreviewTpl {
+            error: String::new(),
+            removal,
+            preserved,
+            atoms: atoms.join(" "),
+        }),
+        Err(api::DepcleanError::Spawn(e)) => {
+            render_html(fail(format!("backend non disponibile: {e}")))
+        }
+        Err(api::DepcleanError::Failed { exit, .. }) => {
+            render_html(fail(format!("depclean --pretend fallito (exit {exit})")))
+        }
+        Err(api::DepcleanError::Parse(e)) => {
+            render_html(fail(format!("output depclean illeggibile: {e}")))
+        }
+    }
+}
+
+async fn fragment_depclean_preview(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Html<String> {
+    let atoms = params.get("atoms").map(String::as_str).unwrap_or("");
+    Html(render_depclean_preview(&state, atoms).await)
 }
 
 #[derive(Template)]
@@ -617,13 +723,29 @@ struct InstalledPage {
     title: &'static str,
     active: &'static str,
     rows: String,
+    /// Atoms typed in the depclean box, and its preview when requested.
+    depclean_atoms: String,
+    depclean: String,
 }
 
-async fn installed(State(state): State<AppState>) -> Html<String> {
+async fn installed(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Html<String> {
+    let depclean_atoms = params.get("atoms").cloned().unwrap_or_default();
+    // Server-rendered with `?depclean=1` so the preview works without JS;
+    // htmx loads the same markup through `/fragments/depclean-preview`.
+    let depclean = if params.contains_key("depclean") {
+        render_depclean_preview(&state, &depclean_atoms).await
+    } else {
+        String::new()
+    };
     Html(render_html(InstalledPage {
         title: "Installate",
         active: "installed",
         rows: render_installed_rows(&state).await,
+        depclean_atoms,
+        depclean,
     }))
 }
 

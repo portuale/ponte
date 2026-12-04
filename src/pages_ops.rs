@@ -81,7 +81,7 @@ fn argv_parts(job: &Job) -> Vec<(String, bool)> {
 }
 
 /// `2026-12-02 14:02 UTC` from epoch seconds (civil-from-days, no deps).
-fn fmt_ts(secs: u64) -> String {
+pub(crate) fn fmt_ts(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     let z = days + 719_468;

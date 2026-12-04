@@ -11,6 +11,7 @@ pub mod cli;
 pub mod config;
 pub mod eix;
 pub mod events;
+pub mod installed;
 pub mod jobs;
 pub mod logs;
 pub mod openapi_stub;

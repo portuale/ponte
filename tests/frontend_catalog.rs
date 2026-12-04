@@ -27,12 +27,22 @@ fn dirs() -> &'static Dirs {
         std::fs::write(dir.join("eix.json"), format!("{EIX}\n")).unwrap();
         std::fs::write(dir.join("pretend.json"), format!("{PRETEND}\n")).unwrap();
         std::fs::write(dir.join("world"), "app-shells/bash\n").unwrap();
+        std::fs::write(dir.join("qlist.txt"), "app-shells/bash-5.1:0::gentoo\n").unwrap();
+        std::fs::write(
+            dir.join("qlop.txt"),
+            "2025-02-22T22:46:56 >>> app-shells/bash-5.1\n2026-09-20T09:39:05 >>> app-shells/bash-5.1\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("package.use"), "app-shells/bash net -nls\n").unwrap();
         for (name, data) in [("sestante", "eix.json"), ("portuale", "pretend.json")] {
             let p = dir.join(name);
             std::fs::write(
                 &p,
-                format!("#!/bin/sh\ncat '{}'\n", dir.join(data).display()),
+                format!(
+                    "#!/bin/sh\ncase \"$1\" in\n qlist) cat '{d}/qlist.txt';;\n qlop) cat '{d}/qlop.txt';;\n *) cat '{}';;\nesac\n",
+                    dir.join(data).display(),
+                    d = dir.display()
+                ),
             )
             .unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -134,4 +144,25 @@ async fn installed_has_select_all_and_group_actions() {
     assert!(html.contains("/api/v1/operations/remove"));
     assert!(html.contains("badge w"), "world badge: {html}");
     assert!(html.contains("method=\"post\""), "per-row no-JS form");
+}
+
+#[tokio::test]
+async fn installed_shows_slot_repo_and_last_merge_date() {
+    let h = boot().await;
+    let (_, html) = get(&h, "/fragments/installed-rows").await;
+    for head in ["Slot", "Repo", "Installato"] {
+        let (_, page) = get(&h, "/installed").await;
+        assert!(page.contains(&format!("<th>{head}</th>")), "{head}");
+    }
+    assert!(
+        html.contains("<td class=\"mono small\">0</td>"),
+        "slot: {html}"
+    );
+    assert!(
+        html.contains("<td class=\"small\">gentoo</td>"),
+        "repo: {html}"
+    );
+    // The last merge wins, formatted like the rest of the UI.
+    assert!(html.contains("2026-09-20 09:39 UTC"), "date: {html}");
+    assert!(!html.contains("2025-02-22"), "{html}");
 }

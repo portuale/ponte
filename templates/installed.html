@@ -15,11 +15,22 @@
 <span id="selstatus" class="selstatus" aria-live="polite"></span>
 </div>
 
+<section class="card" aria-label="Depclean">
+<h2>Depclean</h2>
+<p class="muted small">Mostra cosa <span class="mono">emerge --depclean --pretend</span> toglierebbe; solo dopo l'anteprima compare il pulsante che lo esegue davvero.</p>
+<form method="get" action="/installed" class="inline" hx-get="/fragments/depclean-preview" hx-target="#depclean-out" hx-swap="innerHTML">
+<input type="hidden" name="depclean" value="1" />
+<input type="text" name="atoms" value="{{ depclean_atoms }}" placeholder="solo questi pacchetti (categoria/nome, opzionale)" aria-label="Pacchetti da limitare" size="40" />
+<button class="btn" type="submit">Anteprima depclean</button>
+</form>
+<div id="depclean-out" aria-live="polite">{{ depclean|safe }}</div>
+</section>
+
 <section class="card flush" aria-label="Pacchetti installati">
 <table class="pkg flat">
 <thead><tr>
 <th class="chk"><input type="checkbox" id="sel-all" aria-label="Seleziona o deseleziona tutti" /></th>
-<th>Pacchetto</th><th>Versione</th><th>Motivo</th><th></th>
+<th>Pacchetto</th><th>Versione</th><th>Slot</th><th>Repo</th><th>Installato</th><th>Motivo</th><th></th>
 </tr></thead>
 <tbody id="installed" hx-get="/fragments/installed-rows" hx-trigger="load" hx-swap="innerHTML">
 {{ rows|safe }}

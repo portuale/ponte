@@ -567,50 +567,129 @@ async fn op_update(
     accepted(state.jobs.create_with_extra("update", argv, user_extra))
 }
 
+/// Most atoms one depclean request may name.
+const DEPCLEAN_MAX_ATOMS: usize = 32;
+
+/// Cache namespace of the depclean pretend (`--depclean --pretend --json`).
+pub(crate) const DEPCLEAN_NS: &str = "depclean";
+
+/// Split a whitespace-separated list of atoms and validate every one
+/// (`validate_atom`): nothing else ever reaches the argv.
+pub(crate) fn parse_depclean_atoms(text: &str) -> Result<Vec<String>, String> {
+    let atoms: Vec<String> = text
+        .split_whitespace()
+        .map(validate::validate_atom)
+        .collect::<Result<_, _>>()?;
+    if atoms.len() > DEPCLEAN_MAX_ATOMS {
+        return Err(format!("troppi atomi (massimo {DEPCLEAN_MAX_ATOMS})"));
+    }
+    Ok(atoms)
+}
+
+/// Why a depclean preview could not be produced.
+pub(crate) enum DepcleanError {
+    /// The command could not run (spawn failure, timeout).
+    Spawn(cli::CliError),
+    /// It ran and failed.
+    Failed { exit: i32, stderr: String },
+    /// Its output carried no removal document.
+    Parse(String),
+}
+
+/// `portuale emerge --depclean --pretend --json [atom…]`, read through the
+/// cache (`lookup_fresh`). Shared by the API and the Installati page.
+pub(crate) async fn depclean_preview(
+    state: &AppState,
+    atoms: &[String],
+) -> Result<(Vec<pretend::Removal>, Vec<String>), DepcleanError> {
+    let mut argv = vec![
+        state.config.portuale_bin.clone(),
+        "emerge".to_owned(),
+        "--depclean".to_owned(),
+        "--pretend".to_owned(),
+        "--json".to_owned(),
+    ];
+    argv.extend(atoms.iter().cloned());
+    let out = state
+        .cache
+        .lookup_fresh(DEPCLEAN_NS, &argv, READ_TIMEOUT_MS)
+        .await
+        .map_err(DepcleanError::Spawn)?;
+    if out.exit != 0 {
+        return Err(DepcleanError::Failed {
+            exit: out.exit,
+            stderr: out.stderr,
+        });
+    }
+    match pretend::parse_removal(&out.stdout) {
+        Ok(parsed) => Ok(parsed),
+        // With nothing to remove portuale prints only the advisory text,
+        // no JSON document.
+        Err(_) if out.stdout.contains("No packages selected for removal") => {
+            Ok((Vec::new(), Vec::new()))
+        }
+        Err(e) => Err(DepcleanError::Parse(e)),
+    }
+}
+
+/// One atom or a list of them (JSON array, or a whitespace-separated
+/// string as an HTML form sends it).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AtomList {
+    One(String),
+    Many(Vec<String>),
+}
+
 #[derive(Deserialize)]
 struct DepcleanBody {
     apply: bool,
+    #[serde(default)]
+    atoms: Option<AtomList>,
 }
 
-/// `POST /api/v1/operations/depclean { apply }`: `false` runs pretend
-/// inline (200 with the parsed `{"removal","preserved","count"}`, no
-/// job); `true` enqueues the real `--depclean` as a job (202).
+/// `POST /api/v1/operations/depclean { apply, atoms? }`: `false` runs
+/// pretend inline (200 with the parsed `{"removal","preserved","count"}`,
+/// no job); `true` enqueues the real `--depclean [atom…]` as a job (202).
+/// `atoms` limits the run to those packages; each goes through
+/// `validate_atom` (422 `invalid_atom`).
 async fn op_depclean(
     State(state): State<AppState>,
     JsonOrForm(body): JsonOrForm<DepcleanBody>,
 ) -> (StatusCode, Json<Value>) {
-    let bin = state.config.portuale_bin.clone();
+    let raw = match body.atoms {
+        None => String::new(),
+        Some(AtomList::One(s)) => s,
+        Some(AtomList::Many(v)) => v.join(" "),
+    };
+    let atoms = match parse_depclean_atoms(&raw) {
+        Ok(atoms) => atoms,
+        Err(e) => return error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY),
+    };
     if !body.apply {
-        let argv = vec![
-            bin,
-            "emerge".to_owned(),
-            "--depclean".to_owned(),
-            "--pretend".to_owned(),
-            "--json".to_owned(),
-        ];
-        let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
-            Ok(out) => out,
-            Err(e) => return cli_spawn_error(e),
-        };
-        if out.exit != 0 {
-            return cli_error("depclean_failed", out.exit, &out.stderr);
-        }
-        return match pretend::parse_removal(&out.stdout) {
+        return match depclean_preview(&state, &atoms).await {
             Ok((removal, preserved)) => (
                 StatusCode::OK,
                 Json(json!({ "removal": removal, "preserved": preserved, "count": removal.len() })),
             ),
-            Err(e) => error(
+            Err(DepcleanError::Spawn(e)) => cli_spawn_error(e),
+            Err(DepcleanError::Failed { exit, stderr }) => {
+                cli_error("depclean_failed", exit, &stderr)
+            }
+            Err(DepcleanError::Parse(e)) => error(
                 "pretend_parse_error",
                 format!("cannot parse emerge --json output: {e}"),
                 StatusCode::INTERNAL_SERVER_ERROR,
             ),
         };
     }
-    accepted(state.jobs.create(
-        "depclean",
-        vec![bin, "emerge".to_owned(), "--depclean".to_owned()],
-    ))
+    let mut argv = vec![
+        state.config.portuale_bin.clone(),
+        "emerge".to_owned(),
+        "--depclean".to_owned(),
+    ];
+    argv.extend(atoms);
+    accepted(state.jobs.create("depclean", argv))
 }
 
 /// `POST /api/v1/operations/sync` → 202 (no body needed).

@@ -90,6 +90,10 @@ echo "$@" >> "{dir}/argv.log"
 if [[ -f "{dir}/conflict.json" && "$*" == *--json* ]]; then cat "{dir}/conflict.json"; exit 1
 elif [[ -f "{dir}/progress.flag" && "$*" == *--json* ]]; then
   printf '%s\n' '{{"ev":"progress","phase":"resolve","nodes":1240,"deps":3870,"restarts":2,"max_restarts":20,"elapsed_ms":8200}}' >&"$PORTUALE_EVENT_FD"; echo '[gentoo] Local copy of remote index' >&2; sleep 5; cat "{dir}/fixture.json"
+elif [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then
+  echo "Calculating removal order..."
+  echo '{{"removal":[{{"category":"sys-apps","package":"old","version":"1.0","slot":"0"}},{{"category":"dev-libs","package":"orphan","version":"2.3-r1","slot":"2"}}],"preserved":["libfoo.so.1"]}}'
+  echo "Number to remove: 2"
 elif [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
 elif [[ "$*" == *"--jobs 9"* ]]; then sleep 3; cat "{dir}/fixture.json"
 elif [[ "$*" == *--pretend* || "$1 $2" == "emerge -puDN" || "$2" == -p* ]]; then cat "{dir}/fixture.json"
@@ -983,4 +987,138 @@ async fn config_pages_work_without_pending_files_or_news_backend() {
     let r = get(&t.base, "/config?s=bogus").await;
     assert_eq!(r.status, 200);
     assert!(r.body.contains("Aggiungi al world"));
+}
+
+// Installati: depclean preview and apply.
+
+async fn latest_job_argv(t: &TestApp, id: &str) -> (Value, Vec<String>) {
+    let job = wait_terminal(&t.base, id).await;
+    let argv = job["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect();
+    (job, argv)
+}
+
+#[tokio::test]
+async fn installed_depclean_preview_is_rendered_with_confirmed_form() {
+    let t = setup().await;
+    let page = get(&t.base, "/installed").await;
+    assert!(page.body.contains("Anteprima depclean"), "{}", page.body);
+    assert!(
+        !page.body.contains("Esegui depclean"),
+        "no apply button before the preview"
+    );
+    for path in ["/installed?depclean=1", "/fragments/depclean-preview"] {
+        let r = get(&t.base, path).await;
+        assert_eq!(r.status, 200, "{path}");
+        assert!(r.body.contains("2 pacchetti da rimuovere"), "{}", r.body);
+        assert!(r.body.contains("sys-apps/old-1.0 (slot 0)"), "{}", r.body);
+        assert!(r.body.contains("dev-libs/orphan-2.3-r1"), "{}", r.body);
+        assert!(r.body.contains("libfoo.so.1"), "{}", r.body);
+        assert!(
+            r.body.contains("action=\"/api/v1/operations/depclean\""),
+            "{}",
+            r.body
+        );
+        assert!(r.body.contains("name=\"apply\" value=\"true\""));
+        assert!(r.body.contains("window.confirm"), "confirmation step");
+    }
+    let log = argv_log(&t);
+    assert!(
+        log.contains("emerge --depclean --pretend --json"),
+        "pretend argv: {log}"
+    );
+}
+
+#[tokio::test]
+async fn installed_depclean_preview_rejects_bad_atoms_without_running() {
+    let t = setup().await;
+    let r = get(&t.base, "/fragments/depclean-preview?atoms=a%3Bb+--force").await;
+    assert_eq!(r.status, 200);
+    assert!(r.body.contains("class=\"error\""), "{}", r.body);
+    assert!(!r.body.contains("Esegui depclean"));
+    assert!(!argv_log(&t).contains("--depclean"), "nothing was run");
+}
+
+#[tokio::test]
+async fn depclean_post_starts_a_job_with_the_exact_argv() {
+    let t = setup().await;
+    let r = post_form(
+        &t.base,
+        "/api/v1/operations/depclean",
+        "apply=true&atoms=sys-apps%2Fold+dev-libs%2Forphan",
+    )
+    .await;
+    assert_eq!(r.status, 202, "{}", r.body);
+    let id = r.json()["job_id"].as_str().unwrap().to_owned();
+    let (job, argv) = latest_job_argv(&t, &id).await;
+    assert_eq!(job["kind"], "depclean");
+    assert_eq!(
+        argv[1..],
+        ["emerge", "--depclean", "sys-apps/old", "dev-libs/orphan"]
+    );
+    let r = post_json(&t.base, "/api/v1/operations/depclean", r#"{"apply":true}"#).await;
+    let id = r.json()["job_id"].as_str().unwrap().to_owned();
+    let (_, argv) = latest_job_argv(&t, &id).await;
+    assert_eq!(argv[1..], ["emerge", "--depclean"]);
+}
+
+#[tokio::test]
+async fn depclean_invalid_atoms_start_no_job() {
+    let t = setup().await;
+    let jobs = |t: &TestApp| {
+        let base = t.base.clone();
+        async move {
+            get(&base, "/api/v1/jobs")
+                .await
+                .json()
+                .as_array()
+                .unwrap()
+                .len()
+        }
+    };
+    let before = jobs(&t).await;
+    for bad in ["--force", "a%3Bb", "foo", "sys-apps%2Fold+%24%28id%29"] {
+        let r = post_form(
+            &t.base,
+            "/api/v1/operations/depclean",
+            &format!("apply=true&atoms={bad}"),
+        )
+        .await;
+        assert_eq!(r.status, 422, "{bad}: {}", r.body);
+        assert_eq!(r.json()["error"]["code"], "invalid_atom", "{bad}");
+    }
+    let r = post_json(
+        &t.base,
+        "/api/v1/operations/depclean",
+        r#"{"apply":true,"atoms":["sys-apps/old","--force"]}"#,
+    )
+    .await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert_eq!(jobs(&t).await, before, "no job started");
+    assert!(!argv_log(&t).contains("--depclean"));
+}
+
+#[tokio::test]
+async fn depclean_api_pretend_lists_removals_and_takes_atoms() {
+    let t = setup().await;
+    let r = post_json(
+        &t.base,
+        "/api/v1/operations/depclean",
+        r#"{"apply":false,"atoms":["sys-apps/old"]}"#,
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let j = r.json();
+    assert_eq!(j["count"], 2);
+    assert_eq!(j["removal"][0]["package"], "old");
+    assert_eq!(j["preserved"][0], "libfoo.so.1");
+    assert!(
+        argv_log(&t).contains("--depclean --pretend --json sys-apps/old"),
+        "{}",
+        argv_log(&t)
+    );
 }
