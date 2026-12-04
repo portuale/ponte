@@ -20,7 +20,7 @@
 | Output | file → SSE testo | l'agent emula il terminale e indicizza le righe; ponte chiede **finestre** e riceve **diff** |
 | Interattività | nessuna | input, prompt `--ask` con bottoni, modalità attach raw per shell/editor |
 | Progresso | nessuno | eventi strutturati (NDJSON) da portuale/sestante all'agent |
-| Job | in memoria | gestiti dall'agent, su disco, sopravvivono al riavvio di ponte |
+| Job | in memoria | gestiti dall'agent, su disco, sopravvivono al riavvio di ponte e dell'agent |
 | Config | ponte scrive i file | li scrivono portuale/sestante, lanciati dall'agent |
 
 ## 1. Topologia
@@ -48,9 +48,9 @@ Crate **separato** nel workspace di portuale (`crates/portuale-agent`, binario p
 
 - le dipendenze dell'agent (emulatore di terminale, gestione PTY) non entrano nel binario `portuale`;
 - `portuale` e `sestante` non cambiano architettura: l'agent li esegue con `exec`, come farebbe un utente da terminale;
-- versione allineata a portuale (stesso workspace, stessa release): l'allowlist conosce le opzioni reali.
+- versione allineata a portuale (stesso workspace, stessa release): l'allowlist conosce le opzioni reali, perché usa **lo stesso parser** di `emerge` (crate condiviso, portuale #981).
 
-Modifiche a portuale/sestante richieste: **solo** il canale eventi opt-in (§5).
+Modifiche a portuale/sestante richieste: il canale eventi opt-in (§5, #977) e il parser condiviso della riga di comando di `emerge` (#981, deciso 2026-12-03 dopo la review di portuale `LLM/02.976-977-review.md`).
 
 ### 1.2 Perché non rendere portuale/sestante demoni residenti
 
@@ -81,8 +81,11 @@ Alcune pagine (prima: Aggiornamenti, campo "Argomenti extra" accanto alle opzion
   - opzione che **cambia la classe del comando** (es. `--sync`, `--unmerge`, `--depclean`, `--config` dentro un job di aggiornamento) ⇒ rifiutata: per quelle esistono azioni dedicate;
   - opzioni che l'agent governa da sé (`--ask`, `--color`, `--jobs` oltre un massimo configurato) ⇒ rifiutate o limitate;
   - opzioni che spostano il sistema bersaglio (`--root`, `--config-root`, `--sysroot`, `--prefix`) ⇒ rifiutate in v1;
-  - token posizionali ⇒ devono essere atomi o set validi (parser di `portage-dep`, nessuna esecuzione);
+  - token posizionali ⇒ devono essere atomi o set validi (parser di `portage-dep`, nessuna esecuzione); quelli a forma di percorso (iniziano con `/` o `.`, finiscono in `.ebuild`, `.tbz2`, `.xpak`, `.gpkg.tar`) sono sempre rifiutati: da root un ebuild o un binpkg dato per percorso è codice arbitrario;
+  - `--ignore-default-opts` ⇒ rifiutato dall'utente: lo aggiunge l'agent a ogni job `emerge` (vedi sotto);
   - assegnazioni d'ambiente (`MAKEOPTS=…`, `FEATURES=…`) ⇒ non accettate nel campo; un eventuale ambiente consentito passa da `env_allow` con la sua lista.
+- **Un solo parser.** `validate_argv` non reimplementa la sintassi delle opzioni: legge l'argv con il parser condiviso di portuale (#981), quindi forme raggruppate (`-uDvN`) e opzioni a valore facoltativo (`--ask[=y|n]`, `--usepkg[=y|n]`) si interpretano come le interpreta `emerge`. Se validatore ed esecutore leggessero un token in modo diverso, si validerebbe una cosa e se ne eseguirebbe un'altra.
+- **`EMERGE_DEFAULT_OPTS` non si applica** (deciso 2026-12-03): l'agent aggiunge `--ignore-default-opts` a ogni `emerge`, perché un `--ask` in `make.conf` bloccherebbe il job su una domanda a cui v0 non sa rispondere. Cadono anche le altre opzioni predefinite dell'utente (`--jobs`, `--keep-going`, `--quiet-build`, …). Perché anteprima ed esecuzione coincidano, **l'anteprima `--pretend` di ponte passa lo stesso flag** quando le esecuzioni passano dall'agent. L'ambiente del job è quello che systemd dà al servizio, più `TERM` imposto dall'agent; la richiesta non porta ambiente.
 - **Errore leggibile.** Il rifiuto restituisce `{error: invalid_arg, index, token, reason}`; la UI lo mostra sotto il campo, evidenziando il token, prima ancora di avviare il job (validazione anche al ricalcolo dell'anteprima).
 - **Tracciabilità.** `meta.json` del job registra l'argv completo e quali token vengono dal testo libero (`user_extra: [i, j, …]`), visibili nella pagina del job.
 - **Ricordo.** L'ultimo testo usato resta nel browser (per pagina); preset salvati lato server si valuteranno dopo.
@@ -96,8 +99,8 @@ Socket unix, messaggi con lunghezza in testa (`u32` + payload). Controllo in JSO
 | Richiesta | Risposta / effetto |
 |---|---|
 | `run {argv, user_extra?, cols, rows, env_allow?}` | `{job}` oppure `{error: not_allowed \| invalid \| invalid_arg {index, token, reason}}` (§2.1); il job entra in coda |
-| `list` / `get {job}` | stato, argv, tempi, exit, `total_lines`, ultimo evento |
-| `cancel {job}` | `^C` nella PTY → SIGTERM → SIGKILL al process group dopo timeout |
+| `list` / `get {job}` | stato, argv, tempi, exit, `total_lines`, ultimo evento; tra gli stati c'è `orphaned` (job ancora in corsa ma output perso dopo un riavvio dell'agent) |
+| `cancel {job}` | solo `^C` nella PTY, come un terminale (deciso 2026-12-03); niente SIGTERM/SIGKILL a tempo. Un job bloccato non si annulla in v0: l'uccisione forzata è un residuo. Un `^C` durante la copia nella radice può oggi lasciare un pacchetto a metà: difetto di portuale, #980 |
 | `input {job, bytes}` | scritto nella PTY |
 | `answer {job, prompt_id, choice}` | l'agent scrive la risposta nella PTY (`Yes\n`) |
 | `resize {job, cols, rows}` | solo dal client che ha lanciato il job |
@@ -132,6 +135,7 @@ Effetto sul traffico: un `emerge` che produce 5 MB di output, seguito da un brow
 ```
 
 - **Emulatore** (crate `vt100`, D6: almeno 16 colori ANSI): mantiene solo lo **schermo attivo** in memoria (es. 160×48).
+- Il job sopravvive al riavvio o al crash dell'agent (deciso 2026-12-03): gira in uno scope systemd proprio, il master della PTY resta nel fd store di systemd e l'agent riavviato ricostruisce l'emulatore da `pty.raw`. Mentre l'agent è giù nessuno legge la PTY e `emerge` si ferma a buffer pieno, come con un terminale congelato.
 - Quando una riga esce dall'alto dello schermo viene **congelata**: codificata e aggiunta a `lines.dat`, con offset in `lines.idx`. Lo storico quindi non occupa memoria e l'accesso a una riga qualsiasi è una lettura posizionata, a prescindere dalla dimensione del log.
 - Una `view` in coda (`tail`) legge dallo schermo attivo + le ultime righe congelate; una `view` ferma nello storico legge solo da file (le pagine calde restano nella page cache del kernel).
 - Programmi a schermo intero (alternate screen: `less`, `vim`) non producono storico: per loro si usa `attach`.
@@ -241,7 +245,8 @@ Repo `portuale`:
 
 ```
 crates/portuale-agent/      binario root: socket, allowlist, jobs, PTY, emulatore, linee, eventi
-crates/portuale-agent-proto/ tipi del protocollo (serde) — dipendenza anche di ponte
+crates/portuale-agent-proto/ tipi del protocollo (serde) — dipendenza anche di ponte (git, rev fissata; ponte sale a Rust 1.96.1)
+crates/<parser emerge>/      tabella e parser delle opzioni di emerge, usato da portuale e dal proto (#981)
 crates/portage-util/ (o crate minimo)  writer eventi PORTUALE_EVENT_FD
 systemd: portuale-agent.socket + portuale-agent.service
 ```
@@ -251,7 +256,7 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 ## 8. Roadmap a fette
 
 1. **ponte rinominato e non-root**: letture invariate, scritture disattivate (UI in sola lettura). Base pulita.
-2. **portuale-agent v0** (repo portuale, #976, piano `LLM/02.976-portuale-agent-v0.opus.md`): socket, allowlist, `run`/`list`/`get`/`cancel`, PTY, `pty.raw`, emulatore + `lines.dat/idx`, `view` con diff e `max_fps`. Probe: `emerge` reale; aprire una vista a metà di un log da 5 MB in < 50 ms.
+2. **portuale-agent v0** (repo portuale, #976, piano `LLM/02.976-portuale-agent-v0.opus.md`): socket, allowlist, `run`/`list`/`get`/`cancel`, PTY, `pty.raw`, emulatore + `lines.dat/idx`, `view` con diff e `max_fps`. Probe: `emerge` reale; aprire una vista a metà di un log da 5 MB e di uno sintetico da 500 MB in < 50 ms. La fetta di `validate_argv` aspetta il parser condiviso (#981).
 3. **ponte ⇄ agent**: install/remove/update/depclean/sync/world via agent; `<ponte-log>` con scroll virtuale; frequenza legata alla visibilità della scheda; campo "Argomenti extra" con `validate_argv` condiviso (§2.1) e test sui casi di rifiuto (metacaratteri, opzioni di altra classe, `--root`, assegnazioni d'ambiente).
 4. **Eventi** `PORTUALE_EVENT_FD` in portuale + progresso nel drawer + prompt `--ask` con bottoni.
    - 4b. **Avanzamento del piano** (§5.1; portuale #977, piano `LLM/02.977-resolver-progress-event.opus.md`): evento `progress` con contatori del resolver; ponte legge lo stream delle letture lente e mostra il frammento `plan-progress`. Misura del costo prima di tenerlo.
@@ -275,7 +280,10 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 | D6 | Emulatore nell'agent | ✅ `vt100` (o equivalente xterm): requisito minimo 16 colori ANSI + attributi base (bold, underline, reverse); 256/truecolor non richiesti |
 | D7 | Concorrenza job | ✅ per ora un job alla volta nell'agent (coda unica FIFO). Code per classe scartate: non coprono casi reali come due `eix` insieme; si rivaluterà un modello di lock per risorsa |
 | D8 | Argomenti liberi | ✅ ammessi, divisi in token senza shell e validati per applet e opzione da `validate_argv` condiviso tra ponte e agent; l'agent rivalida sempre |
-| D9 | Avanzamento del piano | ✅ (2026-12-03) contatori in una piccola struct di `portage-util` passata nel `ResolveCtx` (se gli atomici condivisi costano: contatori per thread sommati dal timer) + evento `progress` a ~4 Hz solo se cambiato, **solo sul fd** `PORTUALE_EVENT_FD`; niente eventi per pacchetto, niente cicli di CPU. Resta subordinato alla misura (S0 di portuale #977). La copia nella fotografia `FEATURES=observability`, scritta come utente `portage`, è portuale #978 |
+| D9 | Avanzamento del piano | ✅ (2026-12-03) contatori in una piccola struct di `portage-util` passata nel `ResolveCtx` (se gli atomici condivisi costano: contatori per thread sommati dal timer) + evento `progress` a ~4 Hz solo se cambiato, **solo sul fd** `PORTUALE_EVENT_FD`; niente eventi per pacchetto, niente cicli di CPU. Resta subordinato alla misura (S0 di portuale #977: istruzioni `perf stat -e instructions:u` ≤ 1%, tempo riportato). Anche un `emerge` reale scrive l'evento se la variabile c'è; portuale la toglie dall'ambiente e chiude il fd nei figli, così non arriva alle fasi né a `environment.bz2`. La copia nella fotografia `FEATURES=observability`, scritta come utente `portage`, è portuale #978 |
 | D10 | ponte in un altro container | 🟡 da tenere possibile (2026-12-03): il protocollo ponte ⇄ agent non dipende dal socket Unix e l'autorizzazione è uno strato separato; v0 usa solo il socket Unix, il trasporto di rete (TCP + mTLS o token) è portuale #979 |
+
+| D11 | Annullamento e riavvio dell'agent | ✅ (2026-12-03, review di portuale) `cancel` = solo `^C`; il job sopravvive al riavvio dell'agent (scope proprio + fd store, stato `orphaned` se il fd è perso); un `^C` a metà merge che lascia il pacchetto a metà è portuale #980 |
+| D12 | Opzioni di `emerge` | ✅ (2026-12-03) parser condiviso portuale/proto (#981); l'agent aggiunge `--ignore-default-opts`, l'anteprima di ponte farà lo stesso; percorsi come posizionali sempre rifiutati |
 
 Minori aperti: retention dei job; formato esatto di `lines.dat`; fps predefiniti; `dispatch-conf` via attach o UI diff dedicata.
