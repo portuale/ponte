@@ -1377,7 +1377,13 @@ async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Jso
                         if let Some(tokens) = e.tokens {
                             row["tokens"] = tokens
                                 .into_iter()
-                                .map(|t| json!({ "token": t.token, "from_make_conf": t.from_make_conf, "inert": t.inert }))
+                                .map(|t| {
+                                    let mut o = json!({ "token": t.token, "from_make_conf": t.from_make_conf, "inert": t.inert });
+                                    if let Some(n) = t.note {
+                                        o["note"] = json!(n);
+                                    }
+                                    o
+                                })
                                 .collect();
                         }
                         row

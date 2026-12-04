@@ -101,17 +101,7 @@ fn split_profile_path(resolved: &Path) -> Option<(std::path::PathBuf, String)> {
     (!name.is_empty()).then(|| (root.to_path_buf(), name))
 }
 
-/// Repository roots whose `profiles.desc` is listed besides the active
-/// profile's own repository: `PONTE_PROFILE_REPOS` (colon separated),
-/// default `/var/db/repos/gentoo`.
-fn extra_repos() -> Vec<std::path::PathBuf> {
-    std::env::var("PONTE_PROFILE_REPOS")
-        .unwrap_or_else(|_| "/var/db/repos/gentoo".to_owned())
-        .split(':')
-        .filter(|p| !p.is_empty())
-        .map(std::path::PathBuf::from)
-        .collect()
-}
+use crate::profile_chain::{self, Repos, extra_repos};
 
 /// Available profiles (read-only: `profiles.desc` files, no process), the
 /// active one flagged. Empty when `make.profile` cannot be resolved.
@@ -186,24 +176,41 @@ pub(crate) fn filter_by_arch(list: Vec<ProfileEntry>, arch: &str) -> Vec<Profile
 }
 
 /// Directories of the profile chain read for the watcher.
-const MAX_PROFILE_DIRS: usize = 24;
+const MAX_PROFILE_DIRS: usize = profile_chain::MAX_PROFILE_DIRS;
 /// Most paths the profile chain contributes.
 const MAX_PROFILE_PATHS: usize = 256;
 
 /// Paths of the active profile and of its `parent` chain whose change
 /// alters the effective values: each profile directory, its plain files
 /// (`make.defaults`, `parent`, `package.use`...) and the `package.*`
-/// directories one level down. Sub-profiles are not scanned. Caps: 24
-/// directories, 256 paths; `repo:path` parents are not resolved. Cheap
-/// enough to recompute at every watcher poll (one `read_dir` plus one
-/// `parent` read per directory).
+/// directories one level down, `repo:path` parents included (resolved
+/// through `repos.conf`, which is watched too, then
+/// `PONTE_PROFILE_REPOS` and `/var/db/repos/<repo>`) and the user profile
+/// `profile/` next to `make.profile`. Sub-profiles are not scanned. Caps:
+/// 24 directories, 256 paths. Cheap enough to recompute at every watcher
+/// poll (one `read_dir` plus one `parent` read per directory).
 pub(crate) fn profile_chain_roots(make_profile: &Path) -> Vec<(std::path::PathBuf, usize)> {
+    chain_roots_with(
+        make_profile,
+        &Repos::load(),
+        &profile_chain::repos_conf_path(),
+    )
+}
+
+fn chain_roots_with(
+    make_profile: &Path,
+    repos: &Repos,
+    repos_conf: &Path,
+) -> Vec<(std::path::PathBuf, usize)> {
+    let mut out = vec![(repos_conf.to_path_buf(), 1)];
+    if let Some(dir) = make_profile.parent() {
+        out.push((dir.join("profile"), 1));
+    }
     let Ok(start) = std::fs::canonicalize(make_profile) else {
         return Vec::new();
     };
     let mut seen: Vec<std::path::PathBuf> = Vec::new();
     let mut queue = vec![start];
-    let mut out = Vec::new();
     while let Some(dir) = queue.pop() {
         if seen.len() >= MAX_PROFILE_DIRS || out.len() >= MAX_PROFILE_PATHS {
             break;
@@ -228,19 +235,26 @@ pub(crate) fn profile_chain_roots(make_profile: &Path) -> Vec<(std::path::PathBu
                 }
             }
         }
-        if let Ok(text) = std::fs::read_to_string(dir.join("parent")) {
-            for line in text.lines() {
-                let line = line.split('#').next().unwrap_or("").trim();
-                if line.is_empty() || line.contains(':') {
-                    continue;
-                }
-                if let Ok(parent) = std::fs::canonicalize(dir.join(line)) {
-                    queue.push(parent);
-                }
-            }
-        }
+        queue.extend(profile_chain::parent_dirs(&dir, repos).0);
     }
     out
+}
+
+/// The profile's own value of the incremental variables, rebuilt from the
+/// `make.defaults` along the chain plus the user profile `profile/`; `None`
+/// when the chain cannot be read reliably.
+pub(crate) fn profile_vars(make_profile: &Path) -> Option<profile_chain::ProfileVars> {
+    profile_vars_with(make_profile, &Repos::load())
+}
+
+fn profile_vars_with(make_profile: &Path, repos: &Repos) -> Option<profile_chain::ProfileVars> {
+    let mut layers = profile_chain::chain_order(make_profile, repos)?;
+    if let Some(user) = make_profile.parent().map(|d| d.join("profile"))
+        && user.is_dir()
+    {
+        layers.push(user);
+    }
+    profile_chain::read_profile_vars(&layers, INCREMENTAL_VARS)
 }
 
 /// Parse `portageq envvar -v` output: `NAME=value` where the value is
@@ -325,11 +339,24 @@ pub(crate) struct Token {
     /// A `-flag` of make.conf that the effective value does not contain
     /// (the profile never had it, or removed it already): shown anyway.
     pub(crate) inert: bool,
+    /// Why a `-flag` of make.conf behaves as it does, known only when the
+    /// profile value was rebuilt and agrees with `portageq` (P33).
+    pub(crate) note: Option<&'static str>,
 }
+
+/// `-flag` of make.conf that removes a flag the profile enables.
+pub(crate) const NOTE_PROFILE_ENABLED: &str = "il profilo abilita il flag: make.conf lo rimuove";
+/// `-flag` of make.conf for a flag the profile masks (`use.mask`).
+pub(crate) const NOTE_PROFILE_MASKED: &str = "il profilo lo maschera (use.mask)";
+/// `-flag` of make.conf for a flag a profile layer already removed.
+pub(crate) const NOTE_PROFILE_REMOVED: &str = "il profilo lo aveva gia' rimosso";
+/// `-flag` of make.conf for a flag the profile never had.
+pub(crate) const NOTE_PROFILE_ABSENT: &str = "il profilo non lo aveva";
 
 /// Variables that stack over the profile instead of replacing it.
 const INCREMENTAL_VARS: &[&str] = &[
     "USE",
+    "ACCEPT_KEYWORDS",
     "FEATURES",
     "L10N",
     "PYTHON_TARGETS",
@@ -338,12 +365,67 @@ const INCREMENTAL_VARS: &[&str] = &[
     "RUBY_TARGETS",
 ];
 
+/// Whether the rebuilt profile value, stacked with the last make.conf
+/// assignment (`${NAME}` standing for the profile value, nothing else
+/// expanded), agrees with the effective value from `portageq`, the source
+/// of truth. `USE` and `FEATURES` may have extra tokens in the effective
+/// value (flags derived by Portage, `make.globals`); any other variable
+/// must match as a set. Several assignments with a self reference in the
+/// last one, or any other `$`, are not reliable.
+fn profile_agrees(
+    name: &str,
+    effective: &[&str],
+    make_conf: &[&crate::api::MakeConfVar],
+    profile: &profile_chain::ProfileVar,
+) -> bool {
+    let mut stacked = profile.tokens.clone();
+    let mut removed = Vec::new();
+    if let Some(last) = make_conf.last() {
+        let braced = format!("${{{name}}}");
+        let plain = format!("${name}");
+        let mut tokens: Vec<&str> = Vec::new();
+        for t in last.value.split_whitespace() {
+            if t == braced || t == plain {
+                if make_conf.len() > 1 {
+                    return false;
+                }
+                tokens.extend(profile.tokens.iter().map(String::as_str));
+            } else if t.contains('$') || t.contains('`') {
+                return false;
+            } else {
+                tokens.push(t);
+            }
+        }
+        profile_chain::apply_tokens(&mut stacked, &mut removed, tokens);
+    }
+    // A masked flag is out even when forced.
+    for f in &profile.forced {
+        if !stacked.contains(f) {
+            stacked.push(f.clone());
+        }
+    }
+    stacked.retain(|t| !profile.masked.contains(t));
+    if !stacked.iter().all(|t| effective.contains(&t.as_str())) {
+        return false;
+    }
+    matches!(name, "USE" | "FEATURES") || effective.iter().all(|t| stacked.iter().any(|s| s == t))
+}
+
 /// Split the effective value of an incremental variable and mark the tokens
 /// that also appear in a make.conf assignment of the same variable. A
 /// reference to the variable itself (`${USE}`, `$USE`) is not a token: the
 /// effective value already stacks the profile's. A `-flag` of make.conf
-/// missing from the effective value is appended, marked `inert`.
-fn tokenize(name: &str, effective: &str, make_conf: &[&crate::api::MakeConfVar]) -> Vec<Token> {
+/// missing from the effective value is appended, marked `inert`; when the
+/// profile value is known and agrees with the effective one, a `-flag`
+/// that removes a flag the profile enables is not inert and the others
+/// carry a note telling whether the profile never had the flag or had
+/// already removed it.
+fn tokenize(
+    name: &str,
+    effective: &str,
+    make_conf: &[&crate::api::MakeConfVar],
+    profile: Option<&profile_chain::ProfileVar>,
+) -> Vec<Token> {
     let braced = format!("${{{name}}}");
     let plain = format!("${name}");
     let conf: Vec<&str> = make_conf
@@ -351,20 +433,39 @@ fn tokenize(name: &str, effective: &str, make_conf: &[&crate::api::MakeConfVar])
         .flat_map(|v| v.value.split_whitespace())
         .filter(|t| *t != braced && *t != plain)
         .collect();
-    let mut out: Vec<Token> = effective
-        .split_whitespace()
+    let eff: Vec<&str> = effective.split_whitespace().collect();
+    let profile = profile.filter(|p| profile_agrees(name, &eff, make_conf, p));
+    let mut out: Vec<Token> = eff
+        .iter()
         .map(|t| Token {
-            token: t.to_owned(),
-            from_make_conf: conf.contains(&t),
+            token: (*t).to_owned(),
+            from_make_conf: conf.contains(t),
             inert: false,
+            note: None,
         })
         .collect();
     for t in conf {
         if t.starts_with('-') && !out.iter().any(|o| o.token == t) {
+            let flag = &t[1..];
+            let (inert, note) = match profile {
+                Some(p) if t != "-*" => {
+                    if p.masked.iter().any(|x| x == flag) {
+                        (true, Some(NOTE_PROFILE_MASKED))
+                    } else if p.tokens.iter().any(|x| x == flag) {
+                        (false, Some(NOTE_PROFILE_ENABLED))
+                    } else if p.removed.iter().any(|x| x == flag) {
+                        (true, Some(NOTE_PROFILE_REMOVED))
+                    } else {
+                        (true, Some(NOTE_PROFILE_ABSENT))
+                    }
+                }
+                _ => (true, None),
+            };
             out.push(Token {
                 token: t.to_owned(),
                 from_make_conf: true,
-                inert: true,
+                inert,
+                note,
             });
         }
     }
@@ -389,6 +490,7 @@ fn env_argv(state: &AppState) -> Vec<String> {
 pub(crate) fn effective_rows(
     result: cache::ReadResult,
     make_conf: &[crate::api::MakeConfVar],
+    profile: Option<&profile_chain::ProfileVars>,
 ) -> Option<Vec<EffectiveVar>> {
     let out = result.ok()?;
     if out.exit != 0 && out.exit != 1 {
@@ -398,7 +500,7 @@ pub(crate) fn effective_rows(
     if parsed.is_empty() {
         return None;
     }
-    Some(build_rows(EFFECTIVE_VARS, &parsed, make_conf))
+    Some(build_rows(EFFECTIVE_VARS, &parsed, make_conf, profile))
 }
 
 /// Rows for `names`, in that order, from the parsed `portageq` output.
@@ -406,6 +508,7 @@ fn build_rows(
     names: &[&str],
     parsed: &[(String, String)],
     make_conf: &[crate::api::MakeConfVar],
+    profile: Option<&profile_chain::ProfileVars>,
 ) -> Vec<EffectiveVar> {
     names
         .iter()
@@ -419,7 +522,7 @@ fn build_rows(
                     .iter()
                     .filter(|v| v.name == *name && !v.hidden)
                     .collect();
-                tokenize(name, raw, &all)
+                tokenize(name, raw, &all, profile.and_then(|p| p.get(*name)))
             });
             Some(EffectiveVar {
                 name: (*name).to_owned(),
@@ -447,7 +550,11 @@ pub(crate) async fn effective_fresh(
         .cache
         .lookup_fresh(ENV_NS, &env_argv(state), api::READ_TIMEOUT_MS)
         .await;
-    effective_rows(result, make_conf)
+    effective_rows(
+        result,
+        make_conf,
+        profile_vars(&state.config.make_profile).as_ref(),
+    )
 }
 
 /// Page variant: waits at most `wait`; `Err` means still computing.
@@ -460,7 +567,13 @@ pub(crate) async fn effective_ready(
         .cache
         .lookup_ready(ENV_NS, &env_argv(state), api::READ_TIMEOUT_MS, wait)
         .await
-        .map(|r| effective_rows(r, make_conf))
+        .map(|r| {
+            effective_rows(
+                r,
+                make_conf,
+                profile_vars(&state.config.make_profile).as_ref(),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -511,6 +624,7 @@ mod tests {
             &["API_TOKEN", "CFLAGS", "USE", "ARCH", "MISSING"],
             &parsed,
             &[conf("CFLAGS", "-O2"), conf("USE", "a")],
+            None,
         );
         assert_eq!(rows.len(), 4);
         assert!(rows[0].hidden && rows[0].value == api::HIDDEN_VALUE);
@@ -536,6 +650,7 @@ mod tests {
                 conf("USE", "alsa", "/etc/portage/use.conf"),
                 conf("CFLAGS", "-O2", "make.conf"),
             ],
+            None,
         );
         let tokens = rows[0].tokens.as_ref().unwrap();
         let flags: Vec<(&str, bool)> = tokens
@@ -602,7 +717,7 @@ mod tests {
         };
         let all = [conf("${USE} -gtk -qt5 wayland $USE")];
         let refs: Vec<&crate::api::MakeConfVar> = all.iter().collect();
-        let t = tokenize("USE", "alsa wayland", &refs);
+        let t = tokenize("USE", "alsa wayland", &refs, None);
         let got: Vec<(&str, bool, bool)> = t
             .iter()
             .map(|t| (t.token.as_str(), t.from_make_conf, t.inert))
@@ -616,6 +731,125 @@ mod tests {
                 ("-qt5", true, true),
             ]
         );
+    }
+
+    fn conf_var(name: &str, value: &str) -> crate::api::MakeConfVar {
+        crate::api::MakeConfVar {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            file: "make.conf".to_owned(),
+            hidden: false,
+        }
+    }
+
+    #[test]
+    fn minus_flags_say_what_the_profile_did() {
+        let prof = profile_chain::ProfileVar {
+            tokens: vec!["gtk".into(), "alsa".into()],
+            removed: vec!["qt4".into()],
+            ..Default::default()
+        };
+        let all = [conf_var("USE", "${USE} -gtk -qt4 -nothing")];
+        let refs: Vec<&crate::api::MakeConfVar> = all.iter().collect();
+        // portageq: alsa stays, gtk gone.
+        let t = tokenize("USE", "alsa amd64", &refs, Some(&prof));
+        let got: Vec<(&str, bool, Option<&str>)> = t
+            .iter()
+            .map(|t| (t.token.as_str(), t.inert, t.note))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("alsa", false, None),
+                ("amd64", false, None),
+                ("-gtk", false, Some(NOTE_PROFILE_ENABLED)),
+                ("-qt4", true, Some(NOTE_PROFILE_REMOVED)),
+                ("-nothing", true, Some(NOTE_PROFILE_ABSENT)),
+            ]
+        );
+        // The rebuilt value disagrees with portageq (alsa missing): old behaviour.
+        let nostar = [conf_var("USE", "${USE} -gtk -nothing")];
+        let refs2: Vec<&crate::api::MakeConfVar> = nostar.iter().collect();
+        let t = tokenize("USE", "amd64", &refs2, Some(&prof));
+        assert!(
+            t.iter()
+                .filter(|t| t.token.starts_with('-'))
+                .all(|t| t.inert && t.note.is_none())
+        );
+        // Several assignments with a self reference in the last: not reliable.
+        let two = [conf_var("USE", "x"), conf_var("USE", "${USE} -gtk")];
+        let refs: Vec<&crate::api::MakeConfVar> = two.iter().collect();
+        let t = tokenize("USE", "alsa x", &refs, Some(&prof));
+        assert!(
+            t.iter()
+                .filter(|t| t.token.starts_with('-'))
+                .all(|t| t.note.is_none())
+        );
+        // Other expansions: not reliable either.
+        let odd = [conf_var("USE", "${FOO} -gtk")];
+        let refs: Vec<&crate::api::MakeConfVar> = odd.iter().collect();
+        let t = tokenize("USE", "alsa", &refs, Some(&prof));
+        assert!(t.iter().all(|t| t.note.is_none()));
+        // Masked flags leave the value and are told apart; a mask beats a force.
+        let pm = profile_chain::ProfileVar {
+            tokens: vec!["gtk".into(), "kde".into()],
+            masked: vec!["kde".into(), "forced".into()],
+            forced: vec!["forced".into()],
+            ..Default::default()
+        };
+        let m = [conf_var("USE", "-kde -gtk")];
+        let refs: Vec<&crate::api::MakeConfVar> = m.iter().collect();
+        let t = tokenize("USE", "x", &refs, Some(&pm));
+        assert_eq!(t[1].note, Some(NOTE_PROFILE_MASKED));
+        assert_eq!(t[2].note, Some(NOTE_PROFILE_ENABLED));
+        // Non-USE variables must match exactly (no extra effective token).
+        let p2 = profile_chain::ProfileVar {
+            tokens: vec!["intel".into()],
+            ..Default::default()
+        };
+        let c = [conf_var("VIDEO_CARDS", "-nouveau")];
+        let refs: Vec<&crate::api::MakeConfVar> = c.iter().collect();
+        let t = tokenize("VIDEO_CARDS", "intel", &refs, Some(&p2));
+        assert_eq!(t[1].note, Some(NOTE_PROFILE_ABSENT));
+        let t = tokenize("VIDEO_CARDS", "intel extra", &refs, Some(&p2));
+        assert!(t.iter().all(|t| t.note.is_none()));
+    }
+
+    #[test]
+    fn profile_vars_follow_repo_parents_and_the_user_profile() {
+        let dir = std::env::temp_dir().join(format!("ponte-pv-{}", ulid::Ulid::new()));
+        let g = dir.join("gentoo/profiles/base");
+        let top = dir.join("ovl/profiles/top");
+        let etc = dir.join("etc");
+        for d in [&g, &top, &etc.join("profile")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(g.join("make.defaults"), "USE=\"a b\"\n").unwrap();
+        std::fs::write(top.join("parent"), "gentoo:base\n").unwrap();
+        std::fs::write(top.join("make.defaults"), "USE=\"${USE} -a c\"\n").unwrap();
+        std::fs::write(etc.join("profile/make.defaults"), "USE=\"d\"\n").unwrap();
+        std::fs::write(
+            dir.join("repos.conf"),
+            format!("[gentoo]\nlocation = {}\n", dir.join("gentoo").display()),
+        )
+        .unwrap();
+        let link = etc.join("make.profile");
+        std::os::unix::fs::symlink(&top, &link).unwrap();
+        let repos = Repos::from_paths(&dir.join("repos.conf"), Vec::new());
+        let v = profile_vars_with(&link, &repos).unwrap();
+        assert_eq!(v["USE"].tokens, ["b", "c", "d"]);
+        assert_eq!(v["USE"].removed, ["a"]);
+        // Roots: the repo parent and its files, repos.conf, the user profile.
+        let roots = chain_roots_with(&link, &repos, &dir.join("repos.conf"));
+        let has = |p: std::path::PathBuf| roots.iter().any(|(r, _)| *r == p);
+        let gc = std::fs::canonicalize(&g).unwrap();
+        assert!(has(gc.clone()) && has(gc.join("make.defaults")));
+        assert!(has(dir.join("repos.conf")) && has(etc.join("profile")));
+        // Unknown repo: no reconstruction, but the watcher keeps the rest.
+        std::fs::write(top.join("parent"), "nowhere:base\n").unwrap();
+        assert!(profile_vars_with(&link, &repos).is_none());
+        assert!(!chain_roots_with(&link, &repos, &dir.join("repos.conf")).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

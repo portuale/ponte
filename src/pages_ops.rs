@@ -1037,6 +1037,8 @@ struct TokenRow {
     from_make_conf: bool,
     /// `-flag` of make.conf absent from the effective value.
     inert: bool,
+    /// Tooltip of a make.conf `-flag` (empty when unknown).
+    note: String,
 }
 
 /// One available profile of the read-only list.
@@ -1303,6 +1305,7 @@ async fn effective_block(
                             text: t.token,
                             from_make_conf: t.from_make_conf,
                             inert: t.inert,
+                            note: t.note.unwrap_or_default().to_owned(),
                         })
                         .collect(),
                     name: e.name,

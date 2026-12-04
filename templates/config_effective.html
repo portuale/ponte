@@ -5,7 +5,7 @@
 <thead><tr><th>Variabile</th><th>Valore effettivo</th><th>Origine</th></tr></thead>
 <tbody>
 {% for e in rows %}
-<tr><td class="mono">{{ e.name }}</td><td class="mono{% if e.hidden %} muted{% endif %}">{% if e.tokens.is_empty() %}{{ e.value }}{% else %}{% for t in e.tokens %}{% if t.inert %}<span class="tok-off" title="-flag di make.conf assente dal valore effettivo">{{ t.text }}</span>{% else if t.from_make_conf %}<span class="tok-conf">{{ t.text }}</span>{% else %}<span>{{ t.text }}</span>{% endif %} {% endfor %}{% endif %}</td><td class="muted">{{ e.origin }}</td></tr>
+<tr><td class="mono">{{ e.name }}</td><td class="mono{% if e.hidden %} muted{% endif %}">{% if e.tokens.is_empty() %}{{ e.value }}{% else %}{% for t in e.tokens %}{% if t.inert %}<span class="tok-off" title="-flag di make.conf assente dal valore effettivo{% if !t.note.is_empty() %}: {{ t.note }}{% endif %}">{{ t.text }}</span>{% else if t.from_make_conf && !t.note.is_empty() %}<span class="tok-conf" title="{{ t.note }}">{{ t.text }}</span>{% else if t.from_make_conf %}<span class="tok-conf">{{ t.text }}</span>{% else %}<span>{{ t.text }}</span>{% endif %} {% endfor %}{% endif %}</td><td class="muted">{{ e.origin }}</td></tr>
 {% endfor %}
 </tbody>
 </table>

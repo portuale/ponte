@@ -20,6 +20,7 @@ pub mod pages_ops;
 pub mod pkgrules;
 pub mod pretend;
 pub mod profile;
+pub mod profile_chain;
 pub mod progress;
 pub mod sidebar;
 pub mod templates;

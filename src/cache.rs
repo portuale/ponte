@@ -1262,6 +1262,52 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    #[tokio::test]
+    async fn watcher_follows_repo_colon_parents_through_repos_conf() {
+        let dir = std::env::temp_dir().join(format!("ponte-repowatch-{}", ulid::Ulid::new()));
+        let top = dir.join("ovl/profiles/top");
+        let far = dir.join("gentoo/profiles/far");
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::create_dir_all(&far).unwrap();
+        let cfg = config_in(&dir);
+        std::fs::write(top.join("parent"), "gentoo:far\n").unwrap();
+        std::fs::write(far.join("make.defaults"), "USE=\"a\"\n").unwrap();
+        std::fs::create_dir_all(dir.join("repos.conf")).unwrap();
+        std::fs::write(
+            dir.join("repos.conf/g.conf"),
+            format!("[gentoo]\nlocation = {}\n", dir.join("gentoo").display()),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&top, &cfg.make_profile).unwrap();
+        // SAFETY: only this test reads PONTE_REPOS_CONF to resolve parents
+        // of a profile it owns; others use plain relative parents.
+        unsafe { std::env::set_var("PONTE_REPOS_CONF", dir.join("repos.conf")) };
+        let cache = ReadCache::new();
+        let c = cfg.clone();
+        cache.spawn_watcher_dyn(
+            Vec::new(),
+            move || dynamic_config_roots(&c),
+            Duration::from_millis(30),
+        );
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let g0 = cache.generation();
+        std::fs::write(far.join("make.defaults"), "USE=\"a b\"\n").unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let g1 = cache.generation();
+        assert!(g1 > g0, "repo:path parent edit not seen");
+        // The repos.conf itself is watched: moving the repo changes the chain.
+        std::fs::write(
+            dir.join("repos.conf/g.conf"),
+            "[gentoo]\nlocation = /nonexistent\n",
+        )
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(cache.generation() > g1, "repos.conf edit not seen");
+        // SAFETY: see above.
+        unsafe { std::env::remove_var("PONTE_REPOS_CONF") };
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn fingerprint_tracks_new_entries_in_directories() {
         let dir = std::env::temp_dir().join(format!("ponte-fp-{}", ulid::Ulid::new()));

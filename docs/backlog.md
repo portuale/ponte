@@ -2,7 +2,7 @@
 
 Regole (le stesse di portuale, vedi `portuale/LLM/skills/portuale-slice-delivery`):
 
-- I numeri `P<n>` sono **sequenziali e non si riusano mai**. Prima di aprirne uno si cerca il successivo libero (ultimo usato: **P35**).
+- I numeri `P<n>` sono **sequenziali e non si riusano mai**. Prima di aprirne uno si cerca il successivo libero (ultimo usato: **P36**).
 - Ogni **residuo** di un lavoro ha un proprio numero: nulla resta solo in un messaggio di commit o in una risposta.
 - Una voce chiusa porta lo stato, la data e **una riga di motivazione**: `**<STATO> <data> (…; era: OPEN …)**`.
   - **DONE** — fatto, con il commit.
@@ -50,10 +50,11 @@ Controllo: `python3 -I LLM/tools/backlog_check.py` (P16) prima di ogni commit ch
 30. **P30 — DONE 2026-12-04 (branch main; era: OPEN). Configurazione: residui di P27.** Il watcher ricalcola a ogni giro i file `source`-ati da make.conf (stesso parser della pagina) e la catena del profilo attivo (`parent`, `make.defaults`, `package.*`); `source` espande solo `$VAR`/`${VAR}` già assegnate (più `PORTAGE_CONFIGROOT`/`EPREFIX`), il resto è ignorato con nota in UI/API (`notes`) e mai eseguito; FIFO e file oltre 1 MiB non letti; elenco profili filtrato per l'arch dell'host (`?all=1` per tutti); i `-flag` di make.conf assenti dal valore effettivo compaiono marcati `inert` e `${USE}`/`$USE` non sono token; residui in P33.
 31. **P31 — DONE 2026-12-04 (branch main; era: OPEN). Badge «Aggiornabile»: residui di P28.** La scheda Configurazione legge le directory `package.*` con lo stesso lettore del badge (ricorsivo, nascosti e backup saltati); `package.mask`/`package.unmask` del profilo non vanno riletti perché `masked` di eix li include già (verificato); casi `-*`, `~arch`, `-arch`, `-~arch` coperti da test senza bug; residui in P34.
 32. **P32 — DONE 2026-12-04 (branch main; era: OPEN). Cache: residui di P29.** `search` è fra i namespace economici (quota eager e espulsione di `exact`/`preview`); `equery uses` (`uses`, economico), `host_accept` (`hostenv`, non più un `OnceLock` mai invalidato) e le notizie (`news`, con `PONTE_NEWS_DIR` nel watcher) passano dalla cache perché il fingerprint copre già i loro file; `logs.rs` e `tools.rs` restano fuori; residui in P35.
-33. **P33 — OPEN. Configurazione: residui di P30.** Nessun cambio di profilo (serve portuale-agent), i `parent` `repo:percorso` non sono seguiti dal watcher e `${USE}` in make.conf è scartato invece di essere sostituito col valore del profilo; dettagli in `LLM/backlog-P33.md`.
+33. **P33 — DONE 2026-12-04 (branch main; era: OPEN). Configurazione: residui di P30.** I parent `repo:percorso` sono risolti da `repos.conf` (`PONTE_REPOS_CONF`, nessuna esecuzione) e seguiti dal watcher; `make.defaults` lungo la catena (più `use.mask`/`use.force` per `USE`) ricostruisce il valore del profilo, usato solo se concorda con `portageq` per distinguere i `-flag` di make.conf (abilitato, mascherato, già rimosso, assente dal profilo) e per `${USE}` nell'analisi; resta il cambio profilo (serve portuale-agent), residuo P36.
 
 ## Chiuse
 
 - **P0 — DONE 2026-12-02. Esempio del formato.** Le pagine del wireframe (Scopri, Pacchetto, Installati, Aggiornamenti, Coda, Configurazione, Strumenti, Terminale), il banner dei conflitti di slot, il logo, la pagina Log al posto di `elogv` e gli applet di sola lettura in Strumenti sono nella storia di git (`git log`); non ricevono un numero a posteriori.
 34. **P34 — OPEN. Badge «Aggiornabile»: residui di P31.** `[use]` non valutabile senza i flag USE per versione, `package.env` ignora le variabili diverse da `ACCEPT_KEYWORDS` e il piano fresco vale solo per le opzioni di default; dettagli in `LLM/backlog-P34.md`.
 35. **P35 — OPEN. Cache: residui di P32.** Log e strumenti restano fuori dalla cache (file non osservati, argomenti liberi) e le notizie dei repo diversi da gentoo non sono osservate oltre lo stato `eselect news`; dettagli in `LLM/backlog-P35.md`.
+36. **P36 — OPEN. Configurazione: cambio profilo.** Richiede portuale-agent perché né portuale né sestante hanno un applet `eselect`; la pagina resta in sola lettura; dettagli in `LLM/backlog-P33.md`.
