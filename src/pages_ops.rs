@@ -252,6 +252,11 @@ struct PlanView {
     status: String,
     /// The fragment also carries the "Aggiorna tutto" block out of band.
     oob: bool,
+    /// While computing: "1.240 pacchetti analizzati · …" from the latest
+    /// `progress` event, or just the elapsed time (backlog P3).
+    progress: String,
+    /// Backtrack budget used, in percent; only when portuale knows a maximum.
+    progress_bar: Option<u32>,
 }
 
 #[derive(Template)]
@@ -343,6 +348,23 @@ fn plan_view_error(message: String, oob: bool) -> PlanView {
         stale: false,
         status: String::new(),
         oob,
+        progress: String::new(),
+        progress_bar: None,
+    }
+}
+
+/// Text and bar for a running computation (empty when nothing runs).
+fn progress_parts(view: &cache::View) -> (String, Option<u32>) {
+    if !view.computing {
+        return (String::new(), None);
+    }
+    match (&view.progress, view.running_secs) {
+        (Some(p), _) => (
+            p.summary(),
+            p.restart_fraction().map(|f| (f * 100.0).round() as u32),
+        ),
+        (None, Some(secs)) => (format!("In corso da {secs} s"), None),
+        (None, None) => (String::new(), None),
     }
 }
 
@@ -355,10 +377,13 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
         .cache
         .lookup(PLAN_NS, &argv, api::READ_TIMEOUT_MS, PLAN_WAIT, force)
         .await;
+    let (progress, progress_bar) = progress_parts(&view);
     let Some(value) = view.value.clone() else {
         return PlanView {
             pending: true,
             stale: true,
+            progress,
+            progress_bar,
             status: "Calcolo del piano in corso…".to_owned(),
             ..plan_view_error(
                 "Il primo calcolo del piano può richiedere diversi secondi.".to_owned(),
@@ -397,6 +422,8 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
         stale: !view.fresh,
         status,
         oob,
+        progress,
+        progress_bar,
     }
 }
 

@@ -447,3 +447,5 @@ td .badge { white-space: nowrap; }
 .ops-plan-wrap[data-stale="true"] table.pkg a,
 .ops-plan-wrap[data-stale="true"] .ops-o,
 .ops-plan-wrap[data-stale="true"] .ops-legend { color: #a3a9b4; }
+.ops-progress { margin: 0.25rem 0 0.5rem; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.ops-progress progress { vertical-align: middle; width: 8rem; margin-left: 0.5rem; }

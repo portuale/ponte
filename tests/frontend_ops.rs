@@ -87,6 +87,8 @@ async fn setup() -> TestApp {
         r#"#!/bin/bash
 echo "$@" >> "{dir}/argv.log"
 if [[ -f "{dir}/conflict.json" && "$*" == *--json* ]]; then cat "{dir}/conflict.json"; exit 1
+elif [[ -f "{dir}/progress.flag" && "$*" == *--json* ]]; then
+  printf '%s\n' '{{"ev":"progress","phase":"resolve","nodes":1240,"deps":3870,"restarts":2,"max_restarts":20,"elapsed_ms":8200}}' >&"$PORTUALE_EVENT_FD"; sleep 5; cat "{dir}/fixture.json"
 elif [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
 elif [[ "$*" == *"--jobs 9"* ]]; then sleep 3; cat "{dir}/fixture.json"
 elif [[ "$*" == *--pretend* || "$1 $2" == "emerge -puDN" || "$2" == -p* ]]; then cat "{dir}/fixture.json"
@@ -323,7 +325,7 @@ async fn updates_cached_list_turns_obsolete_after_a_system_change() {
             .contains("il sistema è cambiato dopo il calcolo, obsoleto")
     );
     assert!(
-        stale.body.contains("hx-trigger=\"every 2s\""),
+        stale.body.contains("hx-trigger=\"every 1s\""),
         "polls while stale"
     );
     assert!(
@@ -337,9 +339,30 @@ async fn updates_cached_list_turns_obsolete_after_a_system_change() {
         "{}",
         fresh.body
     );
-    assert!(!fresh.body.contains("hx-trigger=\"every 2s\""));
+    assert!(!fresh.body.contains("hx-trigger=\"every 1s\""));
     // One recompute for the invalidation, shared by every request.
     assert_eq!(argv_log(&t).matches("--json").count(), runs_before + 1);
+}
+
+/// P3: while the plan is computing, the fragment shows the latest `progress`
+/// event of portuale (numbers, and a bar only for the restart budget).
+#[tokio::test]
+async fn plan_fragment_shows_resolver_progress() {
+    let t = setup().await;
+    std::fs::write(t.dir.join("progress.flag"), "").unwrap();
+    // Other options than the warmed default: a new computation starts.
+    let url = "/fragments/updates-plan?opts=1&deep=on&newuse=on&usepkg=on";
+    let _ = get(&t.base, url).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let frag = get(&t.base, url).await;
+    assert!(
+        frag.body
+            .contains("1.240 pacchetti analizzati · 3.870 dipendenze · riavvio 2 di 20"),
+        "{}",
+        frag.body
+    );
+    assert!(frag.body.contains("<progress max=\"100\" value=\"10\">"));
+    assert!(frag.body.contains("hx-trigger=\"every 1s\""));
 }
 
 /// Unchanged system: reopening the page does not run the resolver again.

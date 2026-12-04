@@ -1,5 +1,6 @@
-<div id="ops-plan-wrap" class="ops-plan-wrap" data-stale="{{ plan.stale }}" aria-live="polite" aria-busy="{{ plan.stale }}"{% if plan.stale %} hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="ops-plan-wrap" class="ops-plan-wrap" data-stale="{{ plan.stale }}" aria-live="polite" aria-busy="{{ plan.stale }}"{% if plan.stale %} hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
 {% if plan.status != "" %}<p class="ops-fresh{% if plan.stale %} is-stale{% endif %}" role="status">{{ plan.status }}</p>{% endif %}
+{% if plan.progress != "" %}<p class="ops-progress" role="status">{{ plan.progress }}{% if let Some(pct) = plan.progress_bar %} <progress max="100" value="{{ pct }}"></progress>{% endif %}</p>{% endif %}
 <div class="ops-tiles" aria-label="Riepilogo del piano">
 <div class="ops-tile"><b>{{ plan.summary.upgrades }}</b><span>aggiornamenti</span></div>
 <div class="ops-tile"><b>{{ plan.summary.news }}</b><span>nuovi pacchetti</span></div>

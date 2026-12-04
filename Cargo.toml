@@ -27,3 +27,5 @@ tower-http = { version = "0.6", features = ["fs"] }
 # Already in the tree via axum; promoted to direct so `events.rs` can name
 # `futures_core::Stream` for the SSE tail without new crates.
 futures-core = "0.3"
+# Already in the tree via tokio; direct so cli.rs can hand the child the event fd (dup2).
+libc = "0.2"

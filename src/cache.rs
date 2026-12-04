@@ -21,10 +21,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use crate::cli::{self, CliError, Output};
 use crate::config::Config;
+use crate::progress::Progress;
 
 /// Result of one subprocess run, exactly as [`cli::run_read`] returned it.
 pub type ReadResult = Result<Output, CliError>;
@@ -66,12 +67,32 @@ pub struct View {
     pub other_argv: bool,
     /// A recomputation for the asked key is running.
     pub computing: bool,
+    /// While computing: the latest `progress` event of the child, if it
+    /// sent any (backlog P3).
+    pub progress: Option<Progress>,
+    /// While computing: seconds since the computation started.
+    pub running_secs: Option<u64>,
 }
 
 #[derive(Debug, Default)]
 struct Slot {
     value: Option<Arc<Computed>>,
     computing: bool,
+    /// Latest progress of the running computation, and when it started.
+    progress: Option<watch::Receiver<Option<Progress>>>,
+    started: Option<Instant>,
+}
+
+impl Slot {
+    fn live(&self) -> (Option<Progress>, Option<u64>) {
+        if !self.computing {
+            return (None, None);
+        }
+        (
+            self.progress.as_ref().and_then(|r| r.borrow().clone()),
+            self.started.map(|t| t.elapsed().as_secs()),
+        )
+    }
 }
 
 #[derive(Debug, Default)]
@@ -120,19 +141,30 @@ impl ReadCache {
         if let Some(slot) = st.slots.get(key)
             && let Some(v) = &slot.value
         {
+            let (progress, running_secs) = slot.live();
             return View {
                 value: Some(v.clone()),
                 fresh: v.generation == generation && !slot.computing,
                 other_argv: false,
                 computing: slot.computing,
+                progress,
+                running_secs,
             };
         }
-        let computing = st.slots.get(key).is_some_and(|s| s.computing);
+        let (computing, progress, running_secs) = match st.slots.get(key) {
+            Some(slot) => {
+                let (p, r) = slot.live();
+                (slot.computing, p, r)
+            }
+            None => (false, None, None),
+        };
         View {
             value: st.last.get(ns).cloned(),
             fresh: false,
             other_argv: true,
             computing,
+            progress,
+            running_secs,
         }
     }
 
@@ -151,6 +183,7 @@ impl ReadCache {
     ) -> View {
         let key = key_of(argv);
         let generation = self.generation();
+        let mut events = None;
         let start = {
             let mut st = self.inner.state.lock().expect("cache lock");
             let slot = st.slots.entry(key.clone()).or_default();
@@ -166,11 +199,16 @@ impl ReadCache {
                     });
             if need {
                 slot.computing = true;
+                let (tx, rx) = watch::channel(None);
+                slot.progress = Some(rx);
+                slot.started = Some(Instant::now());
+                events = Some(tx);
             }
             need
         };
         if start {
             tokio::spawn(compute(
+                events.take(),
                 self.inner.clone(),
                 ns.to_owned(),
                 key.clone(),
@@ -222,6 +260,7 @@ impl ReadCache {
 }
 
 async fn compute(
+    events: Option<watch::Sender<Option<Progress>>>,
     inner: Arc<Inner>,
     ns: String,
     key: String,
@@ -229,7 +268,7 @@ async fn compute(
     timeout_ms: u64,
     generation: u64,
 ) {
-    let result = cli::run_read(&argv, timeout_ms).await;
+    let result = cli::run_read_events(&argv, timeout_ms, events).await;
     let value = Arc::new(Computed {
         argv,
         result,
@@ -241,6 +280,8 @@ async fn compute(
         let slot = st.slots.entry(key).or_default();
         slot.value = Some(value.clone());
         slot.computing = false;
+        slot.progress = None;
+        slot.started = None;
         st.last.insert(ns, value);
     }
     inner.done.notify_waiters();
@@ -394,6 +435,24 @@ mod tests {
         assert!(x.fresh && y.fresh);
         assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn running_computation_exposes_latest_progress() {
+        let cache = ReadCache::new();
+        let a = argv(
+            r#"printf '%s\n' '{"ev":"progress","phase":"resolve","nodes":7,"deps":3,"restarts":0,"max_restarts":20,"elapsed_ms":250}' >&"$PORTUALE_EVENT_FD"; sleep 1; echo ok"#,
+        );
+        let v = cache.lookup("t", &a, 5_000, Duration::ZERO, false).await;
+        assert!(v.computing && v.progress.is_none());
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let v = cache.lookup("t", &a, 5_000, Duration::ZERO, false).await;
+        assert_eq!(v.progress.map(|p| p.nodes), Some(7));
+        assert!(v.running_secs.is_some());
+        let done = cache
+            .lookup("t", &a, 5_000, Duration::from_secs(5), false)
+            .await;
+        assert!(done.fresh && done.progress.is_none() && done.running_secs.is_none());
     }
 
     #[test]

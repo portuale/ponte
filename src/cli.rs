@@ -7,7 +7,11 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::AsyncReadExt;
+use std::os::fd::AsRawFd;
+
+use tokio::io::{AsyncBufReadExt, AsyncReadExt};
+
+use crate::progress::{self, CHILD_EVENT_FD, Progress};
 
 /// Maximum captured stdout per read: 16 MiB. Anything larger is rejected with
 /// [`CliError::TooLarge`] instead of being buffered.
@@ -53,17 +57,72 @@ impl std::error::Error for CliError {}
 /// Never spawns a shell: each element is one exec argument. Kills the child
 /// on timeout or when stdout exceeds [`MAX_STDOUT_BYTES`].
 pub async fn run_read(argv: &[String], timeout_ms: u64) -> Result<Output, CliError> {
+    run_read_events(argv, timeout_ms, None).await
+}
+
+/// Like [`run_read`], and with `events` set the child also gets an event
+/// pipe (`PORTUALE_EVENT_FD`, backlog P3): every `progress` line it writes
+/// replaces the value in `events`, so a watcher sees only the latest one.
+/// Without the variable portuale's cost and output are unchanged.
+pub async fn run_read_events(
+    argv: &[String],
+    timeout_ms: u64,
+    events: Option<tokio::sync::watch::Sender<Option<Progress>>>,
+) -> Result<Output, CliError> {
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| CliError::Spawn("empty argv: no program to run".to_owned()))?;
-    let mut child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| CliError::Spawn(e.to_string()))?;
+        .kill_on_drop(true);
+    // The write end stays alive until the child is spawned; dropping it
+    // afterwards makes the reader see EOF when the child exits.
+    let mut write_end = None;
+    let mut reader = None;
+    if let Some(sender) = events {
+        let (tx, rx) =
+            tokio::net::unix::pipe::pipe().map_err(|e| CliError::Spawn(e.to_string()))?;
+        let fd = tx
+            .into_blocking_fd()
+            .map_err(|e| CliError::Spawn(e.to_string()))?;
+        let raw = fd.as_raw_fd();
+        command.env("PORTUALE_EVENT_FD", CHILD_EVENT_FD.to_string());
+        // SAFETY: only async-signal-safe calls (`dup2`, `fcntl`) between
+        // fork and exec. `dup2` clears close-on-exec on the new descriptor;
+        // when it is already the right number it is cleared explicitly.
+        unsafe {
+            command.pre_exec(move || {
+                if raw == CHILD_EVENT_FD {
+                    let flags = libc::fcntl(raw, libc::F_GETFD);
+                    if flags < 0 || libc::fcntl(raw, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                } else if libc::dup2(raw, CHILD_EVENT_FD) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        write_end = Some(fd);
+        reader = Some((rx, sender));
+    }
+    let spawned = command.spawn();
+    drop(write_end);
+    let mut child = spawned.map_err(|e| CliError::Spawn(e.to_string()))?;
+    let events_task = reader.map(|(rx, sender)| {
+        tokio::spawn(async move {
+            let mut lines = tokio::io::BufReader::new(rx).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Some(p) = progress::parse_line(&line) {
+                    sender.send_replace(Some(p));
+                }
+            }
+        })
+    });
     let mut stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
 
@@ -112,19 +171,50 @@ pub async fn run_read(argv: &[String], timeout_ms: u64) -> Result<Output, CliErr
         })
     };
 
-    match tokio::time::timeout(Duration::from_millis(timeout_ms), work).await {
+    let outcome = match tokio::time::timeout(Duration::from_millis(timeout_ms), work).await {
         Ok(result) => result,
         Err(_) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
             Err(CliError::Timeout)
         }
+    };
+    if let Some(mut task) = events_task {
+        // The child is gone: the pipe reaches EOF once its last lines are
+        // read. Do not wait for a descendant that kept the write end open.
+        if tokio::time::timeout(Duration::from_millis(200), &mut task)
+            .await
+            .is_err()
+        {
+            task.abort();
+        }
     }
+    outcome
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn latest_progress_line_reaches_the_watcher() {
+        let (tx, rx) = tokio::sync::watch::channel(None);
+        let script = r#"printf '%s\n' '{"ev":"progress","phase":"resolve","nodes":1,"deps":2,"restarts":0,"max_restarts":20,"elapsed_ms":250}' >&"$PORTUALE_EVENT_FD"; printf '%s\n' '{"ev":"progress","phase":"order","nodes":9,"deps":8,"restarts":1,"max_restarts":20,"elapsed_ms":500}' >&"$PORTUALE_EVENT_FD"; echo done"#;
+        let out = run_read_events(&s(&["sh", "-c", script]), 10_000, Some(tx))
+            .await
+            .unwrap();
+        assert_eq!(out.stdout, "done\n");
+        let last = rx.borrow().clone().expect("a progress value");
+        assert_eq!((last.phase.as_str(), last.nodes), ("order", 9));
+    }
+
+    #[tokio::test]
+    async fn without_events_the_variable_is_absent() {
+        let out = run_read(&s(&["sh", "-c", "echo ${PORTUALE_EVENT_FD:-none}"]), 10_000)
+            .await
+            .unwrap();
+        assert_eq!(out.stdout, "none\n");
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(ToString::to_string).collect()
