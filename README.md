@@ -38,11 +38,12 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_MAKE_PROFILE` | `/etc/portage/make.profile` | symlink to the active Portage profile (read, never followed by a process) |
 | `PONTE_PROFILE_REPOS` | `/var/db/repos/gentoo` | colon-separated repository roots whose `profiles/profiles.desc` feeds the read-only list of available profiles in `/config?s=make-conf` (the active profile's own repository is always read) |
 | `PONTE_LOG_DIR` | `/var/log/portage` | Portage log dir: build logs `*.log` and `elog/<cat>/` (page `/logs`) |
-| `PONTE_EAGER_REFRESH` | `1` | `0` turns off the eager recompute of the hot cache entries after a change (2 s quiet period, never while a write job is queued or running); reads are then recomputed on the next visit; the five `PONTE_EAGER_*` below tune it (a non-numeric or zero value keeps the default) |
+| `PONTE_EAGER_REFRESH` | `1` | `0` turns off the eager recompute of the hot cache entries after a change (2 s quiet period, never while a write job is queued or running); reads are then recomputed on the next visit; the `PONTE_EAGER_*` below tune it (a non-numeric or zero value keeps the default) |
 | `PONTE_EAGER_QUIET_MS` | `2000` | quiet time after the last change before the eager recompute starts |
 | `PONTE_EAGER_POLL_MS` | `5000` | how often to look again while a write job is queued or running |
 | `PONTE_EAGER_WINDOW_SECS` | `600` | a cache entry counts as hot (recomputed eagerly) when it was asked for within this many seconds |
 | `PONTE_EAGER_MAX_SLOTS` | `6` | hot entries recomputed per round (the default update plan always comes first) |
+| `PONTE_EAGER_CHEAP_SLOTS` | `2` | of the `PONTE_EAGER_MAX_SLOTS` places, at most this many go to the per-package namespaces (`eix --exact` detail, one-package `emerge -p` preview), so the package pages visited lately do not crowd out the plan, Installati or the search |
 | `PONTE_EAGER_PARALLEL` | `2` | recomputations running at once |
 | `PONTE_AGENT_SOCKET` | non impostato | socket Unix del `portuale-agent` (client P19, non ancora collegato a job e pagine) |
 | `PONTE_AGENT_ADDR` | non impostato | `host:port` TCP dell'agent con mTLS (TLS 1.3, ALPN `portuale-agent/0`); richiede CA, certificato e chiave; alternativa a `PONTE_AGENT_SOCKET` |

@@ -3,8 +3,7 @@
 //! Pages (`/`, `/discover`, `/installed`, `/updates`, `/queue`, `/config`,
 //! `/tools`, `/shell`)
 //! render the shell with the sidebar; tables refresh through the fragment
-//! endpoints (`/fragments/search-rows|package-detail|jobs|installed-rows|
-//! updates-rows`). Every state-changing control is a plain `POST` form, so
+//! endpoints (`/fragments/search-rows|package-detail|jobs|installed-rows`). Every state-changing control is a plain `POST` form, so
 //! the UI degrades to full-page posts without JS; htmx only enhances via
 //! `hx-get`/`hx-post`. Fragment handlers reuse the argv pins documented in
 //! `api.rs` and degrade to a 200 HTML error row (never a JSON error) when
@@ -52,7 +51,6 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/fragments/depclean-preview",
             get(fragment_depclean_preview),
         )
-        .route("/fragments/updates-rows", get(fragment_updates_rows))
         .route("/static/style.css", get(style))
         .route("/static/htmx.min.js", get(htmx_js))
         .route("/static/htmx-ext-sse.js", get(sse_js))
@@ -777,95 +775,6 @@ async fn fragment_depclean_preview(
 ) -> Html<String> {
     let atoms = params.get("atoms").map(String::as_str).unwrap_or("");
     Html(render_depclean_preview(&state, atoms).await)
-}
-
-#[derive(Template)]
-#[template(path = "updates_rows.html")]
-struct UpdatesRowsTpl {
-    entries: Vec<UpdateRow>,
-    has_error: bool,
-    error: String,
-}
-
-struct UpdateRow {
-    outcome: String,
-    category: String,
-    package: String,
-    version: String,
-    from: String,
-}
-
-fn update_row(e: pretend::Entry) -> UpdateRow {
-    UpdateRow {
-        outcome: e.outcome,
-        category: e.category,
-        package: e.package,
-        version: e.version,
-        from: e.from_version.unwrap_or_else(|| "—".to_owned()),
-    }
-}
-
-async fn render_updates_rows(state: &AppState) -> String {
-    // Pinned argv mirrors `api::updates`:
-    // `portuale emerge -puDN @world --json`.
-    let argv = vec![
-        state.config.portuale_bin.clone(),
-        "emerge".to_owned(),
-        "-puDN".to_owned(),
-        "@world".to_owned(),
-        "--json".to_owned(),
-    ];
-    // Like the other pages: wait a little, then "calcolo in corso" and
-    // poll; `/api/v1/updates` keeps `lookup_fresh`.
-    let out = match state
-        .cache
-        .lookup_ready(
-            crate::pages_ops::PLAN_NS,
-            &argv,
-            api::READ_TIMEOUT_MS,
-            PAGE_WAIT,
-        )
-        .await
-    {
-        Err(view) => {
-            return pending_html(
-                &view,
-                "/fragments/updates-rows".to_owned(),
-                PendingKind::Row(4),
-            );
-        }
-        Ok(Ok(out)) => out,
-        Ok(Err(e)) => {
-            return render_html(UpdatesRowsTpl {
-                entries: Vec::new(),
-                has_error: true,
-                error: format!("backend non disponibile: {e}"),
-            });
-        }
-    };
-    if out.exit != 0 && pretend::parse_entries(&out.stdout).is_err() {
-        return render_html(UpdatesRowsTpl {
-            entries: Vec::new(),
-            has_error: true,
-            error: format!("pretend fallito (exit {})", out.exit),
-        });
-    }
-    match pretend::parse_entries(&out.stdout) {
-        Ok(entries) => render_html(UpdatesRowsTpl {
-            entries: entries.into_iter().map(update_row).collect(),
-            has_error: false,
-            error: String::new(),
-        }),
-        Err(e) => render_html(UpdatesRowsTpl {
-            entries: Vec::new(),
-            has_error: true,
-            error: format!("output pretend illeggibile: {e}"),
-        }),
-    }
-}
-
-async fn fragment_updates_rows(State(state): State<AppState>) -> Html<String> {
-    Html(render_updates_rows(&state).await)
 }
 
 // Pages.

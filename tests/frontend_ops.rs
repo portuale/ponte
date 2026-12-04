@@ -454,9 +454,8 @@ async fn api_updates_is_served_from_the_cache_when_fresh() {
     assert!(n >= 1);
     let b = get(&t.base, "/api/v1/updates").await;
     assert_eq!(b.body, a.body);
-    // The plan page and the rows fragment share the same key.
+    // The plan page shares the same key.
     get(&t.base, "/updates").await;
-    get(&t.base, "/fragments/updates-rows").await;
     assert_eq!(runs(&t), n, "no further spawn: {}", argv_log(&t));
     t.cache.invalidate();
     let c = get(&t.base, "/api/v1/updates").await;

@@ -1,9 +1,0 @@
-{% if has_error %}
-<tr><td colspan="4" class="error">{{ error }}</td></tr>
-{% elif entries.is_empty() %}
-<tr><td colspan="4">Sistema aggiornato: nessun merge da fare.</td></tr>
-{% else %}
-{% for e in entries %}
-<tr><td>{{ e.outcome }}</td><td>{{ e.category }}/{{ e.package }}</td><td>{{ e.version }}</td><td>{{ e.from }}</td></tr>
-{% endfor %}
-{% endif %}

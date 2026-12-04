@@ -316,7 +316,6 @@ async fn fragments_are_html_partials() {
         "/fragments/package-detail?cp=app-shells/bash",
         "/fragments/jobs",
         "/fragments/installed-rows",
-        "/fragments/updates-rows",
     ] {
         let (status, content_type, _) = get_html_full(&t.base, path).await;
         assert_eq!(status, 200, "GET {path} must be 200 even degraded");

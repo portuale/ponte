@@ -174,6 +174,10 @@ pub struct EagerConfig {
     pub max_parallel: usize,
     /// Hot slots refreshed per round (pinned ones come first).
     pub max_slots: usize,
+    /// Of those, at most this many from the cheap namespaces
+    /// ([`CHEAP_NAMESPACES`]: one slot per visited package), so they do not
+    /// take the places of the plan, Installati or the search.
+    pub cheap_slots: usize,
 }
 
 impl Default for EagerConfig {
@@ -184,14 +188,15 @@ impl Default for EagerConfig {
             hot_window: Duration::from_secs(10 * 60),
             max_parallel: 2,
             max_slots: 6,
+            cheap_slots: 2,
         }
     }
 }
 
 impl EagerConfig {
     /// Defaults overridden by `PONTE_EAGER_QUIET_MS`, `PONTE_EAGER_POLL_MS`,
-    /// `PONTE_EAGER_WINDOW_SECS`, `PONTE_EAGER_MAX_SLOTS` and
-    /// `PONTE_EAGER_PARALLEL`. A value that is not a positive integer is
+    /// `PONTE_EAGER_WINDOW_SECS`, `PONTE_EAGER_MAX_SLOTS`,
+    /// `PONTE_EAGER_CHEAP_SLOTS` and `PONTE_EAGER_PARALLEL`. A value that is not a positive integer is
     /// ignored (the default stays).
     pub fn from_env() -> Self {
         Self::from_lookup(|name| std::env::var(name).ok())
@@ -216,6 +221,9 @@ impl EagerConfig {
         }
         if let Some(n) = num("PONTE_EAGER_MAX_SLOTS") {
             cfg.max_slots = usize::try_from(n).unwrap_or(cfg.max_slots);
+        }
+        if let Some(n) = num("PONTE_EAGER_CHEAP_SLOTS") {
+            cfg.cheap_slots = usize::try_from(n).unwrap_or(cfg.cheap_slots);
         }
         if let Some(n) = num("PONTE_EAGER_PARALLEL") {
             cfg.max_parallel = usize::try_from(n).unwrap_or(cfg.max_parallel);
@@ -515,6 +523,7 @@ impl ReadCache {
                 .filter(|p| stale(st.slots.get(&key_of(&p.argv))))
                 .cloned()
                 .collect();
+            let mut cheap = out.iter().filter(|p| is_cheap(&p.ns)).count();
             let mut hot: Vec<(&String, &Slot)> = st
                 .slots
                 .iter()
@@ -527,6 +536,12 @@ impl ReadCache {
             hot.sort_by_key(|(_, s)| std::cmp::Reverse(s.used));
             for (_, s) in hot {
                 let Some(v) = &s.value else { continue };
+                if is_cheap(&s.ns) {
+                    if cheap >= cfg.cheap_slots {
+                        continue;
+                    }
+                    cheap += 1;
+                }
                 if !out.iter().any(|p| p.argv == v.argv) {
                     out.push(Pin {
                         ns: s.ns.clone(),
@@ -601,6 +616,19 @@ impl ReadCache {
 /// without bound.
 const MAX_SLOTS: usize = 64;
 
+/// Namespaces with one slot per visited package (`eix --exact`, the
+/// `emerge -p` preview of one package): cheap to recompute on a visit, so
+/// they get a quota in the eager round and, when the table is full, are
+/// evicted first once they hold more than [`MAX_CHEAP_SLOTS`] of it.
+const CHEAP_NAMESPACES: [&str; 2] = ["exact", "preview"];
+
+/// Cheap slots kept before they become the first eviction victims.
+const MAX_CHEAP_SLOTS: usize = MAX_SLOTS * 3 / 4;
+
+fn is_cheap(ns: &str) -> bool {
+    CHEAP_NAMESPACES.contains(&ns)
+}
+
 /// How long past the child's own timeout [`ReadCache::lookup_fresh`] waits.
 const FRESH_MARGIN: Duration = Duration::from_secs(2);
 
@@ -642,7 +670,8 @@ async fn eager_scheduler<R, Fut>(
 }
 
 /// Make room (before adding a slot) by dropping the slot idle for the
-/// longest, idle meaning "since it was last asked for or computed". Slots
+/// longest, idle meaning "since it was last asked for or computed" (among
+/// the cheap namespaces only, once they hold over three quarters). Slots
 /// being computed and pinned reads (the default plan, ~20 s to rebuild) are
 /// never dropped: a burst of one-off keys, such as one detail page per
 /// package, can only displace other cheap entries.
@@ -658,10 +687,16 @@ fn evict_idle(st: &mut State) {
                 (None, None) => Duration::MAX,
             }
         };
+        // A burst of detail visits drops older detail slots, not the plan,
+        // Installati or search slots.
+        let cheap = st.slots.values().filter(|s| is_cheap(&s.ns)).count();
+        let only_cheap = cheap > MAX_CHEAP_SLOTS;
         let victim = st
             .slots
             .iter()
-            .filter(|(k, s)| !s.computing && !pinned.contains(k))
+            .filter(|(k, s)| {
+                !s.computing && !pinned.contains(k) && (!only_cheap || is_cheap(&s.ns))
+            })
             .max_by_key(|(_, s)| idle(s))
             .map(|(k, _)| k.clone());
         match victim {
@@ -999,8 +1034,9 @@ mod tests {
         }
         assert!(cache.peek_fresh("plan", &plan).is_some(), "pinned evicted");
         assert!(cache.inner.state.lock().unwrap().slots.len() <= MAX_SLOTS);
-        // The oldest unpinned one went first.
-        assert!(cache.peek_fresh("t", &cold).is_none());
+        // The detail slots displaced each other, not the older other-namespace
+        // slot (see `eviction_takes_cheap_slots_first...`).
+        assert!(cache.peek_fresh("t", &cold).is_some());
         // The most recently used one is still there.
         let last = argv(&format!("echo pkg{}", MAX_SLOTS + 19));
         assert!(cache.peek_fresh("exact", &last).is_some());
@@ -1030,6 +1066,8 @@ mod tests {
         assert_eq!(c.poll, Duration::from_secs(1));
         assert_eq!(c.hot_window, Duration::from_secs(30));
         assert_eq!((c.max_slots, c.max_parallel), (3, 1));
+        assert_eq!(env(&[]).cheap_slots, 2);
+        assert_eq!(env(&[("PONTE_EAGER_CHEAP_SLOTS", "4")]).cheap_slots, 4);
         // Not numeric, zero or negative: the defaults stay.
         let c = env(&[
             ("PONTE_EAGER_QUIET_MS", "abc"),
@@ -1248,6 +1286,54 @@ mod tests {
         assert!(v.fresh);
         assert_eq!(hot_runs(), 2);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn cheap_namespaces_have_an_eager_quota() {
+        let cache = ReadCache::new();
+        let wait = Duration::from_secs(5);
+        // Five detail slots used last, two heavier ones used before.
+        for (ns, name) in [("search", "s1"), ("installed", "i1")] {
+            cache
+                .lookup(ns, &argv(&format!("echo {name}")), 5_000, wait, false)
+                .await;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        for i in 0..5 {
+            let ns = if i % 2 == 0 { "exact" } else { "preview" };
+            cache
+                .lookup(ns, &argv(&format!("echo pkg{i}")), 5_000, wait, false)
+                .await;
+        }
+        cache.invalidate();
+        let cfg = EagerConfig::default();
+        // 6 places: 2 cheap + the 2 others, not 6 of the 7 recent ones.
+        assert_eq!(cache.refresh_hot(&cfg).await, 4);
+        cache.invalidate();
+        let cfg = EagerConfig {
+            cheap_slots: 5,
+            ..EagerConfig::default()
+        };
+        assert_eq!(cache.refresh_hot(&cfg).await, 6, "capped by max_slots");
+    }
+
+    #[tokio::test]
+    async fn eviction_takes_cheap_slots_first_once_they_exceed_their_share() {
+        let cache = ReadCache::new();
+        let wait = Duration::from_secs(5);
+        let old = argv("echo old-search");
+        cache.lookup("search", &old, 5_000, wait, false).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        for i in 0..(MAX_SLOTS + 10) {
+            cache
+                .lookup("exact", &argv(&format!("echo pkg{i}")), 5_000, wait, false)
+                .await;
+        }
+        // The oldest slot overall is the search one, but the details were
+        // the ones to go.
+        assert!(cache.peek_fresh("search", &old).is_some(), "search evicted");
+        let st = cache.inner.state.lock().unwrap();
+        assert!(st.slots.len() <= MAX_SLOTS);
     }
 
     #[tokio::test]

@@ -247,16 +247,6 @@ async fn detail_panel_shows_progress_while_the_exact_search_computes() {
 }
 
 #[tokio::test]
-async fn updates_rows_show_progress_instead_of_blocking() {
-    let (host, _dir) = setup(4).await;
-    let t = std::time::Instant::now();
-    let body = get(&host, "/fragments/updates-rows").await;
-    assert!(t.elapsed() < Duration::from_secs(3), "did not block");
-    assert_pending(&body, "/fragments/updates-rows");
-    assert!(body.contains("<tr class=\"ops-progress\""), "{body}");
-}
-
-#[tokio::test]
 async fn whole_pages_get_a_bounded_noscript_refresh() {
     let (host, _dir) = setup(4).await;
     let body = get(&host, "/installed").await;
@@ -273,6 +263,33 @@ async fn whole_pages_get_a_bounded_noscript_refresh() {
     // Fragments never carry a meta refresh.
     let frag = get(&host, "/fragments/installed-rows").await;
     assert!(!frag.contains("http-equiv"), "{frag}");
+}
+
+#[tokio::test]
+async fn updates_and_config_pages_get_a_bounded_noscript_refresh() {
+    let (host, _dir) = setup(4).await;
+    let body = get(&host, "/updates").await;
+    assert!(
+        body.contains("<noscript><meta http-equiv=\"refresh\" content=\"2;url=/updates?r=1\""),
+        "{body}"
+    );
+    // The forcing parameter is not carried into the reload.
+    let body = get(&host, "/updates?refresh=1&r=2").await;
+    assert!(body.contains("content=\"2;url=/updates?r=3\""), "{body}");
+    // Bounded: past the limit only the manual link remains.
+    let body = get(&host, "/updates?r=15").await;
+    assert!(!body.contains("http-equiv"), "{body}");
+    let body = get(&host, "/config?s=make-conf").await;
+    assert!(body.contains("Calcolo in corso"), "{body}");
+    assert!(
+        body.contains("content=\"2;url=/config?s=make-conf&#38;r=1\""),
+        "{body}"
+    );
+    let body = get(&host, "/config?s=make-conf&r=15").await;
+    assert!(!body.contains("http-equiv"), "{body}");
+    // Sections without the pending block do not reload.
+    let body = get(&host, "/config?s=world").await;
+    assert!(!body.contains("http-equiv"), "{body}");
 }
 
 #[tokio::test]

@@ -301,6 +301,8 @@ struct UpdatesPage {
     news_known: bool,
     news_count: usize,
     notice: String,
+    /// `content` of the no-JS `<meta http-equiv="refresh">`, or empty.
+    refresh: String,
 }
 
 #[derive(Template)]
@@ -494,6 +496,7 @@ async fn render_updates(
     opts: Result<UpdateOpts, (InvalidArg, UpdateOpts)>,
     notice: String,
     force: bool,
+    page_params: Option<&HashMap<String, String>>,
 ) -> String {
     let (opts, arg_error) = match opts {
         Ok(o) => (o, None),
@@ -514,6 +517,12 @@ async fn render_updates(
             news_count().await,
         )
     };
+    // The no-JS reload only for a plain GET; never forces a recompute.
+    let refresh = page_params.map_or_else(String::new, |p| {
+        let mut p = p.clone();
+        p.remove("refresh");
+        crate::templates::refresh_content("/updates", &p, plan.pending || plan.stale)
+    });
     render_html(UpdatesPage {
         title: "Aggiornamenti",
         active: "updates",
@@ -524,6 +533,7 @@ async fn render_updates(
         news_known: news.is_some(),
         news_count: news.unwrap_or(0),
         notice,
+        refresh,
     })
 }
 
@@ -587,7 +597,7 @@ fn opts_from_map(map: &HashMap<String, String>) -> Result<UpdateOpts, OptsError>
 async fn exclude_rejected(state: &AppState, msg: String) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
-        Html(render_updates(state, Ok(UpdateOpts::default()), msg, false).await),
+        Html(render_updates(state, Ok(UpdateOpts::default()), msg, false, None).await),
     )
         .into_response()
 }
@@ -609,7 +619,7 @@ async fn updates_page(
     };
     (
         status,
-        Html(render_updates(&state, opts, String::new(), force).await),
+        Html(render_updates(&state, opts, String::new(), force, Some(&params)).await),
     )
         .into_response()
 }
@@ -627,7 +637,7 @@ async fn updates_start(
             let (e, o) = *b;
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Html(render_updates(&state, Err((e, o)), String::new(), false).await),
+                Html(render_updates(&state, Err((e, o)), String::new(), false, None).await),
             )
                 .into_response();
         }
@@ -641,7 +651,7 @@ async fn updates_start(
             Err(e) => {
                 return (
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    Html(render_updates(&state, Ok(opts), e, false).await),
+                    Html(render_updates(&state, Ok(opts), e, false, None).await),
                 )
                     .into_response();
             }
@@ -1106,6 +1116,8 @@ struct ConfigPage {
     make_profile_path: String,
     /// The effective-values block (table or polling pending block).
     effective_html: String,
+    /// `content` of the no-JS `<meta http-equiv="refresh">`, or empty.
+    refresh: String,
     profiles: Vec<ProfileRow>,
     news_available: bool,
     news: Vec<NewsRow>,
@@ -1358,7 +1370,12 @@ async fn fragment_config_effective(State(state): State<AppState>) -> Html<String
     Html(effective_block(&state, &vars, PLAN_WAIT).await)
 }
 
-async fn render_config(state: &AppState, section: Section, flash: Flash) -> String {
+async fn render_config(
+    state: &AppState,
+    section: Section,
+    flash: Flash,
+    page_params: Option<&HashMap<String, String>>,
+) -> String {
     let (news_res, cfg_files) =
         tokio::join!(api::news(), load_cfg_files(section != Section::Files));
     let (news_status, news_body) = news_res;
@@ -1448,6 +1465,13 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
     } else {
         (String::new(), Vec::new())
     };
+    let refresh = page_params.map_or_else(String::new, |p| {
+        crate::templates::refresh_content(
+            "/config",
+            p,
+            crate::templates::is_pending(&effective_html),
+        )
+    });
     let profile = crate::profile::read_profile(&state.config.make_profile);
     let make_conf_rows = make_conf_vars
         .into_iter()
@@ -1498,6 +1522,7 @@ async fn render_config(state: &AppState, section: Section, flash: Flash) -> Stri
         profile_target: profile.map(|p| p.target).unwrap_or_default(),
         make_profile_path: state.config.make_profile.to_string_lossy().into_owned(),
         effective_html,
+        refresh,
         profiles,
         news_available,
         news,
@@ -1514,7 +1539,7 @@ async fn config_page(
     Query(params): Query<HashMap<String, String>>,
 ) -> Html<String> {
     let section = Section::parse(params.get("s").map(String::as_str));
-    Html(render_config(&state, section, Flash::default()).await)
+    Html(render_config(&state, section, Flash::default(), Some(&params)).await)
 }
 
 fn api_message(body: &Value) -> String {
@@ -1567,7 +1592,7 @@ async fn config_world_post(
     let (status, flash) = flash_from(status, &body.0, ok_msg);
     (
         status,
-        Html(render_config(&state, Section::World, flash).await),
+        Html(render_config(&state, Section::World, flash, None).await),
     )
         .into_response()
 }
@@ -1600,7 +1625,7 @@ async fn config_use_post(
     let (status, flash) = flash_from(status, &body.0, ok_msg);
     (
         status,
-        Html(render_config(&state, Section::Use, flash).await),
+        Html(render_config(&state, Section::Use, flash, None).await),
     )
         .into_response()
 }

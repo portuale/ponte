@@ -196,7 +196,11 @@ async fn search(
         "--json".to_owned(),
         q.to_owned(),
     ];
-    let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
+    let out = match state
+        .cache
+        .lookup_fresh("search", &argv, READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => return cli_spawn_error(e),
     };
@@ -239,7 +243,11 @@ async fn detail(
         return e;
     }
     let argv = crate::eix::exact_argv(&state.config.sestante_bin, &cp);
-    let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
+    let out = match state
+        .cache
+        .lookup_fresh(crate::catalog::EXACT_NS, &argv, READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => return cli_spawn_error(e),
     };
@@ -284,7 +292,11 @@ async fn installed(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
         "--json".to_owned(),
         "--installed".to_owned(),
     ];
-    let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
+    let out = match state
+        .cache
+        .lookup_fresh("installed", &argv, READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => return cli_spawn_error(e),
     };

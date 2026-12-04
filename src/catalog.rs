@@ -50,7 +50,7 @@ pub(crate) async fn pretend_preview_ready(
 
 /// Cache namespace of the `eix --exact` reads behind the detail panel and
 /// the package page (one slot per package, see `cache::MAX_SLOTS`).
-const EXACT_NS: &str = "exact";
+pub(crate) const EXACT_NS: &str = "exact";
 
 /// `sestante eix --json --exact <cp>` through the read cache, waiting at
 /// most `wait` for a fresh value (the detail panel shows "calcolo in

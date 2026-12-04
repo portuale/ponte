@@ -1,4 +1,5 @@
 {% extends "shell.html" %}
+{% block head %}{% if refresh != "" %}<noscript><meta http-equiv="refresh" content="{{ refresh }}" /></noscript>{% endif %}{% endblock %}
 {% block content %}
 <div class="ops-config">
 <nav aria-label="Sezioni configurazione" class="ops-config-nav">

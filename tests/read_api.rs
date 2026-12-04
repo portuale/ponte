@@ -40,6 +40,8 @@ const KEYS: &[&str] = &[
 
 struct TestApp {
     base: String,
+    dir: PathBuf,
+    cache: ponte_daemon::cache::ReadCache,
     _lock: MutexGuard<'static, ()>,
     saved: Vec<(&'static str, Option<String>)>,
 }
@@ -93,7 +95,8 @@ async fn setup(world: &str, with_cache: bool) -> TestApp {
   printf '{"category":"app-editors","name":"vim-%d","description":"vi clone","homepage":"https://vim.org","licenses":"vim","versions":[{"version":"9.1","slot":"0","keywords":"amd64","eapi":"8","repo":"gentoo","masked":false}],"installed":%s}\n' "$i" "$inst"
 done"#;
     let sestante = format!(
-        "#!/bin/bash\nif [[ \"$*\" == *--exact* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\nelif [[ \"$*\" == *--installed* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\necho '{{\"category\":\"sys-apps\",\"name\":\"portage\",\"description\":\"package manager\",\"homepage\":\"https://gentoo.org\",\"licenses\":\"GPL-2\",\"versions\":[{{\"version\":\"3.0.66\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"3.0.65\",\"slot\":\"0\"}}]}}'\nelse\n{search_gen}\nfi\n"
+        "#!/bin/bash\necho \"$*\" >> \"{}\"\nif [[ \"$*\" == *--exact* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\nelif [[ \"$*\" == *--installed* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\necho '{{\"category\":\"sys-apps\",\"name\":\"portage\",\"description\":\"package manager\",\"homepage\":\"https://gentoo.org\",\"licenses\":\"GPL-2\",\"versions\":[{{\"version\":\"3.0.66\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"3.0.65\",\"slot\":\"0\"}}]}}'\nelse\n{search_gen}\nfi\n",
+        dir.join("sestante-calls").display()
     );
     write_stub(&dir, "sestante", &sestante);
     // Fake `portuale`: pretend emerge serves the shared pretend fixture.
@@ -137,13 +140,17 @@ done"#;
         .await
         .expect("bind ephemeral port");
     let addr = listener.local_addr().expect("local addr");
+    let state = AppState::new(config, jobs);
+    let cache = state.cache.clone();
     tokio::spawn(async move {
-        axum::serve(listener, app(AppState::new(config, jobs)))
+        axum::serve(listener, app(state))
             .await
             .expect("serve test app");
     });
     TestApp {
         base: format!("http://{addr}"),
+        dir,
+        cache,
         _lock: lock,
         saved,
     }
@@ -336,7 +343,6 @@ async fn openapi_lists_every_mounted_route() {
         "/fragments/package-detail",
         "/fragments/jobs",
         "/fragments/installed-rows",
-        "/fragments/updates-rows",
         "/static/style.css",
         "/static/htmx.min.js",
         "/static/htmx-ext-sse.js",
@@ -365,4 +371,42 @@ async fn openapi_lists_every_mounted_route() {
     ] {
         assert!(paths.contains_key(route), "openapi missing {route}");
     }
+}
+
+/// P29: detail, search and installed go through the read cache: a repeat
+/// of the same read does not spawn the backend again (shared with the
+/// pages), and a change of the system (invalidation) recomputes it.
+#[tokio::test]
+async fn eix_reads_of_the_api_are_cached_until_invalidated() {
+    let t = setup(WORLD, true).await;
+    let calls = |t: &TestApp| {
+        std::fs::read_to_string(t.dir.join("sestante-calls"))
+            .map(|l| l.lines().filter(|c| c.starts_with("eix ")).count())
+            .unwrap_or(0)
+    };
+    let paths = [
+        "/api/v1/packages/app-shells/bash",
+        "/api/v1/packages/search?q=vim",
+        "/api/v1/installed",
+    ];
+    let mut first = Vec::new();
+    for p in paths {
+        let (status, body) = get(&t.base, p).await;
+        assert_eq!(status, 200, "{p}");
+        first.push(body);
+    }
+    let n = calls(&t);
+    assert_eq!(n, 3, "one spawn per distinct read");
+    for (p, before) in paths.iter().zip(&first) {
+        let (status, body) = get(&t.base, p).await;
+        assert_eq!((status, &body), (200, before), "{p}");
+    }
+    // The detail page shares the `eix --exact` slot with the API.
+    get(&t.base, "/packages/app-shells/bash").await;
+    assert_eq!(calls(&t), n, "repeats served from the cache");
+    t.cache.invalidate();
+    for p in paths {
+        assert_eq!(get(&t.base, p).await.0, 200, "{p}");
+    }
+    assert_eq!(calls(&t), n + 3, "recomputed after the invalidation");
 }

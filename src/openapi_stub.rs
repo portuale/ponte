@@ -160,9 +160,6 @@ pub const OPENAPI_JSON: &str = r#"{
     "/fragments/config-effective": {
       "get": {"summary": "make.conf tab effective-values block HTML (polled while computing)"}
     },
-    "/fragments/updates-rows": {
-      "get": {"summary": "Updates rows HTML"}
-    },
     "/tools": {
       "get": {"summary": "Strumenti (sestante applets) page"}
     },
