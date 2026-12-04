@@ -632,11 +632,12 @@ impl ReadCache {
 /// without bound.
 const MAX_SLOTS: usize = 64;
 
-/// Namespaces with one slot per visited package (`eix --exact`, the
-/// `emerge -p` preview of one package): cheap to recompute on a visit, so
-/// they get a quota in the eager round and, when the table is full, are
-/// evicted first once they hold more than [`MAX_CHEAP_SLOTS`] of it.
-const CHEAP_NAMESPACES: [&str; 2] = ["exact", "preview"];
+/// Namespaces with one slot per user input (`eix --exact`, the `emerge -p`
+/// preview and `equery uses` of one package, one `eix` search per text):
+/// cheap to recompute on a visit, so they get a quota in the eager round
+/// and, when the table is full, are evicted first once they hold more than
+/// [`MAX_CHEAP_SLOTS`] of it.
+const CHEAP_NAMESPACES: [&str; 4] = ["exact", "preview", "search", "uses"];
 
 /// Cheap slots kept before they become the first eviction victims.
 const MAX_CHEAP_SLOTS: usize = MAX_SLOTS * 3 / 4;
@@ -775,6 +776,9 @@ pub fn watch_roots(config: &Config) -> Vec<(PathBuf, usize)> {
         (env_path("PONTE_PORTAGE_DIR", "/etc/portage"), 4),
         (config.eix_cache(), 0),
         (config.sync_timestamp(), 0),
+        // `eselect news` state (read/unread/skip per repo), for the cached
+        // unread list.
+        (env_path("PONTE_NEWS_DIR", "/var/lib/gentoo/news"), 1),
     ];
     roots.extend(config_roots(config));
     roots
@@ -1379,7 +1383,7 @@ mod tests {
         let cache = ReadCache::new();
         let wait = Duration::from_secs(5);
         // Five detail slots used last, two heavier ones used before.
-        for (ns, name) in [("search", "s1"), ("installed", "i1")] {
+        for (ns, name) in [("plan", "s1"), ("installed", "i1")] {
             cache
                 .lookup(ns, &argv(&format!("echo {name}")), 5_000, wait, false)
                 .await;
@@ -1404,20 +1408,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn search_and_uses_are_cheap_namespaces() {
+        assert!(is_cheap("search") && is_cheap("uses"));
+        assert!(!is_cheap("installed") && !is_cheap("plan") && !is_cheap("hostenv"));
+        let cache = ReadCache::new();
+        let wait = Duration::from_secs(5);
+        cache
+            .lookup("installed", &argv("echo i1"), 5_000, wait, false)
+            .await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        for i in 0..5 {
+            cache
+                .lookup("search", &argv(&format!("echo q{i}")), 5_000, wait, false)
+                .await;
+        }
+        cache.invalidate();
+        // 2 cheap (searches) + Installati, not 5 searches.
+        assert_eq!(cache.refresh_hot(&EagerConfig::default()).await, 3);
+    }
+
+    #[tokio::test]
+    async fn search_burst_evicts_older_searches_not_other_namespaces() {
+        let cache = ReadCache::new();
+        let wait = Duration::from_secs(5);
+        let old = argv("echo old-installed");
+        cache.lookup("installed", &old, 5_000, wait, false).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        for i in 0..(MAX_SLOTS + 10) {
+            cache
+                .lookup("search", &argv(&format!("echo q{i}")), 5_000, wait, false)
+                .await;
+        }
+        assert!(cache.peek_fresh("installed", &old).is_some());
+        let st = cache.inner.state.lock().unwrap();
+        assert!(st.slots.len() <= MAX_SLOTS);
+    }
+
+    #[tokio::test]
     async fn eviction_takes_cheap_slots_first_once_they_exceed_their_share() {
         let cache = ReadCache::new();
         let wait = Duration::from_secs(5);
-        let old = argv("echo old-search");
-        cache.lookup("search", &old, 5_000, wait, false).await;
+        let old = argv("echo old-installed");
+        cache.lookup("installed", &old, 5_000, wait, false).await;
         tokio::time::sleep(Duration::from_millis(20)).await;
         for i in 0..(MAX_SLOTS + 10) {
             cache
                 .lookup("exact", &argv(&format!("echo pkg{i}")), 5_000, wait, false)
                 .await;
         }
-        // The oldest slot overall is the search one, but the details were
+        // The oldest slot overall is the installed one, but the details were
         // the ones to go.
-        assert!(cache.peek_fresh("search", &old).is_some(), "search evicted");
+        assert!(
+            cache.peek_fresh("installed", &old).is_some(),
+            "installed evicted"
+        );
         let st = cache.inner.state.lock().unwrap();
         assert!(st.slots.len() <= MAX_SLOTS);
     }

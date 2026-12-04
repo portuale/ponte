@@ -36,6 +36,8 @@ const KEYS: &[&str] = &[
     "PONTE_JOB_DIR",
     "PONTE_EIX_CACHE",
     "PONTE_WORLD_FILE",
+    "PONTE_NEWS_DIR",
+    "PATH",
 ];
 
 struct TestApp {
@@ -95,7 +97,7 @@ async fn setup(world: &str, with_cache: bool) -> TestApp {
   printf '{"category":"app-editors","name":"vim-%d","description":"vi clone","homepage":"https://vim.org","licenses":"vim","versions":[{"version":"9.1","slot":"0","keywords":"amd64","eapi":"8","repo":"gentoo","masked":false}],"installed":%s}\n' "$i" "$inst"
 done"#;
     let sestante = format!(
-        "#!/bin/bash\necho \"$*\" >> \"{}\"\nif [[ \"$*\" == *--exact* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\nelif [[ \"$*\" == *--installed* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\necho '{{\"category\":\"sys-apps\",\"name\":\"portage\",\"description\":\"package manager\",\"homepage\":\"https://gentoo.org\",\"licenses\":\"GPL-2\",\"versions\":[{{\"version\":\"3.0.66\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"3.0.65\",\"slot\":\"0\"}}]}}'\nelse\n{search_gen}\nfi\n",
+        "#!/bin/bash\necho \"$*\" >> \"{}\"\nif [[ \"$*\" == equery\\ uses* ]]; then\necho '+ssl'\necho '-doc'\nelif [[ \"$*\" == *--exact* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\nelif [[ \"$*\" == *--installed* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\necho '{{\"category\":\"sys-apps\",\"name\":\"portage\",\"description\":\"package manager\",\"homepage\":\"https://gentoo.org\",\"licenses\":\"GPL-2\",\"versions\":[{{\"version\":\"3.0.66\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"3.0.65\",\"slot\":\"0\"}}]}}'\nelse\n{search_gen}\nfi\n",
         dir.join("sestante-calls").display()
     );
     write_stub(&dir, "sestante", &sestante);
@@ -106,10 +108,21 @@ done"#;
     )
     .expect("pretend fixture");
     let portuale = format!(
-        "#!/bin/bash\nif [[ \"$*\" == *--json* ]]; then cat \"{}\"\nelse echo \"fake-portuale: unexpected argv: $*\" >&2; exit 1\nfi\n",
+        "#!/bin/bash\necho \"$*\" >> \"{}\"\nif [[ \"$1\" == portageq ]]; then echo amd64; exit 0\nelif [[ \"$*\" == *--json* ]]; then cat \"{}\"\nelse echo \"fake-portuale: unexpected argv: $*\" >&2; exit 1\nfi\n",
+        dir.join("portuale-calls").display(),
         dir.join("pretend.json").display()
     );
     write_stub(&dir, "portuale", &portuale);
+
+    // Fake `eselect news list new`: one unread item, every run logged.
+    write_stub(
+        &dir,
+        "eselect",
+        &format!(
+            "#!/bin/bash\necho \"$*\" >> \"{}\"\necho 'News items:'\necho '  [1]  2026-11-28  Primo titolo'\n",
+            dir.join("eselect-calls").display()
+        ),
+    );
 
     let cache = dir.join("portage.eix");
     if with_cache {
@@ -119,9 +132,17 @@ done"#;
 
     // SAFETY: env is locked for the whole test body via the returned guard.
     unsafe {
-        for k in KEYS {
+        for k in KEYS.iter().filter(|k| **k != "PATH") {
             std::env::remove_var(k);
         }
+        std::env::set_var(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        );
         std::env::set_var("PONTE_PORTUALE_BIN", dir.join("portuale").to_str().unwrap());
         std::env::set_var("PONTE_SESTANTE_BIN", dir.join("sestante").to_str().unwrap());
         std::env::set_var(
@@ -185,6 +206,33 @@ async fn get(base: &str, path: &str) -> (u16, Value) {
         .expect("numeric status");
     let json: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     (status, json)
+}
+
+/// Like [`get`] for HTML pages: `(status, body)`.
+async fn get_text(base: &str, path: &str) -> (u16, String) {
+    let host = base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(host)
+        .await
+        .expect("connect test app");
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut raw))
+        .await
+        .expect("read timeout")
+        .expect("read body");
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").expect("response has head/body");
+    let status = head
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|c| c.parse().ok())
+        .expect("status");
+    (status, body.to_owned())
 }
 
 const WORLD: &str = "app-shells/bash\nsys-apps/portage\n# a comment\n\n";
@@ -409,4 +457,56 @@ async fn eix_reads_of_the_api_are_cached_until_invalidated() {
         assert_eq!(get(&t.base, p).await.0, 200, "{p}");
     }
     assert_eq!(calls(&t), n + 3, "recomputed after the invalidation");
+}
+
+/// Runs of a stub, from its call log: lines starting with `prefix`.
+fn count_calls(t: &TestApp, log: &str, prefix: &str) -> usize {
+    std::fs::read_to_string(t.dir.join(log))
+        .map(|l| l.lines().filter(|c| c.starts_with(prefix)).count())
+        .unwrap_or(0)
+}
+
+/// P32: `equery uses`, the host keywords (`portageq envvar`) and the news
+/// list go through the read cache: repeated page loads and API calls do not
+/// respawn them, and an invalidation (a job, or the watcher seeing make.conf,
+/// the profile, the VDB, the news state) recomputes them.
+#[tokio::test]
+async fn uses_host_keywords_and_news_are_cached_until_invalidated() {
+    let t = setup(WORLD, true).await;
+    let counts = |t: &TestApp| {
+        (
+            count_calls(t, "sestante-calls", "equery uses"),
+            count_calls(t, "portuale-calls", "portageq envvar"),
+            count_calls(t, "eselect-calls", "news list new"),
+        )
+    };
+    for _ in 0..3 {
+        assert_eq!(get_text(&t.base, "/packages/app-shells/bash").await.0, 200);
+        assert_eq!(get(&t.base, "/api/v1/news").await.0, 200);
+    }
+    // ARCH + ACCEPT_KEYWORDS once each.
+    assert_eq!(counts(&t), (1, 2, 1), "one spawn per distinct read");
+    let (status, body) = get(&t.base, "/api/v1/news").await;
+    assert_eq!((status, body["count"].as_u64()), (200, Some(1)));
+    assert_eq!(counts(&t), (1, 2, 1));
+    t.cache.invalidate();
+    assert_eq!(get_text(&t.base, "/packages/app-shells/bash").await.0, 200);
+    assert_eq!(get(&t.base, "/api/v1/news").await.0, 200);
+    assert_eq!(counts(&t), (2, 4, 2), "recomputed after the invalidation");
+}
+
+/// P32: the news state directory is watched (it is not in `/etc/portage`
+/// nor in the VDB), so the cached unread list cannot outlive an external
+/// `eselect news read` by more than a poll.
+#[tokio::test]
+async fn news_state_dir_is_watched() {
+    let t = setup(WORLD, true).await;
+    let news = t.dir.join("news-state");
+    // SAFETY: env is locked for the whole test body via the guard.
+    unsafe { std::env::set_var("PONTE_NEWS_DIR", &news) };
+    let roots = ponte_daemon::cache::watch_roots(&Config::from_env());
+    assert!(
+        roots.iter().any(|(p, d)| p == &news && *d >= 1),
+        "{roots:?}"
+    );
 }

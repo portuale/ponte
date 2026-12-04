@@ -1,20 +1,40 @@
 # P32 — Cache: residui di P29
 
-Status: open
+Status: DONE 2026-12-04 (branch main; era: open). Residui in P35.
 
-## Cosa manca
+## Fatto
 
-- Fuori cache restano gli altri `cli::run_read`: `tools.rs` (applet con
-  argomenti liberi, poche ripetizioni), `logs.rs` (dipendono da `emerge.log`,
-  elog e build log, che il fingerprint del watcher non osserva: la cache
-  servirebbe dati vecchi), `effective_uses` (`sestante equery uses`),
-  `host_accept`, `catalog.rs` (righe 208 e 343) e `api::news`. Per portarli
-  dentro serve prima estendere il fingerprint ai file da cui dipendono.
-- Le API eix (`detail`, `search`, `installed`) ora usano la cache: dopo una
-  modifica esterna a ponte (emerge lanciato a mano) il watcher la vede entro
-  il suo poll di 2 s, quindi una chiamata in quella finestra puo' ricevere il
-  valore precedente; le modifiche fatte dai job di ponte invalidano subito.
-  Se non va bene, tornare a `cli::run_read` costa ~0,26 s per chiamata.
-- La ricerca per testo libero (`search`) occupa uno slot per ogni `q` diversa:
-  il tetto resta 64 slot e l'espulsione toglie il piu' inattivo, ma il
-  namespace `search` non e' fra gli economici (nessun tetto proprio).
+- Namespace `search` economico: `cache::CHEAP_NAMESPACES` = `exact`,
+  `preview`, `search`, `uses`. Stessa quota eager (`PONTE_EAGER_CHEAP_SLOTS`)
+  e stessa espulsione (oltre `MAX_CHEAP_SLOTS` la vittima e' solo fra loro).
+  Test `search_and_uses_are_cheap_namespaces`,
+  `search_burst_evicts_older_searches_not_other_namespaces`; i test
+  esistenti di quota ed espulsione usano ora `plan`/`installed` come
+  controparte non economica.
+- `host_accept` (`portageq envvar ARCH|ACCEPT_KEYWORDS`): dipende solo da
+  make.conf e profilo, gia' nel fingerprint (`config_roots`,
+  `dynamic_config_roots`). Passa da `lookup_fresh` (namespace `hostenv`).
+  Prima era un `OnceLock` per processo, mai invalidato: ora segue le modifiche
+  a make.conf/profilo entro il poll di 2 s. Un `portageq` fallito non e'
+  riusato (si riprova alla chiamata dopo; prima il ripiego era fisso).
+- `effective_uses` (`sestante equery uses <cp>`, namespace `uses`): dipende
+  da VDB (`/var/db/pkg`, profondita' 1), `/etc/portage`, make.conf, profilo,
+  cache eix e timestamp sync: tutti osservati. Per pacchetto, quindi economico.
+- `api::news` (`eselect news list new`, namespace `news`, ora prende lo
+  `AppState`): dipende dai file di stato di eselect
+  (`/var/lib/gentoo/news/news-*.{read,unread,skip}`), non osservati. Aggiunta
+  la radice `PONTE_NEWS_DIR` (default `/var/lib/gentoo/news`, profondita' 1)
+  a `cache::watch_roots`; le news nuove arrivano con un sync, che aggiorna
+  anche `timestamp.chk` (gia' osservato) e l'`unread` di portage.
+- Test `uses_host_keywords_and_news_are_cached_until_invalidated` e
+  `news_state_dir_is_watched` in `tests/read_api.rs` (conteggio esecuzioni
+  degli stub: 1 `equery uses`, 2 `portageq envvar`, 1 `eselect news` su tre
+  giri; poi 2, 4, 2 dopo `invalidate`).
+
+## Misure (host portuale, sestante/eselect/portageq reali)
+
+- `eselect news list new` 0,55 s, `portageq envvar ARCH` 0,38 s,
+  `portageq envvar ACCEPT_KEYWORDS` 0,39 s: erano spesi a ogni pagina con
+  banner news (le news) e, per `portageq`, una volta per processo.
+- Giro di poll del watcher (tutte le radici + dinamiche): 0,95 ms (build
+  release); la radice news da sola 15 us. Costo trascurabile.

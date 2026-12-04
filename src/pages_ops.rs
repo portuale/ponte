@@ -311,8 +311,8 @@ struct UpdatesPlanFragment {
     plan: PlanView,
 }
 
-async fn news_count() -> Option<usize> {
-    let (status, body) = api::news().await;
+async fn news_count(state: &AppState) -> Option<usize> {
+    let (status, body) = api::news(state).await;
     if status != StatusCode::OK {
         return None;
     }
@@ -504,7 +504,7 @@ async fn render_updates(
     };
     let plan_cmd = format!("portuale {}", plan_tail(&opts).join(" "));
     let (plan, news) = if arg_error.is_none() {
-        tokio::join!(plan_view(state, &opts, force, false), news_count())
+        tokio::join!(plan_view(state, &opts, force, false), news_count(state))
     } else {
         (
             PlanView {
@@ -514,7 +514,7 @@ async fn render_updates(
                     false,
                 )
             },
-            news_count().await,
+            news_count(state).await,
         )
     };
     // The no-JS reload only for a plain GET; never forces a recompute.
@@ -1344,7 +1344,7 @@ async fn render_config(
     page_params: Option<&HashMap<String, String>>,
 ) -> String {
     let (news_res, cfg_files) =
-        tokio::join!(api::news(), load_cfg_files(section != Section::Files));
+        tokio::join!(api::news(state), load_cfg_files(section != Section::Files));
     let (news_status, news_body) = news_res;
     let news_available = news_status == StatusCode::OK;
     let news: Vec<NewsRow> = if news_available {

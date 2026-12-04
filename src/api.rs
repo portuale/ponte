@@ -54,7 +54,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/installed", get(installed))
         .route("/api/v1/updates", get(updates))
         .route("/api/v1/world", get(world))
-        .route("/api/v1/news", get(news))
+        .route("/api/v1/news", get(news_handler))
         .route("/api/v1/openapi.json", get(openapi))
         .route("/api/v1/operations/install", post(op_install))
         .route("/api/v1/operations/remove", post(op_remove))
@@ -1393,6 +1393,12 @@ async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Jso
     }
 }
 
+/// Namespace of the unread-news list: it depends on the `eselect news` state
+/// files (`PONTE_NEWS_DIR`) and on the repos, which the cache watcher
+/// observes (`cache::watch_roots`), so it is not respawned for every page
+/// (~0.5 s) and an external `eselect news read` shows within one poll.
+pub(crate) const NEWS_NS: &str = "news";
+
 /// `GET /api/v1/news`: unread GLEP 42 items. Backend: `eselect news list
 /// new` (`eselect news --help`: `list [new|all]`, default `all`; each item
 /// prints as `  [N]  <date>  <title>`). No portuale equivalent emits an
@@ -1400,14 +1406,22 @@ async fn config_make_conf_get(State(state): State<AppState>) -> (StatusCode, Jso
 /// eselect is the backend. Spawn failure or a non-zero exit means the
 /// backend is absent → 501 `not_supported` (never 500: absence is the
 /// expected case on minimal hosts).
-pub(crate) async fn news() -> (StatusCode, Json<Value>) {
+async fn news_handler(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    news(&state).await
+}
+
+pub(crate) async fn news(state: &AppState) -> (StatusCode, Json<Value>) {
     let argv = vec![
         "eselect".to_owned(),
         "news".to_owned(),
         "list".to_owned(),
         "new".to_owned(),
     ];
-    let out = match cli::run_read(&argv, READ_TIMEOUT_MS).await {
+    let out = match state
+        .cache
+        .lookup_fresh(NEWS_NS, &argv, READ_TIMEOUT_MS)
+        .await
+    {
         Ok(out) => out,
         Err(e) => {
             return (

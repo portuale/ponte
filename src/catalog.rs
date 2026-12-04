@@ -14,7 +14,7 @@ use axum::{
 };
 
 use crate::templates::{PendingKind, eix_cache_error, pending_html, render_html, url_encode};
-use crate::{AppState, api, cli, eix, pretend, validate};
+use crate::{AppState, api, eix, pretend, validate};
 
 /// Atoms listed in the world file (blank/`#` lines skipped).
 pub(crate) fn world_set(state: &AppState) -> HashSet<String> {
@@ -188,15 +188,21 @@ fn preview_lines(result: crate::cache::ReadResult) -> Result<Vec<String>, String
         .collect())
 }
 
-/// Keyword acceptance of this host, read once per process: `ARCH` of the
+/// Namespace of `portageq envvar` reads (`host_accept`). They depend only
+/// on make.conf and the profile chain, which the cache watcher observes
+/// (`cache::config_roots`, `dynamic_config_roots`), so a change drops them
+/// (backlog P32).
+pub(crate) const HOSTENV_NS: &str = "hostenv";
+
+/// Namespace of `sestante equery uses <cp>` (one slot per package, cheap).
+pub(crate) const USES_NS: &str = "uses";
+
+/// Keyword acceptance of this host, through the read cache: `ARCH` of the
 /// profile (falls back to the kernel machine name mapped to Gentoo's arch
 /// names) and whether `ACCEPT_KEYWORDS` lists `~ARCH`. When
-/// `ACCEPT_KEYWORDS` cannot be read only stable keywords count.
+/// `ACCEPT_KEYWORDS` cannot be read only stable keywords count. A failed
+/// `portageq` is not reused: it is retried on the next call.
 pub(crate) async fn host_accept(state: &AppState) -> eix::Accept {
-    static ACCEPT: std::sync::OnceLock<eix::Accept> = std::sync::OnceLock::new();
-    if let Some(a) = ACCEPT.get() {
-        return a.clone();
-    }
     let envvar = |name: &str| {
         let argv = vec![
             state.config.portuale_bin.clone(),
@@ -205,7 +211,11 @@ pub(crate) async fn host_accept(state: &AppState) -> eix::Accept {
             name.to_owned(),
         ];
         async move {
-            match cli::run_read(&argv, api::READ_TIMEOUT_MS).await {
+            match state
+                .cache
+                .lookup_fresh(HOSTENV_NS, &argv, api::READ_TIMEOUT_MS)
+                .await
+            {
                 Ok(out) if out.exit == 0 => Some(out.stdout.trim().to_owned()),
                 _ => None,
             }
@@ -219,7 +229,7 @@ pub(crate) async fn host_accept(state: &AppState) -> eix::Accept {
     let testing = envvar("ACCEPT_KEYWORDS")
         .await
         .is_some_and(|k| k.split_whitespace().any(|w| w == tilde));
-    ACCEPT.get_or_init(|| eix::Accept { arch, testing }).clone()
+    eix::Accept { arch, testing }
 }
 
 /// Everything the «Aggiornabile» badge needs besides the eix data (backlog
@@ -340,7 +350,9 @@ async fn effective_uses(state: &AppState, cp: &str) -> Result<Vec<(String, bool)
         "uses".to_owned(),
         cp.to_owned(),
     ];
-    let out = cli::run_read(&argv, api::READ_TIMEOUT_MS)
+    let out = state
+        .cache
+        .lookup_fresh(USES_NS, &argv, api::READ_TIMEOUT_MS)
         .await
         .map_err(|e| format!("flag effettive non disponibili: {e}"))?;
     if out.exit != 0 {
