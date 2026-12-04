@@ -34,6 +34,12 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_UNMASK_FILE` | `/etc/portage/package.unmask` | package.unmask file or directory |
 | `PONTE_MAKE_CONF` | `/etc/portage/make.conf` | make.conf file or `make.conf/` directory |
 | `PONTE_LOG_DIR` | `/var/log/portage` | Portage log dir: build logs `*.log` and `elog/<cat>/` (page `/logs`) |
+| `PONTE_AGENT_SOCKET` | non impostato | socket Unix del `portuale-agent` (client P19, non ancora collegato a job e pagine) |
+| `PONTE_AGENT_ADDR` | non impostato | `host:port` TCP dell'agent con mTLS (TLS 1.3, ALPN `portuale-agent/0`); richiede CA, certificato e chiave; alternativa a `PONTE_AGENT_SOCKET` |
+| `PONTE_AGENT_CA` | non impostato | CA (PEM) che firma il certificato del server agent |
+| `PONTE_AGENT_CERT` | non impostato | certificato client (PEM), obbligatorio per l'agent |
+| `PONTE_AGENT_KEY` | non impostato | chiave privata del client (PEM) |
+| `PONTE_AGENT_SERVER_NAME` | host di `PONTE_AGENT_ADDR` | nome da verificare nel certificato del server |
 
 ## systemd
 

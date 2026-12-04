@@ -1,0 +1,12 @@
+//! Client of the `portuale-agent` (P19).
+//!
+//! [`client`] speaks the agent's length-prefixed JSON protocol over any byte
+//! stream; [`transport`] opens that stream (Unix socket, or TCP with mutual
+//! TLS 1.3). Nothing here knows about jobs or pages: wiring the client into
+//! `JobManager` and the UI is P15/P20.
+
+pub mod client;
+pub mod transport;
+
+pub use client::{AgentClient, AgentError};
+pub use transport::{AgentIo, Transport};

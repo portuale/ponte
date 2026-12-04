@@ -3,6 +3,7 @@
 //! `portuale` stays read-only: it is only ever invoked as a subprocess via
 //! `PONTE_PORTUALE_BIN`, never linked as a library.
 
+pub mod agent;
 pub mod ansi;
 pub mod api;
 pub mod cache;

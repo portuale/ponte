@@ -48,6 +48,45 @@ pub struct Config {
     pub log_dir: PathBuf,
 }
 
+/// Optional agent connection settings (`PONTE_AGENT_*`). Every field is
+/// optional: with none set the agent is "not configured" and ponte behaves
+/// as before. Kept apart from [`Config`] so reading it can never fail.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentConfig {
+    /// Unix socket of the agent (`PONTE_AGENT_SOCKET`).
+    pub socket: Option<PathBuf>,
+    /// `host:port` of the agent's TLS listener (`PONTE_AGENT_ADDR`).
+    pub addr: Option<String>,
+    /// CA that signs the agent's server certificate (`PONTE_AGENT_CA`).
+    pub ca: Option<PathBuf>,
+    /// Client certificate (`PONTE_AGENT_CERT`).
+    pub cert: Option<PathBuf>,
+    /// Client private key (`PONTE_AGENT_KEY`).
+    pub key: Option<PathBuf>,
+    /// Name to verify in the server certificate (`PONTE_AGENT_SERVER_NAME`);
+    /// defaults to the host of `addr`.
+    pub server_name: Option<String>,
+}
+
+/// A non-empty environment variable, if set.
+fn non_empty(var: &str) -> Option<String> {
+    env::var(var).ok().filter(|v| !v.is_empty())
+}
+
+impl AgentConfig {
+    /// Read the `PONTE_AGENT_*` variables; empty values count as unset.
+    pub fn from_env() -> Self {
+        Self {
+            socket: non_empty("PONTE_AGENT_SOCKET").map(PathBuf::from),
+            addr: non_empty("PONTE_AGENT_ADDR"),
+            ca: non_empty("PONTE_AGENT_CA").map(PathBuf::from),
+            cert: non_empty("PONTE_AGENT_CERT").map(PathBuf::from),
+            key: non_empty("PONTE_AGENT_KEY").map(PathBuf::from),
+            server_name: non_empty("PONTE_AGENT_SERVER_NAME"),
+        }
+    }
+}
+
 /// Resolve `path_var` from the environment, falling back to `default`.
 fn path_or(var: &str, default: &str) -> PathBuf {
     env::var(var)
@@ -132,6 +171,12 @@ mod tests {
         "PONTE_UNMASK_FILE",
         "PONTE_MAKE_CONF",
         "PONTE_LOG_DIR",
+        "PONTE_AGENT_SOCKET",
+        "PONTE_AGENT_ADDR",
+        "PONTE_AGENT_CA",
+        "PONTE_AGENT_CERT",
+        "PONTE_AGENT_KEY",
+        "PONTE_AGENT_SERVER_NAME",
     ];
 
     /// Holds the env lock, clears our keys, and restores them on drop.
@@ -251,5 +296,27 @@ mod tests {
             env::set_var("PONTE_MAX_JOBS", "lots");
         }
         assert_eq!(Config::from_env().max_jobs, 1);
+    }
+
+    #[test]
+    fn agent_config_absent_is_unconfigured() {
+        let _guard = EnvGuard::cleared();
+        assert_eq!(AgentConfig::from_env(), AgentConfig::default());
+    }
+
+    #[test]
+    fn agent_config_reads_variables_and_ignores_empty() {
+        let _guard = EnvGuard::cleared();
+        // SAFETY: env is locked by the guard for the whole test.
+        unsafe {
+            env::set_var("PONTE_AGENT_ADDR", "agent.lan:7443");
+            env::set_var("PONTE_AGENT_CA", "/etc/ponte/ca.pem");
+            env::set_var("PONTE_AGENT_SOCKET", "");
+        }
+        let cfg = AgentConfig::from_env();
+        assert_eq!(cfg.addr.as_deref(), Some("agent.lan:7443"));
+        assert_eq!(cfg.ca, Some(PathBuf::from("/etc/ponte/ca.pem")));
+        assert_eq!(cfg.socket, None);
+        assert_eq!(cfg.key, None);
     }
 }
