@@ -25,15 +25,20 @@
 {% endif %}
 {% if running %}
 <div class="ops-progress">
+{% if progress.has %}
+<div role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.pct }}" class="bar"><div style="width: {{ progress.pct }}%"></div></div>
+<span class="muted mono">{{ progress.text }}</span>
+{% else %}
 <div role="progressbar" aria-label="Operazione in corso" class="bar indeterminate"><div></div></div>
-<span class="muted">Avanzamento per pacchetto e fasi: richiede portuale-agent.</span>
+{% endif %}
 </div>
-<div role="group" aria-label="Prompt --ask" class="ops-ask">
-<span class="muted">Conferme <code>--ask</code> con bottoni:</span>
-<button class="btn primary" type="button" disabled aria-disabled="true">Sì, procedi</button>
-<button class="btn" type="button" disabled aria-disabled="true">No</button>
-<span class="tg tg-soon">richiede portuale-agent</span>
+{% if progress.question != "" %}
+<div role="group" aria-label="Domanda del job" class="ops-ask">
+<strong>{{ progress.question }}</strong>
+{% for choice in progress.choices %}<form method="post" action="/queue/{{ id }}/answer" class="inline"><input type="hidden" name="text" value="{{ choice }}"><button class="btn{% if loop.first %} primary{% endif %}" type="submit">{{ choice }}</button></form>
+{% endfor %}
 </div>
+{% endif %}
 {% endif %}
 {% if queued %}
 <p class="muted" role="status">In attesa: parte quando il job precedente termina (un job alla volta).</p>

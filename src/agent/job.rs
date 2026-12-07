@@ -147,6 +147,15 @@ fn is_transport(error: &AgentError) -> bool {
     matches!(error, AgentError::Io(_) | AgentError::Frame(_))
 }
 
+/// What the caller wants to know while the job runs.
+pub struct Hooks {
+    /// Called once with the job's id on the agent.
+    pub started: Box<dyn FnOnce(&str) + Send>,
+    /// Called with every event line the job writes (`plan`, `pkg_start`,
+    /// `phase`, `prompt`, ...), exactly as written.
+    pub event: Arc<dyn Fn(&str) + Send + Sync>,
+}
+
 /// Submit `argv` and follow the job to its end. `cancel` sends one `^C` when
 /// it fires; the wait for the job to end has no time limit.
 pub async fn run(
@@ -155,6 +164,7 @@ pub async fn run(
     user_extra: Option<Vec<usize>>,
     log_path: &Path,
     mut cancel: oneshot::Receiver<()>,
+    hooks: Hooks,
 ) -> AgentOutcome {
     let mut client = match transport.connect().await {
         Ok(client) => client,
@@ -180,8 +190,14 @@ pub async fn run(
         return AgentOutcome::Failed(format!("cannot open log {}", log_path.display()));
     };
 
+    (hooks.started)(job.as_str());
     let wake = Arc::new(Notify::new());
-    let watcher = tokio::spawn(watch_events(transport.clone(), job.clone(), wake.clone()));
+    let watcher = tokio::spawn(watch_events(
+        transport.clone(),
+        job.clone(),
+        wake.clone(),
+        hooks.event,
+    ));
     let mut offset = 0u64;
     let mut cleaner = PtyCleaner::default();
     let mut cancel_pending = false;
@@ -269,7 +285,12 @@ async fn follow_once(
 
 /// Wake the follower when the agent reports something about `job`. Ends on
 /// the first error or `Lagged`: the follower then just polls.
-async fn watch_events(transport: Transport, job: JobId, wake: Arc<Notify>) {
+async fn watch_events(
+    transport: Transport,
+    job: JobId,
+    wake: Arc<Notify>,
+    on_line: Arc<dyn Fn(&str) + Send + Sync>,
+) {
     let Ok(mut client) = transport.connect().await else {
         return;
     };
@@ -279,6 +300,10 @@ async fn watch_events(transport: Transport, job: JobId, wake: Arc<Notify>) {
     loop {
         match client.next_event().await {
             Ok(JobEvent::Lagged) | Err(_) => return,
+            Ok(JobEvent::Raw { line, .. }) => {
+                on_line(&line);
+                wake.notify_one();
+            }
             Ok(_) => wake.notify_one(),
         }
     }

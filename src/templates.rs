@@ -862,13 +862,19 @@ struct QueueDockTpl {
     cancel_since: String,
     argv: String,
     queued: usize,
+    progress: crate::pages_ops::ProgressView,
 }
 
 async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
     let jobs: Vec<JobView> = state.jobs.list().into_iter().map(job_view).collect();
     let running = jobs.iter().find(|j| j.status == "running");
     let queued = jobs.iter().filter(|j| j.status == "queued").count();
+    let progress = running
+        .and_then(|j| state.jobs.get(&j.id))
+        .map(|j| crate::pages_ops::progress_view(&j))
+        .unwrap_or_default();
     Html(render_html(QueueDockTpl {
+        progress,
         running: running.is_some(),
         cancelling: running.is_some_and(|j| j.cancelling),
         cancel_since: running

@@ -20,10 +20,12 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
     AppState,
+    ansi::escape_html,
     api::{self, JsonOrForm},
     cache, cli,
     jobs::{Job, Status},
@@ -39,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .route("/fragments/updates-plan", get(fragment_updates_plan))
         .route("/queue", get(queue_page))
         .route("/queue/{id}/cancel", post(queue_cancel))
+        .route("/queue/{id}/answer", post(queue_answer))
         .route("/queue/{id}/retry", post(queue_retry))
         .route("/queue/{id}/log", get(queue_log))
         .route("/fragments/queue-list", get(fragment_queue_list))
@@ -782,9 +785,74 @@ fn default_job(state: &AppState) -> String {
         .unwrap_or_default()
 }
 
+/// How a job on the agent reports itself, ready for the templates.
+#[derive(Default)]
+pub(crate) struct ProgressView {
+    pub has: bool,
+    /// 0..=100, from the packages done over the packages in the run.
+    pub pct: u32,
+    pub text: String,
+    pub question: String,
+    pub choices: Vec<String>,
+}
+
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+pub(crate) fn progress_view(job: &Job) -> ProgressView {
+    let Some(p) = job.progress.as_ref() else {
+        return ProgressView::default();
+    };
+    let of = if p.of > 0 { p.of } else { p.total.unwrap_or(0) };
+    let mut text = String::new();
+    if p.n > 0 {
+        text = format!("pacchetto {} di {}", p.n, p.of.max(p.n));
+        if !p.cpv.is_empty() {
+            text.push_str(&format!(" · {}", p.cpv));
+        }
+        if !p.phase.is_empty() {
+            text.push_str(&format!(" · {}", p.phase));
+        }
+        if let Some(f) = &p.fetch {
+            text.push_str(&format!(" · scarico {} {}", f.file, human_bytes(f.bytes)));
+            if let Some(total) = f.total {
+                text.push_str(&format!(" di {}", human_bytes(total)));
+            }
+        }
+        text.push_str(&format!(" · {} completati", p.done));
+    } else if let Some(total) = p.total {
+        text = format!("piano di {total} pacchetti");
+    }
+    let (question, choices) = p
+        .prompt
+        .as_ref()
+        .map(|q| (q.question.clone(), q.choices.clone()))
+        .unwrap_or_default();
+    ProgressView {
+        has: !text.is_empty() || !question.is_empty(),
+        pct: (p.done * 100).checked_div(of).unwrap_or(0).min(100),
+        text,
+        question,
+        choices,
+    }
+}
+
 #[derive(Template)]
 #[template(path = "queue_job.html")]
 struct QueueJobTpl {
+    progress: ProgressView,
     id: String,
     short_id: String,
     argv_parts: Vec<(String, bool)>,
@@ -812,6 +880,7 @@ fn render_queue_job(job: &Job) -> String {
     let terminal = job.status.is_terminal();
     let cancelling = job.status == Status::Running && job.cancelling;
     render_html(QueueJobTpl {
+        progress: progress_view(job),
         id: job.id.clone(),
         short_id: job.id.chars().take(10).collect(),
         argv_parts: argv_parts(job),
@@ -919,6 +988,31 @@ async fn queue_cancel(State(state): State<AppState>, Path(id): Path<String>) -> 
     // Already-terminal jobs are a harmless no-op: the page just reloads.
     state.jobs.cancel(&id);
     Redirect::to(&format!("/queue?job={id}")).into_response()
+}
+
+#[derive(Deserialize)]
+struct AnswerForm {
+    text: String,
+}
+
+/// The buttons of a job's question post here; a refused answer says why.
+async fn queue_answer(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Form(form): Form<AnswerForm>,
+) -> Response {
+    match state.jobs.answer(&id, &form.text).await {
+        Ok(()) => Redirect::to(&format!("/queue?job={id}")).into_response(),
+        Err(e) => {
+            let (status, axum::Json(body)) = crate::api::answer_response(&id, Err(e));
+            let message = body["error"]["message"].as_str().unwrap_or("errore");
+            (
+                status,
+                Html(format!("<p class=\"error\">{}</p>", escape_html(message))),
+            )
+                .into_response()
+        }
+    }
 }
 
 /// Retry re-queues the stored argv (it was validated when the job was
@@ -1621,4 +1715,71 @@ async fn config_use_post(
         Html(render_config(&state, Section::Use, flash, None).await),
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jobs::{FetchProgress, JobProgress, Prompt};
+
+    fn running_job(progress: Option<JobProgress>) -> Job {
+        Job {
+            id: "01JOBIDJOBID".to_owned(),
+            kind: "update".to_owned(),
+            argv: vec!["/usr/bin/portuale".to_owned(), "emerge".to_owned()],
+            user_extra: None,
+            status: Status::Running,
+            exit_code: None,
+            error: None,
+            created_at: 0,
+            cancel_requested_at: None,
+            cancelling: false,
+            progress,
+        }
+    }
+
+    #[test]
+    fn without_events_the_bar_stays_indeterminate() {
+        let html = render_queue_job(&running_job(None));
+        assert!(html.contains("bar indeterminate"), "{html}");
+        assert!(!html.contains("/answer"), "{html}");
+    }
+
+    #[test]
+    fn progress_text_bar_and_question_are_rendered() {
+        let progress = JobProgress {
+            total: Some(4),
+            n: 2,
+            of: 4,
+            cpv: "dev-libs/foo-1.0".to_owned(),
+            phase: "compile".to_owned(),
+            fetch: Some(FetchProgress {
+                file: "foo-1.0.tar.gz".to_owned(),
+                bytes: 1536,
+                total: Some(3 * 1024 * 1024),
+            }),
+            done: 1,
+            prompt: Some(Prompt {
+                id: "1".to_owned(),
+                question: "Procedere?".to_owned(),
+                choices: vec!["Yes".to_owned(), "No".to_owned()],
+            }),
+        };
+        let view = progress_view(&running_job(Some(progress.clone())));
+        assert_eq!(view.pct, 25);
+        assert_eq!(
+            view.text,
+            "pacchetto 2 di 4 · dev-libs/foo-1.0 · compile · scarico foo-1.0.tar.gz 1.5 KiB di 3.0 MiB · 1 completati"
+        );
+        let html = render_queue_job(&running_job(Some(progress)));
+        assert!(html.contains("aria-valuenow=\"25\""), "{html}");
+        assert!(html.contains("style=\"width: 25%\""), "{html}");
+        assert!(html.contains("Procedere?"), "{html}");
+        assert!(
+            html.contains("action=\"/queue/01JOBIDJOBID/answer\""),
+            "{html}"
+        );
+        assert!(html.contains("name=\"text\" value=\"Yes\""), "{html}");
+        assert!(!html.contains("bar indeterminate"), "{html}");
+    }
 }

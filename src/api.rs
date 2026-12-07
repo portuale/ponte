@@ -76,6 +76,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/jobs", get(jobs_list))
         .route("/api/v1/jobs/{id}", get(job_get))
         .route("/api/v1/jobs/{id}/cancel", post(job_cancel))
+        .route("/api/v1/jobs/{id}/answer", post(job_answer))
         .route("/api/v1/jobs/{id}/log", get(job_log))
         .route("/api/v1/events", get(events))
         .with_state(state)
@@ -1689,6 +1690,45 @@ async fn job_cancel(
         )
     } else {
         missing_job(&id)
+    }
+}
+
+#[derive(Deserialize)]
+struct AnswerBody {
+    text: String,
+}
+
+/// `POST /api/v1/jobs/{id}/answer { text }` → 200; answers the question a
+/// job on the agent waits on (`progress.prompt`). 404 unknown job, 409 when
+/// the job asks nothing, 422 when `text` is not one of the offered choices,
+/// 502 when the agent cannot be reached.
+async fn job_answer(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    JsonOrForm(body): JsonOrForm<AnswerBody>,
+) -> (StatusCode, Json<Value>) {
+    answer_response(&id, state.jobs.answer(&id, &body.text).await)
+}
+
+pub(crate) fn answer_response(
+    id: &str,
+    result: Result<(), crate::jobs::AnswerError>,
+) -> (StatusCode, Json<Value>) {
+    use crate::jobs::AnswerError;
+    match result {
+        Ok(()) => (StatusCode::OK, Json(json!({ "id": id, "answered": true }))),
+        Err(AnswerError::NoSuchJob) => missing_job(id),
+        Err(AnswerError::NoPrompt) => error(
+            "no_prompt",
+            format!("job {id} is not waiting for an answer"),
+            StatusCode::CONFLICT,
+        ),
+        Err(AnswerError::NotAChoice) => error(
+            "invalid_choice",
+            "text is not one of the choices the job offered".to_owned(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        Err(AnswerError::Agent(why)) => error("agent_error", why, StatusCode::BAD_GATEWAY),
     }
 }
 

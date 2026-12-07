@@ -8,7 +8,7 @@
 {% endif %}
 </div>
 <div class="dock-progress">
-{% if running %}<div role="progressbar" aria-label="Avanzamento" class="bar indeterminate"><div></div></div>{% endif %}
+{% if running %}{% if progress.has %}<div role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.pct }}" class="bar" title="{{ progress.text }}"><div style="width: {{ progress.pct }}%"></div></div>{% else %}<div role="progressbar" aria-label="Avanzamento" class="bar indeterminate"><div></div></div>{% endif %}{% endif %}
 </div>
 <span class="dock-queued">{{ queued }} in coda</span>
 <a class="dock-open" href="/queue">Apri coda</a>

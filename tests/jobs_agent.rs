@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use ponte_daemon::agent::AgentLink;
 use ponte_daemon::config::AgentConfig;
-use ponte_daemon::jobs::{Job, JobManager, Status};
+use ponte_daemon::jobs::{AnswerError, Job, JobManager, Status};
 use portuale_agent_proto::{
-    InvalidArg, JobId, JobInfo, JobState, LogResponse, ProtocolError, Request, Response,
+    InvalidArg, JobEvent, JobId, JobInfo, JobState, LogResponse, ProtocolError, Request, Response,
     decode_json, encode_json, read_frame, write_frame,
 };
 
@@ -24,6 +24,7 @@ struct Fake {
     gets: AtomicUsize,
     cancels: AtomicUsize,
     hang: Mutex<bool>,
+    answers: Mutex<Vec<String>>,
 }
 
 fn info(state: JobState, exit: Option<i32>) -> JobInfo {
@@ -45,6 +46,7 @@ fn info(state: JobState, exit: Option<i32>) -> JobInfo {
 
 async fn serve_one(mut s: tokio::net::UnixStream, fake: Arc<Fake>) {
     while let Ok(payload) = read_frame(&mut s).await {
+        let mut pushed: Vec<Response> = Vec::new();
         let reply = match decode_json::<Request>(&payload).unwrap() {
             Request::Run(r) => {
                 if r.argv.iter().any(|a| a == "--evil") {
@@ -90,13 +92,42 @@ async fn serve_one(mut s: tokio::net::UnixStream, fake: Arc<Fake>) {
                     state: JobState::Running,
                 }
             }
-            Request::SubscribeEvents { .. } => Response::SubscribeEvents,
+            Request::SubscribeEvents { .. } => {
+                let raw = |line: &str| {
+                    Response::Event(JobEvent::Raw {
+                        job: JobId::new("j1"),
+                        line: line.to_owned(),
+                    })
+                };
+                pushed.push(raw(
+                    r#"{"ev":"plan","entries":[{"cpv":"a/b-1"},{"cpv":"c/d-2"}]}"#,
+                ));
+                pushed.push(raw(
+                    r#"{"ev":"pkg_start","n":1,"of":2,"cpv":"a/b-1","kind":"source"}"#,
+                ));
+                pushed.push(raw(r#"{"ev":"phase","cpv":"a/b-1","phase":"compile"}"#));
+                pushed.push(raw(
+                    r#"{"ev":"fetch","cpv":"a/b-1","file":"b-1.tar.gz","bytes":1024,"total":4096}"#,
+                ));
+                if *fake.hang.lock().unwrap() {
+                    pushed.push(raw(
+                        r#"{"ev":"prompt","id":"1","question":"Merge these?","choices":["Yes","No"]}"#,
+                    ));
+                }
+                Response::SubscribeEvents
+            }
+            Request::Answer { job, text } => {
+                fake.answers.lock().unwrap().push(text);
+                Response::Answer { job }
+            }
             Request::List => Response::List { jobs: vec![] },
             _ => Response::Error(ProtocolError::Invalid),
         };
-        let bytes = encode_json(&reply).unwrap();
-        if write_frame(&mut s, &bytes).await.is_err() {
-            return;
+        for frame in std::iter::once(reply).chain(pushed) {
+            let bytes = encode_json(&frame).unwrap();
+            if write_frame(&mut s, &bytes).await.is_err() {
+                return;
+            }
         }
     }
 }
@@ -168,6 +199,41 @@ async fn job_runs_on_the_agent_and_its_output_is_mirrored() {
     assert_eq!(job.exit_code, Some(0));
     assert_eq!(log_of(&manager, &id).as_bytes(), OUTPUT);
     assert_eq!(fake.runs.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn events_become_progress_and_a_prompt_can_be_answered() {
+    let (manager, _dir, fake) = setup("progress");
+    let id = manager.create("update", argv(&["/usr/bin/portuale", "emerge", "hang"]));
+    let job = wait_for(&manager, &id, |j| {
+        j.progress.as_ref().is_some_and(|p| p.prompt.is_some())
+    })
+    .await;
+    let p = job.progress.unwrap();
+    assert_eq!((p.total, p.n, p.of), (Some(2), 1, 2));
+    assert_eq!((p.cpv.as_str(), p.phase.as_str()), ("a/b-1", "compile"));
+    let fetch = p.fetch.unwrap();
+    assert_eq!(
+        (fetch.file.as_str(), fetch.bytes, fetch.total),
+        ("b-1.tar.gz", 1024, Some(4096))
+    );
+    assert_eq!(p.prompt.unwrap().choices, ["Yes", "No"]);
+
+    // Only an offered choice is typed into the job.
+    assert_eq!(
+        manager.answer(&id, "rm -rf /").await,
+        Err(AnswerError::NotAChoice)
+    );
+    assert!(fake.answers.lock().unwrap().is_empty());
+    manager.answer(&id, "Yes").await.unwrap();
+    assert_eq!(*fake.answers.lock().unwrap(), ["Yes"]);
+    assert!(manager.get(&id).unwrap().progress.unwrap().prompt.is_none());
+    assert_eq!(manager.answer(&id, "Yes").await, Err(AnswerError::NoPrompt));
+    assert_eq!(
+        manager.answer("nope", "Yes").await,
+        Err(AnswerError::NoSuchJob)
+    );
+    manager.cancel(&id);
 }
 
 #[tokio::test]

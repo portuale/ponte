@@ -40,6 +40,123 @@ impl Status {
     }
 }
 
+/// What a job on the agent reports about itself through the event lines
+/// portuale writes (`plan`, `pkg_start`, `phase`, `fetch`, `pkg_done`,
+/// `prompt`). Only the latest picture is kept, never a history.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct JobProgress {
+    /// Packages in the plan, when its `plan` line was seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u32>,
+    /// The package being merged (1-based) and how many there are.
+    pub n: u32,
+    pub of: u32,
+    /// The package and its phase right now (`compile`, `install`, ...).
+    pub cpv: String,
+    pub phase: String,
+    /// The download in progress, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetch: Option<FetchProgress>,
+    /// Packages finished successfully so far.
+    pub done: u32,
+    /// A question the job waits on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<Prompt>,
+}
+
+/// A download in progress.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FetchProgress {
+    pub file: String,
+    pub bytes: u64,
+    /// `None` when the size is not known.
+    pub total: Option<u64>,
+}
+
+/// A question a job asks on its terminal.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Prompt {
+    pub id: String,
+    pub question: String,
+    pub choices: Vec<String>,
+}
+
+impl JobProgress {
+    /// Fold one event line into the picture. Lines that are not JSON, or are
+    /// of a kind this does not follow, change nothing.
+    pub fn apply(&mut self, line: &str) {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            return;
+        };
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned()
+        };
+        let number = |key: &str| {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_u64)
+                .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX))
+        };
+        match value.get("ev").and_then(|v| v.as_str()) {
+            Some("plan") => {
+                self.total = value
+                    .get("entries")
+                    .and_then(|e| e.as_array())
+                    .and_then(|a| u32::try_from(a.len()).ok());
+            }
+            Some("pkg_start") => {
+                self.n = number("n");
+                self.of = number("of");
+                self.cpv = text("cpv");
+                self.phase.clear();
+                self.fetch = None;
+                self.prompt = None;
+            }
+            Some("phase") => {
+                self.cpv = text("cpv");
+                self.phase = text("phase");
+                self.prompt = None;
+            }
+            Some("fetch") => {
+                let bytes = value.get("bytes").and_then(serde_json::Value::as_u64);
+                self.fetch = bytes.map(|bytes| FetchProgress {
+                    file: text("file"),
+                    bytes,
+                    total: value.get("total").and_then(serde_json::Value::as_u64),
+                });
+            }
+            Some("pkg_done") => {
+                if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+                    self.done += 1;
+                }
+                self.fetch = None;
+                self.prompt = None;
+            }
+            Some("prompt") => {
+                let choices = value
+                    .get("choices")
+                    .and_then(|c| c.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|c| c.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.prompt = Some(Prompt {
+                    id: text("id"),
+                    question: text("question"),
+                    choices,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
 /// One write operation: `GET /api/v1/jobs*` serves this shape.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Job {
@@ -68,6 +185,9 @@ pub struct Job {
     /// status is still `running`). Cleared when the job settles.
     #[serde(default)]
     pub cancelling: bool,
+    /// Progress reported by a job running on the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<JobProgress>,
 }
 
 /// Internal record: the served snapshot plus the cancel signal for a
@@ -79,6 +199,8 @@ struct Record {
     job: Job,
     cancel_tx: Option<oneshot::Sender<()>>,
     cancel_requested: bool,
+    /// The job's id on the agent, once it has one.
+    agent_job: Option<String>,
     /// Insertion order: `created_at` has 1 s resolution and ULIDs are
     /// time-plus-random, so neither orders same-second jobs; the
     /// sequence does (FIFO).
@@ -101,6 +223,18 @@ pub struct JobManager {
     on_finish: std::sync::Arc<std::sync::Mutex<Option<FinishHook>>>,
     /// Where write jobs run: the agent when it is configured, else here.
     agent: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<crate::agent::AgentLink>>>>,
+}
+
+/// Why [`JobManager::answer`] did not answer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AnswerError {
+    NoSuchJob,
+    /// The job is not running on the agent or asks nothing right now.
+    NoPrompt,
+    /// `text` is not one of the offered choices.
+    NotAChoice,
+    /// The agent could not be reached or refused; the text says why.
+    Agent(String),
 }
 
 /// Called whenever a job reaches a terminal state.
@@ -189,9 +323,11 @@ impl JobManager {
                         created_at: Self::now_secs(),
                         cancel_requested_at: None,
                         cancelling: false,
+                        progress: None,
                     },
                     cancel_tx: None,
                     cancel_requested: false,
+                    agent_job: None,
                     seq,
                 },
             );
@@ -227,9 +363,11 @@ impl JobManager {
                     created_at: Self::now_secs(),
                     cancel_requested_at: None,
                     cancelling: false,
+                    progress: None,
                 },
                 cancel_tx: None,
                 cancel_requested: false,
+                agent_job: None,
                 seq,
             },
         );
@@ -504,7 +642,23 @@ impl JobManager {
             (Ok(()), Err(why)) => AgentOutcome::Failed(format!("configurazione dell'agent: {why}")),
             (Ok(()), Ok(None)) => unreachable!("routed to the agent only when configured"),
             (Ok(()), Ok(Some(transport))) => {
-                run(transport, argv.clone(), user_extra, &log_path, cancel_rx).await
+                let (started, events) = (self.clone(), self.clone());
+                let (started_id, events_id) = (id.to_owned(), id.to_owned());
+                let hooks = crate::agent::job::Hooks {
+                    started: Box::new(move |agent_job| {
+                        started.set_agent_job(&started_id, agent_job);
+                    }),
+                    event: std::sync::Arc::new(move |line| events.note_event(&events_id, line)),
+                };
+                run(
+                    transport,
+                    argv.clone(),
+                    user_extra,
+                    &log_path,
+                    cancel_rx,
+                    hooks,
+                )
+                .await
             }
         };
         let cancel_requested = self
@@ -535,6 +689,63 @@ impl JobManager {
                 }
             }
         }
+    }
+
+    fn set_agent_job(&self, id: &str, agent_job: &str) {
+        if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(id) {
+            r.agent_job = Some(agent_job.to_owned());
+        }
+    }
+
+    fn note_event(&self, id: &str, line: &str) {
+        if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(id) {
+            r.job
+                .progress
+                .get_or_insert_with(JobProgress::default)
+                .apply(line);
+        }
+    }
+
+    /// Answer the question a job on the agent waits on. `text` must be one of
+    /// the choices the job offered; the answer is typed into its terminal.
+    pub async fn answer(&self, id: &str, text: &str) -> Result<(), AnswerError> {
+        let (agent_job, choices) = {
+            let inner = self.inner.lock().expect("jobs lock");
+            let record = inner.jobs.get(id).ok_or(AnswerError::NoSuchJob)?;
+            let prompt = record
+                .job
+                .progress
+                .as_ref()
+                .and_then(|p| p.prompt.as_ref())
+                .filter(|_| record.job.status == Status::Running)
+                .ok_or(AnswerError::NoPrompt)?;
+            (
+                record.agent_job.clone().ok_or(AnswerError::NoPrompt)?,
+                prompt.choices.clone(),
+            )
+        };
+        if !choices.iter().any(|c| c == text) {
+            return Err(AnswerError::NotAChoice);
+        }
+        let link = self.agent.lock().expect("agent lock").clone();
+        let transport = match link.as_ref().map(|l| l.route()) {
+            Some(Ok(Some(t))) => t.clone(),
+            _ => return Err(AnswerError::NoPrompt),
+        };
+        let mut client = transport
+            .connect()
+            .await
+            .map_err(|e| AnswerError::Agent(e.user_message()))?;
+        client
+            .answer(portuale_agent_proto::JobId::new(agent_job), text)
+            .await
+            .map_err(|e| AnswerError::Agent(e.user_message()))?;
+        if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(id)
+            && let Some(p) = r.job.progress.as_mut()
+        {
+            p.prompt = None;
+        }
+        Ok(())
     }
 
     /// Record the terminal state, free the slot, and pump the next job.
@@ -585,6 +796,32 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn progress_follows_the_events_and_ignores_the_rest() {
+        let mut p = JobProgress::default();
+        for line in [
+            r#"{"ev":"plan","entries":[{},{},{}]}"#,
+            "not json at all",
+            r#"{"ev":"progress","phase":"resolve"}"#,
+            r#"{"ev":"pkg_start","n":1,"of":3,"cpv":"a/b-1","kind":"source"}"#,
+            r#"{"ev":"phase","cpv":"a/b-1","phase":"compile"}"#,
+            r#"{"ev":"fetch","cpv":"a/b-1","file":"f.tgz","bytes":10,"total":null}"#,
+            r#"{"ev":"prompt","id":"1","question":"Go?","choices":["Yes","No"]}"#,
+        ] {
+            p.apply(line);
+        }
+        assert_eq!((p.total, p.n, p.of, p.done), (Some(3), 1, 3, 0));
+        assert_eq!(p.phase, "compile");
+        assert_eq!(p.fetch.as_ref().unwrap().total, None);
+        assert_eq!(p.prompt.as_ref().unwrap().question, "Go?");
+        // The job moved on: question and download are gone, the count grows.
+        p.apply(r#"{"ev":"pkg_done","cpv":"a/b-1","ok":true,"duration_ms":5}"#);
+        assert_eq!(p.done, 1);
+        assert!(p.prompt.is_none() && p.fetch.is_none());
+        p.apply(r#"{"ev":"pkg_done","cpv":"c/d-1","ok":false,"duration_ms":5}"#);
+        assert_eq!(p.done, 1, "a failed package is not counted as done");
     }
 
     #[tokio::test]
