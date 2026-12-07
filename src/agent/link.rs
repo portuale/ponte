@@ -59,6 +59,16 @@ impl AgentLink {
         self.transport.as_ref().ok().and_then(Option::as_ref)
     }
 
+    /// How jobs are run: `Ok(None)` here, `Ok(Some(_))` on the agent, `Err`
+    /// when the agent is configured badly (jobs then fail instead of
+    /// silently running here as an unprivileged user).
+    pub fn route(&self) -> Result<Option<&Transport>, &str> {
+        self.transport
+            .as_ref()
+            .map(Option::as_ref)
+            .map_err(String::as_str)
+    }
+
     /// The last probe if it is recent, else a new one.
     pub async fn status(&self) -> AgentStatus {
         let transport = match &self.transport {

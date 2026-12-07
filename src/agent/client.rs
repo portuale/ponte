@@ -426,3 +426,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AgentClient<S> {
         pushed.into_iter().map(Self::attach_output).collect()
     }
 }
+
+impl AgentError {
+    /// A sentence for the person who started the job (the log of a job the
+    /// agent refused, the `error` of the job record).
+    pub fn user_message(&self) -> String {
+        match self {
+            Self::Agent(ProtocolError::NotAllowed) => {
+                "l'agent non ammette questo comando".to_owned()
+            }
+            Self::Agent(ProtocolError::Invalid) => "l'agent ha rifiutato la richiesta".to_owned(),
+            Self::Agent(ProtocolError::InvalidArg(a)) => {
+                format!(
+                    "argomento {} «{}» rifiutato: {}",
+                    a.index, a.token, a.reason
+                )
+            }
+            Self::Agent(ProtocolError::Refused { reason }) => {
+                format!("l'agent rifiuta: {reason}")
+            }
+            Self::Agent(ProtocolError::Busy) => "l'agent è occupato".to_owned(),
+            other => other.to_string(),
+        }
+    }
+}

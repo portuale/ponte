@@ -48,7 +48,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_EAGER_MAX_SLOTS` | `6` | hot entries recomputed per round (the default update plan always comes first) |
 | `PONTE_EAGER_CHEAP_SLOTS` | `2` | of the `PONTE_EAGER_MAX_SLOTS` places, at most this many go to the per-input namespaces (`eix --exact` detail, one-package `emerge -p` preview, `equery uses`, free-text `eix` search), so the package pages visited lately do not crowd out the plan, Installati or the search |
 | `PONTE_EAGER_PARALLEL` | `2` | recomputations running at once |
-| `PONTE_AGENT_SOCKET` | non impostato | socket Unix del `portuale-agent` (client P19, non ancora collegato a job e pagine) |
+| `PONTE_AGENT_SOCKET` | non impostato | socket Unix del `portuale-agent`: con questa o con `PONTE_AGENT_ADDR` impostata i job di scrittura (install, remove, update, depclean, sync) girano sull'agent come root, con output PTY ripulito nel log locale e stato seguito dall'agent; i job `tool` (sola lettura) e le modifiche dei file restano locali; l'agent ammette solo programmi in `$EPREFIX/usr/bin` (i percorsi di `PONTE_PORTUALE_BIN` e `PONTE_SESTANTE_BIN` devono essere lì) |
 | `PONTE_AGENT_ADDR` | non impostato | `host:port` TCP dell'agent con mTLS (TLS 1.3, ALPN `portuale-agent/0`); richiede CA, certificato e chiave; alternativa a `PONTE_AGENT_SOCKET` |
 | `PONTE_AGENT_CA` | non impostato | CA (PEM) che firma il certificato del server agent |
 | `PONTE_AGENT_CERT` | non impostato | certificato client (PEM), obbligatorio per l'agent |

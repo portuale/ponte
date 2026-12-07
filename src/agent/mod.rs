@@ -6,6 +6,7 @@
 //! `JobManager` and the UI is P15/P20.
 
 pub mod client;
+pub mod job;
 pub mod link;
 pub mod transport;
 

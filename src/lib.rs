@@ -58,12 +58,14 @@ impl AppState {
         // watcher's poll (backlog P17).
         let on_finish = cache.clone();
         jobs.set_on_finish(move || on_finish.invalidate());
+        let agent = std::sync::Arc::new(agent::AgentLink::from_env());
+        jobs.set_agent(agent.clone());
         Self {
             config,
             jobs,
             cache,
             logs: logs::LogCache::new(),
-            agent: std::sync::Arc::new(agent::AgentLink::from_env()),
+            agent,
         }
     }
 
@@ -72,6 +74,7 @@ impl AppState {
     #[must_use]
     pub fn with_agent(mut self, link: agent::AgentLink) -> Self {
         self.agent = std::sync::Arc::new(link);
+        self.jobs.set_agent(self.agent.clone());
         self
     }
 

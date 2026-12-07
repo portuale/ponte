@@ -1,0 +1,267 @@
+//! Jobs that run on the agent (backlog P38): output mirrored into the local
+//! log, state followed from the agent, cancel as one `^C`. The agent is a
+//! fake on a Unix socket; a real one is exercised by the ignored test at the
+//! end (`PONTE_TEST_AGENT_SOCKET`).
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use ponte_daemon::agent::AgentLink;
+use ponte_daemon::config::AgentConfig;
+use ponte_daemon::jobs::{Job, JobManager, Status};
+use portuale_agent_proto::{
+    InvalidArg, JobId, JobInfo, JobState, LogResponse, ProtocolError, Request, Response,
+    decode_json, encode_json, read_frame, write_frame,
+};
+
+const OUTPUT: &[u8] = b"line1\nline2\n";
+
+#[derive(Default)]
+struct Fake {
+    runs: AtomicUsize,
+    gets: AtomicUsize,
+    cancels: AtomicUsize,
+    hang: Mutex<bool>,
+}
+
+fn info(state: JobState, exit: Option<i32>) -> JobInfo {
+    JobInfo {
+        job: JobId::new("j1"),
+        state,
+        argv: vec![],
+        user_extra: None,
+        cols: 160,
+        rows: 48,
+        created_at_ms: 1,
+        started_at_ms: None,
+        ended_at_ms: None,
+        exit,
+        total_lines: 2,
+        last_event: None,
+    }
+}
+
+async fn serve_one(mut s: tokio::net::UnixStream, fake: Arc<Fake>) {
+    while let Ok(payload) = read_frame(&mut s).await {
+        let reply = match decode_json::<Request>(&payload).unwrap() {
+            Request::Run(r) => {
+                if r.argv.iter().any(|a| a == "--evil") {
+                    Response::Error(ProtocolError::InvalidArg(InvalidArg {
+                        index: 2,
+                        token: "--evil".into(),
+                        reason: "unknown option".into(),
+                    }))
+                } else {
+                    fake.runs.fetch_add(1, Ordering::SeqCst);
+                    *fake.hang.lock().unwrap() = r.argv.iter().any(|a| a == "hang");
+                    Response::Run {
+                        job: JobId::new("j1"),
+                    }
+                }
+            }
+            Request::Get { .. } => {
+                let n = fake.gets.fetch_add(1, Ordering::SeqCst) + 1;
+                let cancelled = fake.cancels.load(Ordering::SeqCst) > 0;
+                let hang = *fake.hang.lock().unwrap();
+                Response::Get {
+                    job: if cancelled {
+                        info(JobState::Failed, Some(130))
+                    } else if hang || n < 3 {
+                        info(JobState::Running, None)
+                    } else {
+                        info(JobState::Done, Some(0))
+                    },
+                }
+            }
+            Request::Log(l) => {
+                let from = usize::try_from(l.from_byte).unwrap().min(OUTPUT.len());
+                Response::Log(LogResponse {
+                    from_byte: l.from_byte,
+                    total_bytes: OUTPUT.len() as u64,
+                    data: OUTPUT[from..].to_vec(),
+                })
+            }
+            Request::Cancel { job } => {
+                fake.cancels.fetch_add(1, Ordering::SeqCst);
+                Response::Cancel {
+                    job,
+                    state: JobState::Running,
+                }
+            }
+            Request::SubscribeEvents { .. } => Response::SubscribeEvents,
+            Request::List => Response::List { jobs: vec![] },
+            _ => Response::Error(ProtocolError::Invalid),
+        };
+        let bytes = encode_json(&reply).unwrap();
+        if write_frame(&mut s, &bytes).await.is_err() {
+            return;
+        }
+    }
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "ponte-jobs-agent-{tag}-{}-{}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A manager whose jobs go to a fake agent.
+fn setup(tag: &str) -> (JobManager, PathBuf, Arc<Fake>) {
+    let dir = scratch(tag);
+    let sock = dir.join("agent.sock");
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let fake = Arc::new(Fake::default());
+    let served = fake.clone();
+    tokio::spawn(async move {
+        loop {
+            let (s, _) = listener.accept().await.unwrap();
+            tokio::spawn(serve_one(s, served.clone()));
+        }
+    });
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(Arc::new(AgentLink::from_config(&AgentConfig {
+        socket: Some(sock),
+        ..AgentConfig::default()
+    })));
+    (manager, dir, fake)
+}
+
+async fn wait_for(manager: &JobManager, id: &str, done: impl Fn(&Job) -> bool) -> Job {
+    for _ in 0..200 {
+        let job = manager.get(id).expect("job never lost");
+        if done(&job) {
+            return job;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!(
+        "job {id} never reached the expected state: {:?}",
+        manager.get(id)
+    );
+}
+
+fn log_of(manager: &JobManager, id: &str) -> String {
+    std::fs::read_to_string(manager.log_path(id).unwrap()).unwrap_or_default()
+}
+
+fn argv(words: &[&str]) -> Vec<String> {
+    words.iter().map(ToString::to_string).collect()
+}
+
+#[tokio::test]
+async fn job_runs_on_the_agent_and_its_output_is_mirrored() {
+    let (manager, _dir, fake) = setup("ok");
+    let id = manager.create_with_extra(
+        "update",
+        argv(&["/usr/bin/portuale", "emerge", "-uD", "@world"]),
+        Some(vec![2]),
+    );
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Done, "{job:?}");
+    assert_eq!(job.exit_code, Some(0));
+    assert_eq!(log_of(&manager, &id).as_bytes(), OUTPUT);
+    assert_eq!(fake.runs.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn refused_job_fails_with_the_agents_reason() {
+    let (manager, _dir, fake) = setup("refused");
+    let id = manager.create("update", argv(&["/usr/bin/portuale", "emerge", "--evil"]));
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Failed);
+    let error = job.error.expect("error recorded");
+    assert!(
+        error.contains("«--evil»") && error.contains("unknown option"),
+        "{error}"
+    );
+    assert!(log_of(&manager, &id).contains("unknown option"));
+    assert_eq!(fake.runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn cancel_sends_one_ctrl_c_and_waits_for_the_agent() {
+    let (manager, _dir, fake) = setup("cancel");
+    let id = manager.create("update", argv(&["/usr/bin/portuale", "emerge", "hang"]));
+    wait_for(&manager, &id, |j| j.status == Status::Running).await;
+    // Let the follower start looking at the job.
+    wait_for(&manager, &id, |_| fake.gets.load(Ordering::SeqCst) > 0).await;
+    assert!(manager.cancel(&id));
+    assert!(manager.get(&id).unwrap().cancelling);
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    // The agent reported Failed (exit 130) after the ^C: it counts as cancelled.
+    assert_eq!(job.status, Status::Cancelled, "{job:?}");
+    assert_eq!(fake.cancels.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn read_only_tool_jobs_stay_local() {
+    let (manager, _dir, fake) = setup("tool");
+    let id = manager.create("tool", argv(&["echo", "hello-local"]));
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Done);
+    assert!(log_of(&manager, &id).contains("hello-local"));
+    assert_eq!(fake.runs.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn unusable_agent_configuration_fails_the_job() {
+    let dir = scratch("badcfg");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(Arc::new(AgentLink::from_config(&AgentConfig {
+        socket: Some(dir.join("a.sock")),
+        addr: Some("h:1".into()),
+        ..AgentConfig::default()
+    })));
+    let id = manager.create("update", argv(&["/usr/bin/portuale", "emerge", "-p"]));
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Failed);
+    assert!(
+        job.error.unwrap().contains("configurazione dell'agent"),
+        "configuration error is reported"
+    );
+}
+
+#[tokio::test]
+async fn unreachable_agent_fails_the_job() {
+    let dir = scratch("down");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(Arc::new(AgentLink::from_config(&AgentConfig {
+        socket: Some(dir.join("missing.sock")),
+        ..AgentConfig::default()
+    })));
+    let id = manager.create("update", argv(&["/usr/bin/portuale", "emerge", "-p"]));
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Failed);
+    assert!(job.error.unwrap().contains("agent non raggiungibile"));
+}
+
+/// Against a real agent: `PONTE_TEST_AGENT_SOCKET=/path cargo test --test
+/// jobs_agent -- --ignored`. Runs `portuale --version`-like harmless
+/// commands only; the agent's allowlist decides what it accepts.
+#[tokio::test]
+#[ignore = "needs a running portuale-agent"]
+async fn real_agent_runs_a_job() {
+    let sock = std::env::var("PONTE_TEST_AGENT_SOCKET").expect("PONTE_TEST_AGENT_SOCKET");
+    let portuale =
+        std::env::var("PONTE_TEST_PORTUALE").unwrap_or_else(|_| "/usr/bin/portuale".into());
+    let dir = scratch("real");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(Arc::new(AgentLink::from_config(&AgentConfig {
+        socket: Some(sock.into()),
+        ..AgentConfig::default()
+    })));
+    let id = manager.create(
+        "update",
+        vec![portuale, "emerge".into(), "-p".into(), "@world".into()],
+    );
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    eprintln!("job: {job:?}\nlog:\n{}", log_of(&manager, &id));
+    assert!(job.status.is_terminal());
+}

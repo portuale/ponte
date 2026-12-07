@@ -99,6 +99,8 @@ pub struct JobManager {
     inner: std::sync::Arc<std::sync::Mutex<Inner>>,
     job_dir: PathBuf,
     on_finish: std::sync::Arc<std::sync::Mutex<Option<FinishHook>>>,
+    /// Where write jobs run: the agent when it is configured, else here.
+    agent: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<crate::agent::AgentLink>>>>,
 }
 
 /// Called whenever a job reaches a terminal state.
@@ -125,7 +127,14 @@ impl JobManager {
             })),
             job_dir: job_dir.into(),
             on_finish: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            agent: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
+    }
+
+    /// Run write jobs on the agent behind `link` when it is configured
+    /// (read-only `tool` jobs and local file edits stay here).
+    pub fn set_agent(&self, link: std::sync::Arc<crate::agent::AgentLink>) {
+        *self.agent.lock().expect("agent lock") = Some(link);
     }
 
     /// Run `hook` each time a job finishes (done, failed or cancelled):
@@ -339,13 +348,27 @@ impl JobManager {
                 return;
             }
         }
-        let (argv, log_path) = {
+        let (argv, log_path, kind, user_extra) = {
             let inner = self.inner.lock().expect("jobs lock");
             let job = &inner.jobs.get(&id).expect("pumped job exists").job;
-            (job.argv.clone(), self.log_path_for(&id))
+            (
+                job.argv.clone(),
+                self.log_path_for(&id),
+                job.kind.clone(),
+                job.user_extra.clone(),
+            )
         };
         if let Some(parent) = log_path.parent() {
             let _ = std::fs::create_dir_all(parent);
+        }
+        let link = self.agent.lock().expect("agent lock").clone();
+        if kind != "tool"
+            && let Some(link) = link
+            && !matches!(link.route(), Ok(None))
+        {
+            self.run_job_on_agent(&id, &link, argv, user_extra, log_path, cancel_rx)
+                .await;
+            return;
         }
         // Truncate: one log per job id, ids are unique per creation.
         let log_open = std::fs::OpenOptions::new()
@@ -455,6 +478,62 @@ impl JobManager {
             self.settle(&id, Status::Done, exit);
         } else {
             self.settle(&id, Status::Failed, exit);
+        }
+    }
+
+    /// Worker for a job that runs on the agent: the output is mirrored into
+    /// the job's log file, `cancel` becomes one `^C` on the agent (no kill,
+    /// no time limit), and the final state is the agent's.
+    async fn run_job_on_agent(
+        &self,
+        id: &str,
+        link: &crate::agent::AgentLink,
+        argv: Vec<String>,
+        user_extra: Option<Vec<usize>>,
+        log_path: PathBuf,
+        cancel_rx: oneshot::Receiver<()>,
+    ) {
+        use crate::agent::job::{AgentOutcome, run};
+        use portuale_agent_proto::JobState;
+
+        // Truncate: one log per job id, as for a local job.
+        let outcome = match (std::fs::write(&log_path, b""), link.route()) {
+            (Err(e), _) => {
+                AgentOutcome::Failed(format!("cannot open log {}: {e}", log_path.display()))
+            }
+            (Ok(()), Err(why)) => AgentOutcome::Failed(format!("configurazione dell'agent: {why}")),
+            (Ok(()), Ok(None)) => unreachable!("routed to the agent only when configured"),
+            (Ok(()), Ok(Some(transport))) => {
+                run(transport, argv.clone(), user_extra, &log_path, cancel_rx).await
+            }
+        };
+        let cancel_requested = self
+            .inner
+            .lock()
+            .expect("jobs lock")
+            .jobs
+            .get(id)
+            .is_some_and(|r| r.cancel_requested);
+        match outcome {
+            AgentOutcome::Failed(cause) => {
+                eprintln!("ponte: job {id} failed on the agent: {cause}");
+                let mut log = std::fs::read(&log_path).unwrap_or_default();
+                log.extend_from_slice(format!("ponte: {cause}\n").as_bytes());
+                let _ = std::fs::write(&log_path, log);
+                if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(id) {
+                    r.job.error = Some(cause);
+                }
+                self.settle(id, Status::Failed, None);
+            }
+            AgentOutcome::Finished { state, exit } => {
+                if cancel_requested || state == JobState::Cancelled {
+                    self.settle(id, Status::Cancelled, None);
+                } else if state == JobState::Done || verdict_exit_is_ok(&argv, exit) {
+                    self.settle(id, Status::Done, exit);
+                } else {
+                    self.settle(id, Status::Failed, exit);
+                }
+            }
         }
     }
 
