@@ -1,0 +1,11 @@
+{% if groups.is_empty() %}
+<p class="muted" role="status">Nessun messaggio elog: li producono solo i job che girano sull'agent, quando un pacchetto ne scrive.</p>
+{% else %}
+{% for g in groups %}<section class="card lg-msg {{ g.worst_cls }}">
+<h2 class="mono">{{ g.cpv }}</h2>
+{% for m in g.msgs %}<p><span class="badge lg {{ m.cls }}">{{ m.level }}:</span> <span class="mono lg-body">{{ m.msg }}</span></p>
+{% endfor %}
+</section>
+{% endfor %}
+{% if dropped > 0 %}<p class="muted" role="status">Altri {{ dropped }} messaggi non mostrati (se ne tengono al massimo {{ max }}).</p>{% endif %}
+{% endif %}

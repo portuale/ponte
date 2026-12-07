@@ -85,9 +85,13 @@ impl JobProgress {
     /// Fold one event line into the picture. Lines that are not JSON, or are
     /// of a kind this does not follow, change nothing.
     pub fn apply(&mut self, line: &str) {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-            return;
-        };
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line) {
+            self.apply_value(&value);
+        }
+    }
+
+    /// [`Self::apply`] for a line already parsed.
+    pub fn apply_value(&mut self, value: &serde_json::Value) {
         let text = |key: &str| {
             value
                 .get(key)
@@ -157,6 +161,137 @@ impl JobProgress {
     }
 }
 
+/// Where a package of the plan is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PkgState {
+    /// In the plan, not started.
+    Pending,
+    /// Being merged; the phase (`compile`, ...) may still be unknown.
+    Running(String),
+    Done,
+    Failed,
+}
+
+/// One package of a job's plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageRow {
+    pub cpv: String,
+    /// `new`, `upgrade`, `downgrade`, `reinstall` (empty when the plan line
+    /// was not seen).
+    pub outcome: String,
+    pub state: PkgState,
+    pub duration_ms: Option<u64>,
+}
+
+/// One elog message of a package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElogMsg {
+    pub cpv: String,
+    /// Lower-case class: `log`, `info`, `warn`, `error`, `qa`.
+    pub level: String,
+    pub msg: String,
+}
+
+/// What a job on the agent did, package by package, and what it said
+/// (elog). Kept apart from [`Job`] because it can be large (a plan of
+/// thousands of packages) and the job list is served often.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JobDetail {
+    pub packages: Vec<PackageRow>,
+    pub elog: Vec<ElogMsg>,
+    /// Messages dropped because [`MAX_ELOG`] was reached.
+    pub elog_dropped: usize,
+}
+
+/// Rows and messages kept per job; more are counted, not stored.
+pub const MAX_PACKAGES: usize = 5000;
+pub const MAX_ELOG: usize = 500;
+/// Longest elog message kept, in characters.
+const MAX_ELOG_CHARS: usize = 4000;
+
+impl JobDetail {
+    fn row(&mut self, cpv: &str) -> Option<&mut PackageRow> {
+        if let Some(i) = self.packages.iter().position(|r| r.cpv == cpv) {
+            return self.packages.get_mut(i);
+        }
+        if self.packages.len() >= MAX_PACKAGES || cpv.is_empty() {
+            return None;
+        }
+        self.packages.push(PackageRow {
+            cpv: cpv.to_owned(),
+            outcome: String::new(),
+            state: PkgState::Pending,
+            duration_ms: None,
+        });
+        self.packages.last_mut()
+    }
+
+    /// Fold one parsed event line into the picture (same events as
+    /// [`JobProgress`], plus `elog`).
+    pub fn apply_value(&mut self, value: &serde_json::Value) {
+        let text = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or("");
+        match value.get("ev").and_then(|v| v.as_str()) {
+            Some("plan") => {
+                let entries = value.get("entries").and_then(|e| e.as_array());
+                for entry in entries.into_iter().flatten() {
+                    let field = |k: &str| entry.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                    let outcome = field("outcome");
+                    if !matches!(outcome, "new" | "upgrade" | "downgrade" | "reinstall") {
+                        continue;
+                    }
+                    let cpv = format!(
+                        "{}/{}-{}",
+                        field("category"),
+                        field("package"),
+                        field("version")
+                    );
+                    if self.packages.len() < MAX_PACKAGES
+                        && !self.packages.iter().any(|r| r.cpv == cpv)
+                    {
+                        self.packages.push(PackageRow {
+                            cpv,
+                            outcome: outcome.to_owned(),
+                            state: PkgState::Pending,
+                            duration_ms: None,
+                        });
+                    }
+                }
+            }
+            Some("pkg_start") => {
+                if let Some(row) = self.row(text("cpv")) {
+                    row.state = PkgState::Running(String::new());
+                }
+            }
+            Some("phase") => {
+                let phase = text("phase").to_owned();
+                if let Some(row) = self.row(text("cpv")) {
+                    row.state = PkgState::Running(phase);
+                }
+            }
+            Some("pkg_done") => {
+                let ok = value.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
+                let duration = value.get("duration_ms").and_then(serde_json::Value::as_u64);
+                if let Some(row) = self.row(text("cpv")) {
+                    row.state = if ok { PkgState::Done } else { PkgState::Failed };
+                    row.duration_ms = duration;
+                }
+            }
+            Some("elog") => {
+                if self.elog.len() >= MAX_ELOG {
+                    self.elog_dropped += 1;
+                } else {
+                    self.elog.push(ElogMsg {
+                        cpv: text("cpv").to_owned(),
+                        level: text("level").to_ascii_lowercase(),
+                        msg: text("msg").chars().take(MAX_ELOG_CHARS).collect(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// One write operation: `GET /api/v1/jobs*` serves this shape.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Job {
@@ -200,6 +335,7 @@ pub struct Job {
 /// shared child handle.
 struct Record {
     job: Job,
+    detail: JobDetail,
     cancel_tx: Option<oneshot::Sender<()>>,
     cancel_requested: bool,
     /// Insertion order: `created_at` has 1 s resolution and ULIDs are
@@ -327,6 +463,7 @@ impl JobManager {
                         progress: None,
                         agent_job: None,
                     },
+                    detail: JobDetail::default(),
                     cancel_tx: None,
                     cancel_requested: false,
                     seq,
@@ -367,6 +504,7 @@ impl JobManager {
                     progress: None,
                     agent_job: None,
                 },
+                detail: JobDetail::default(),
                 cancel_tx: None,
                 cancel_requested: false,
                 seq,
@@ -405,6 +543,17 @@ impl JobManager {
             }
             Status::Done | Status::Failed | Status::Cancelled => false,
         }
+    }
+
+    /// What the job did package by package and its elog messages (empty for
+    /// a job that reported no events).
+    pub fn detail(&self, id: &str) -> Option<JobDetail> {
+        self.inner
+            .lock()
+            .expect("jobs lock")
+            .jobs
+            .get(id)
+            .map(|record| record.detail.clone())
     }
 
     /// Snapshot of one job, if it was never lost (cancel never drops jobs).
@@ -698,12 +847,16 @@ impl JobManager {
         }
     }
 
-    fn note_event(&self, id: &str, line: &str) {
+    pub(crate) fn note_event(&self, id: &str, line: &str) {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            return;
+        };
         if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(id) {
             r.job
                 .progress
                 .get_or_insert_with(JobProgress::default)
-                .apply(line);
+                .apply_value(&value);
+            r.detail.apply_value(&value);
         }
     }
 
@@ -797,6 +950,84 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(ToString::to_string).collect()
+    }
+
+    fn detail_of(lines: &[&str]) -> JobDetail {
+        let mut detail = JobDetail::default();
+        for line in lines {
+            detail.apply_value(&serde_json::from_str(line).unwrap());
+        }
+        detail
+    }
+
+    const PLAN: &str = r#"{"ev":"plan","entries":[
+        {"category":"a","package":"b","version":"1.0","outcome":"new","merge_order":0},
+        {"category":"c","package":"d","version":"2.0-r1","outcome":"upgrade","from_version":"1.0"},
+        {"category":"e","package":"f","version":"3","outcome":"already_installed"}]}"#;
+
+    #[test]
+    fn packages_follow_the_plan_and_the_merge_events() {
+        let mut d = detail_of(&[&PLAN.replace('\n', "")]);
+        let cpvs: Vec<_> = d.packages.iter().map(|p| p.cpv.as_str()).collect();
+        assert_eq!(cpvs, ["a/b-1.0", "c/d-2.0-r1"], "only what is merged");
+        assert!(d.packages.iter().all(|p| p.state == PkgState::Pending));
+        for line in [
+            r#"{"ev":"pkg_start","n":1,"of":2,"cpv":"a/b-1.0","kind":"source"}"#,
+            r#"{"ev":"phase","cpv":"a/b-1.0","phase":"compile"}"#,
+        ] {
+            d.apply_value(&serde_json::from_str(line).unwrap());
+        }
+        assert_eq!(d.packages[0].state, PkgState::Running("compile".to_owned()));
+        d.apply_value(
+            &serde_json::from_str(
+                r#"{"ev":"pkg_done","cpv":"a/b-1.0","ok":true,"duration_ms":81234}"#,
+            )
+            .unwrap(),
+        );
+        assert_eq!(d.packages[0].state, PkgState::Done);
+        assert_eq!(d.packages[0].duration_ms, Some(81234));
+        d.apply_value(
+            &serde_json::from_str(
+                r#"{"ev":"pkg_done","cpv":"c/d-2.0-r1","ok":false,"duration_ms":5}"#,
+            )
+            .unwrap(),
+        );
+        assert_eq!(d.packages[1].state, PkgState::Failed);
+        // A package the plan did not list (the plan line was missed) is added.
+        d.apply_value(
+            &serde_json::from_str(r#"{"ev":"pkg_start","n":3,"of":3,"cpv":"x/y-1"}"#).unwrap(),
+        );
+        assert_eq!(d.packages.len(), 3);
+        assert_eq!(d.packages[2].outcome, "");
+    }
+
+    #[test]
+    fn elog_is_kept_with_a_cap() {
+        let mut d =
+            detail_of(&[r#"{"ev":"elog","cpv":"a/b-1","level":"WARN","msg":"read the news"}"#]);
+        assert_eq!(
+            d.elog,
+            [ElogMsg {
+                cpv: "a/b-1".to_owned(),
+                level: "warn".to_owned(),
+                msg: "read the news".to_owned()
+            }]
+        );
+        let long = format!(
+            r#"{{"ev":"elog","cpv":"a/b-1","level":"info","msg":"{}"}}"#,
+            "x".repeat(MAX_ELOG_CHARS + 50)
+        );
+        d.apply_value(&serde_json::from_str(&long).unwrap());
+        assert_eq!(d.elog[1].msg.chars().count(), MAX_ELOG_CHARS);
+        for _ in 0..MAX_ELOG + 3 {
+            d.apply_value(
+                &serde_json::from_str(r#"{"ev":"elog","cpv":"a/b-1","level":"log","msg":"m"}"#)
+                    .unwrap(),
+            );
+        }
+        assert_eq!(d.elog.len(), MAX_ELOG);
+        // Two messages were in already, `MAX_ELOG + 3` more came: five did not fit.
+        assert_eq!(d.elog_dropped, 5, "everything past the cap is counted");
     }
 
     #[test]

@@ -328,6 +328,21 @@ async fn real_agent_runs_a_job() {
         vec![portuale, "emerge".into(), "-p".into(), "@world".into()],
     );
     let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
-    eprintln!("job: {job:?}\nlog:\n{}", log_of(&manager, &id));
+    eprintln!("job: {job:?}");
     assert!(job.status.is_terminal());
+    // The plan line gives one row per merged package, named like the cpv of
+    // the `pkg_start` events.
+    let detail = manager.detail(&id).unwrap();
+    eprintln!(
+        "packages: {} first: {:?}",
+        detail.packages.len(),
+        detail.packages.first()
+    );
+    assert!(!detail.packages.is_empty(), "plan event reached the job");
+    assert!(
+        detail
+            .packages
+            .iter()
+            .all(|p| p.cpv.contains('/') && !p.outcome.is_empty())
+    );
 }

@@ -11,8 +11,8 @@ use ponte_daemon::config::{AgentConfig, Config};
 use ponte_daemon::jobs::JobManager;
 use ponte_daemon::{AppState, app};
 use portuale_agent_proto::{
-    Anchor, Color, JobId, JobInfo, JobState, Line, LogResponse, ProtocolError, Request, Response,
-    StyleRun, ViewFrame, ViewId, ViewMode, base64, decode_json, encode_json, read_frame,
+    Anchor, Color, JobEvent, JobId, JobInfo, JobState, Line, LogResponse, ProtocolError, Request,
+    Response, StyleRun, ViewFrame, ViewId, ViewMode, base64, decode_json, encode_json, read_frame,
     write_frame,
 };
 use tokio_tungstenite::tungstenite::Message;
@@ -87,7 +87,23 @@ async fn serve_one(mut s: tokio::net::UnixStream, fake: Arc<Fake>) {
                 total_bytes: 0,
                 data: vec![],
             }),
-            Request::SubscribeEvents { .. } => Response::SubscribeEvents,
+            Request::SubscribeEvents { .. } => {
+                let raw = |line: &str| {
+                    Response::Event(JobEvent::Raw {
+                        job: JobId::new("j1"),
+                        line: line.to_owned(),
+                    })
+                };
+                pushed.push(raw(r#"{"ev":"plan","entries":[{"category":"a","package":"b","version":"1","outcome":"new"},{"category":"c","package":"d","version":"2","outcome":"upgrade"}]}"#));
+                pushed.push(raw(
+                    r#"{"ev":"pkg_start","n":1,"of":2,"cpv":"a/b-1","kind":"source"}"#,
+                ));
+                pushed.push(raw(r#"{"ev":"phase","cpv":"a/b-1","phase":"compile"}"#));
+                pushed.push(raw(
+                    r#"{"ev":"elog","cpv":"a/b-1","level":"warn","msg":"mind the <gap>"}"#,
+                ));
+                Response::SubscribeEvents
+            }
             Request::List => Response::List { jobs: vec![] },
             Request::Attach { .. } => {
                 if fake.attached.swap(true, Ordering::SeqCst) {
@@ -703,4 +719,63 @@ async fn real_agent_view_decodes_colours() {
     assert!(text > 0, "no text seen");
     assert!(styled > 0, "no coloured line seen");
     view.close().await;
+}
+
+#[tokio::test]
+async fn queue_tabs_show_packages_and_elog_of_a_job_on_the_agent() {
+    let h = harness("tabs").await;
+    let id = running_shell(&h).await;
+    for _ in 0..100 {
+        if h.jobs.detail(&id).is_some_and(|d| !d.elog.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (status, packages) = http(
+        &h,
+        "GET",
+        &format!("/queue?job={id}&tab=packages"),
+        "",
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        packages.contains("a/b-1") && packages.contains("c/d-2"),
+        "{packages}"
+    );
+    assert!(packages.contains("in corso · compile"), "{packages}");
+    assert!(
+        packages.contains(&format!("hx-get=\"/fragments/queue-packages?job={id}\"")),
+        "live job refreshes itself: {packages}"
+    );
+    assert!(
+        packages.contains("aria-selected=\"true\" href=\"/queue?job="),
+        "{packages}"
+    );
+
+    let (_, elog) = http(&h, "GET", &format!("/queue?job={id}&tab=elog"), "", None).await;
+    assert!(elog.contains("mind the"), "{elog}");
+    assert!(!elog.contains("<gap>"), "message is escaped: {elog}");
+
+    let (status, fragment) = http(
+        &h,
+        "GET",
+        &format!("/fragments/queue-packages?job={id}"),
+        "",
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        fragment.contains("a/b-1") && !fragment.contains("<html"),
+        "{fragment}"
+    );
+    let (status, _) = http(&h, "GET", "/fragments/queue-elog?job=nope", "", None).await;
+    assert_eq!(status, 404);
+
+    // The default tab is still the log.
+    let (_, log) = http(&h, "GET", &format!("/queue?job={id}"), "", None).await;
+    assert!(log.contains("<ponte-log"), "{log}");
+    assert!(!log.contains("id=\"job-tab\""), "{log}");
 }

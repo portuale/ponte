@@ -964,10 +964,15 @@ async fn queue_lists_active_queued_history_with_log_window() {
     assert!(
         html.contains("in esecuzione") && html.contains("in attesa") && html.contains("completato")
     );
-    // Default selection is the running job: <ponte-log> + cancel + agent notes.
+    // Default selection is the running job: <ponte-log> + cancel + the three tabs.
     assert!(html.contains(&format!("<ponte-log job=\"{slow}\"")));
     assert!(html.contains(&format!("action=\"/queue/{slow}/cancel\"")));
-    assert!(html.contains("richiede portuale-agent"));
+    assert!(html.contains(&format!("href=\"/queue?job={slow}&amp;tab=packages\"")));
+    assert!(html.contains(&format!("href=\"/queue?job={slow}&amp;tab=elog\"")));
+    assert!(
+        !html.contains("richiede portuale-agent"),
+        "the tabs work now, nothing is waiting for the agent"
+    );
     assert!(
         html.contains("hx-get=\"/fragments/queue-job?job="),
         "active head polls"

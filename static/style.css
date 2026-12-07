@@ -366,6 +366,7 @@ td form.inline { margin: 0; }
 .ops-tab { font: inherit; font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 0 0.25rem; min-height: 2.75rem; color: #565d6b; cursor: pointer; }
 .ops-tab.on { color: var(--ink); border-bottom-color: var(--accent); }
 .ops-tab:disabled { cursor: not-allowed; }
+a.ops-tab { display: inline-flex; align-items: center; text-decoration: none; }
 .ops-queue-main ponte-log { min-height: 14rem; }
 
 .ops-config { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }

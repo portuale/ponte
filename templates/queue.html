@@ -16,12 +16,22 @@
 {% else %}
 {{ job_html|safe }}
 <div role="tablist" aria-label="Viste del job" class="ops-tabs">
-<button class="ops-tab on" role="tab" type="button" aria-selected="true">Log</button>
-<button class="ops-tab" role="tab" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Pacchetti <span class="tg tg-soon">richiede portuale-agent</span></button>
-<button class="ops-tab" role="tab" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Messaggi elog <span class="tg tg-soon">richiede portuale-agent</span></button>
+<a class="ops-tab{% if tab == "log" %} on{% endif %}" role="tab" aria-selected="{% if tab == "log" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}">Log</a>
+<a class="ops-tab{% if tab == "packages" %} on{% endif %}" role="tab" aria-selected="{% if tab == "packages" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}&amp;tab=packages">Pacchetti</a>
+<a class="ops-tab{% if tab == "elog" %} on{% endif %}" role="tab" aria-selected="{% if tab == "elog" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}&amp;tab=elog">Messaggi elog</a>
 </div>
+{% if tab == "packages" %}
+<div id="job-tab" role="tabpanel"{% if live %} hx-get="/fragments/queue-packages?job={{ id }}" hx-trigger="every 2s" hx-swap="innerHTML"{% endif %}>
+{{ tab_html|safe }}
+</div>
+{% else if tab == "elog" %}
+<div id="job-tab" role="tabpanel"{% if live %} hx-get="/fragments/queue-elog?job={{ id }}" hx-trigger="every 2s" hx-swap="innerHTML"{% endif %}>
+{{ tab_html|safe }}
+</div>
+{% else %}
 <ponte-log job="{{ id }}" aria-label="Output del job"></ponte-log>
 <noscript><p><a href="/queue/{{ id }}/log">Apri il log completo</a> (senza JavaScript il log live non si aggiorna).</p></noscript>
+{% endif %}
 {% endif %}
 </section>
 </div>

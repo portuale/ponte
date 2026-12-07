@@ -46,6 +46,8 @@ pub fn router() -> Router<AppState> {
         .route("/queue/{id}/log", get(queue_log))
         .route("/fragments/queue-list", get(fragment_queue_list))
         .route("/fragments/queue-job", get(fragment_queue_job))
+        .route("/fragments/queue-packages", get(fragment_queue_packages))
+        .route("/fragments/queue-elog", get(fragment_queue_elog))
         .route("/config", get(config_page))
         .route(
             "/fragments/config-effective",
@@ -918,6 +920,181 @@ fn render_queue_job(job: &Job) -> String {
     })
 }
 
+struct PkgView {
+    cpv: String,
+    outcome: &'static str,
+    state: String,
+    state_cls: &'static str,
+    duration: String,
+}
+
+#[derive(Template)]
+#[template(path = "queue_packages.html")]
+struct QueuePackagesTpl {
+    rows: Vec<PkgView>,
+    summary: String,
+}
+
+fn outcome_label(outcome: &str) -> &'static str {
+    match outcome {
+        "new" => "nuovo",
+        "upgrade" => "aggiornamento",
+        "downgrade" => "downgrade",
+        "reinstall" => "ricompilazione",
+        _ => "",
+    }
+}
+
+fn render_queue_packages(state: &AppState, id: &str) -> String {
+    use crate::jobs::PkgState;
+    let detail = state.jobs.detail(id).unwrap_or_default();
+    let (mut done, mut failed, mut running) = (0, 0, 0);
+    let rows: Vec<PkgView> = detail
+        .packages
+        .iter()
+        .map(|p| {
+            let (label, cls) = match &p.state {
+                PkgState::Pending => ("in attesa".to_owned(), "ops-st ops-st-q"),
+                PkgState::Running(phase) => {
+                    running += 1;
+                    let label = if phase.is_empty() {
+                        "in corso".to_owned()
+                    } else {
+                        format!("in corso · {phase}")
+                    };
+                    (label, "ops-st ops-st-run")
+                }
+                PkgState::Done => {
+                    done += 1;
+                    ("completato".to_owned(), "ops-st ops-st-ok")
+                }
+                PkgState::Failed => {
+                    failed += 1;
+                    ("fallito".to_owned(), "ops-st ops-st-ko")
+                }
+            };
+            PkgView {
+                cpv: p.cpv.clone(),
+                outcome: outcome_label(&p.outcome),
+                state: label,
+                state_cls: cls,
+                duration: p.duration_ms.map(duration_label).unwrap_or_default(),
+            }
+        })
+        .collect();
+    let summary = format!(
+        "{} pacchetti · {done} completati · {running} in corso · {failed} falliti",
+        rows.len()
+    );
+    render_html(QueuePackagesTpl { rows, summary })
+}
+
+/// `81234` → `1m 21s`.
+pub(crate) fn duration_label(ms: u64) -> String {
+    let s = ms / 1000;
+    match (s / 3600, s / 60 % 60, s % 60) {
+        (0, 0, s) => format!("{s}s"),
+        (0, m, s) => format!("{m}m {s:02}s"),
+        (h, m, s) => format!("{h}h {m:02}m {s:02}s"),
+    }
+}
+
+struct ElogLine {
+    level: String,
+    cls: &'static str,
+    msg: String,
+}
+
+struct ElogGroup {
+    cpv: String,
+    worst_cls: &'static str,
+    msgs: Vec<ElogLine>,
+}
+
+#[derive(Template)]
+#[template(path = "queue_elog.html")]
+struct QueueElogTpl {
+    groups: Vec<ElogGroup>,
+    dropped: usize,
+    max: usize,
+}
+
+fn elog_class(level: &str) -> &'static str {
+    match level {
+        "warn" => "lv-warn",
+        "error" => "lv-error",
+        "qa" => "lv-qa",
+        _ => "lv-info",
+    }
+}
+
+fn render_queue_elog(state: &AppState, id: &str) -> String {
+    let detail = state.jobs.detail(id).unwrap_or_default();
+    let rank = |cls: &str| match cls {
+        "lv-error" => 3,
+        "lv-warn" => 2,
+        "lv-qa" => 1,
+        _ => 0,
+    };
+    let mut groups: Vec<ElogGroup> = Vec::new();
+    for m in &detail.elog {
+        let cls = elog_class(&m.level);
+        let line = ElogLine {
+            level: m.level.to_uppercase(),
+            cls,
+            msg: m.msg.clone(),
+        };
+        match groups.iter_mut().find(|g| g.cpv == m.cpv) {
+            Some(g) => {
+                if rank(cls) > rank(g.worst_cls) {
+                    g.worst_cls = cls;
+                }
+                g.msgs.push(line);
+            }
+            None => groups.push(ElogGroup {
+                cpv: m.cpv.clone(),
+                worst_cls: cls,
+                msgs: vec![line],
+            }),
+        }
+    }
+    render_html(QueueElogTpl {
+        groups,
+        dropped: detail.elog_dropped,
+        max: crate::jobs::MAX_ELOG,
+    })
+}
+
+async fn fragment_queue_packages(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let id = params.get("job").cloned().unwrap_or_default();
+    match state.jobs.get(&id) {
+        Some(_) => Html(render_queue_packages(&state, &id)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Html("<p class=\"error\">Job non trovato.</p>".to_owned()),
+        )
+            .into_response(),
+    }
+}
+
+async fn fragment_queue_elog(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let id = params.get("job").cloned().unwrap_or_default();
+    match state.jobs.get(&id) {
+        Some(_) => Html(render_queue_elog(&state, &id)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Html("<p class=\"error\">Job non trovato.</p>".to_owned()),
+        )
+            .into_response(),
+    }
+}
+
 #[derive(Template)]
 #[template(path = "queue.html")]
 struct QueuePage {
@@ -927,6 +1104,11 @@ struct QueuePage {
     job_html: String,
     id: String,
     missing: String,
+    /// `log`, `packages` or `elog`.
+    tab: &'static str,
+    tab_html: String,
+    /// The job still runs: the tab refreshes itself.
+    live: bool,
 }
 
 async fn queue_page(
@@ -950,7 +1132,21 @@ async fn queue_page(
     } else {
         StatusCode::NOT_FOUND
     };
+    let tab = match params.get("tab").map(String::as_str) {
+        Some("packages") => "packages",
+        Some("elog") => "elog",
+        _ => "log",
+    };
+    let tab_html = match (tab, job.as_ref()) {
+        ("packages", Some(_)) => render_queue_packages(&state, &selected),
+        ("elog", Some(_)) => render_queue_elog(&state, &selected),
+        _ => String::new(),
+    };
+    let live = job.as_ref().is_some_and(|j| !j.status.is_terminal());
     let page = QueuePage {
+        tab,
+        tab_html,
+        live,
         title: "Coda",
         active: "queue",
         list_html: render_queue_list(&state, &selected),
@@ -1748,6 +1944,71 @@ mod tests {
             progress,
             agent_job: None,
         }
+    }
+
+    fn state_with_events(lines: &[&str]) -> (AppState, String) {
+        let dir = std::env::temp_dir().join(format!("ponte-pages-unit-{}", std::process::id()));
+        let jobs = crate::jobs::JobManager::new(dir, 1);
+        let state = AppState::new(crate::config::Config::from_env(), jobs);
+        let id = state.jobs.create_done("update", vec!["p".to_owned()]);
+        for line in lines {
+            state.jobs.note_event(&id, line);
+        }
+        (state, id)
+    }
+
+    #[test]
+    fn packages_tab_lists_the_plan_with_states() {
+        let (state, id) = state_with_events(&[
+            r#"{"ev":"plan","entries":[{"category":"a","package":"b","version":"1","outcome":"new"},{"category":"c","package":"d","version":"2","outcome":"upgrade"}]}"#,
+            r#"{"ev":"pkg_start","n":1,"of":2,"cpv":"a/b-1"}"#,
+            r#"{"ev":"phase","cpv":"a/b-1","phase":"compile"}"#,
+        ]);
+        let html = render_queue_packages(&state, &id);
+        assert!(html.contains("a/b-1") && html.contains("c/d-2"), "{html}");
+        assert!(html.contains("in corso · compile"), "{html}");
+        assert!(
+            html.contains("in attesa") && html.contains("aggiornamento"),
+            "{html}"
+        );
+        assert!(
+            html.contains("2 pacchetti · 0 completati · 1 in corso · 0 falliti"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn packages_and_elog_tabs_say_so_when_there_is_nothing() {
+        let (state, id) = state_with_events(&[]);
+        assert!(render_queue_packages(&state, &id).contains("Nessun dato per pacchetto"));
+        assert!(render_queue_elog(&state, &id).contains("Nessun messaggio elog"));
+    }
+
+    #[test]
+    fn elog_tab_groups_by_package_and_marks_the_worst_level() {
+        let (state, id) = state_with_events(&[
+            r#"{"ev":"elog","cpv":"a/b-1","level":"info","msg":"fine"}"#,
+            r#"{"ev":"elog","cpv":"c/d-2","level":"warn","msg":"<b>careful</b>"}"#,
+            r#"{"ev":"elog","cpv":"a/b-1","level":"error","msg":"broken"}"#,
+        ]);
+        let html = render_queue_elog(&state, &id);
+        assert_eq!(html.matches("<section").count(), 2, "{html}");
+        assert!(
+            html.contains("lg-msg lv-error"),
+            "worst level of a/b-1: {html}"
+        );
+        assert!(
+            html.contains("&#60;b&#62;careful") || html.contains("&lt;b&gt;careful"),
+            "escaped: {html}"
+        );
+        assert!(!html.contains("<b>careful</b>"), "{html}");
+    }
+
+    #[test]
+    fn durations_read_as_minutes_and_seconds() {
+        assert_eq!(duration_label(900), "0s");
+        assert_eq!(duration_label(81_234), "1m 21s");
+        assert_eq!(duration_label(3_725_000), "1h 02m 05s");
     }
 
     #[test]
