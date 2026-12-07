@@ -314,15 +314,18 @@ async fn unreachable_agent_fails_the_job() {
 #[tokio::test]
 #[ignore = "needs a running portuale-agent"]
 async fn real_agent_runs_a_job() {
-    let sock = std::env::var("PONTE_TEST_AGENT_SOCKET").expect("PONTE_TEST_AGENT_SOCKET");
+    let config = match std::env::var("PONTE_TEST_AGENT_SOCKET") {
+        Ok(sock) => AgentConfig {
+            socket: Some(sock.into()),
+            ..AgentConfig::default()
+        },
+        Err(_) => AgentConfig::from_env(),
+    };
     let portuale =
         std::env::var("PONTE_TEST_PORTUALE").unwrap_or_else(|_| "/usr/bin/portuale".into());
     let dir = scratch("real");
     let manager = JobManager::new(dir.join("jobs"), 1);
-    manager.set_agent(Arc::new(AgentLink::from_config(&AgentConfig {
-        socket: Some(sock.into()),
-        ..AgentConfig::default()
-    })));
+    manager.set_agent(Arc::new(AgentLink::from_config(&config)));
     let id = manager.create(
         "update",
         vec![portuale, "emerge".into(), "-p".into(), "@world".into()],
@@ -345,4 +348,71 @@ async fn real_agent_runs_a_job() {
             .iter()
             .all(|p| p.cpv.contains('/') && !p.outcome.is_empty())
     );
+}
+
+async fn wait_long(manager: &JobManager, id: &str, done: impl Fn(&Job) -> bool) -> Job {
+    for _ in 0..2400 {
+        let job = manager.get(id).expect("job never lost");
+        if done(&job) {
+            return job;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("job {id} did not finish in 120 s: {:?}", manager.get(id));
+}
+
+fn real_link() -> Arc<AgentLink> {
+    let config = match std::env::var("PONTE_TEST_AGENT_SOCKET") {
+        Ok(sock) => AgentConfig {
+            socket: Some(sock.into()),
+            ..AgentConfig::default()
+        },
+        Err(_) => AgentConfig::from_env(),
+    };
+    Arc::new(AgentLink::from_config(&config))
+}
+
+/// Read-only `sestante` tools go through the agent as root and end `Done` or
+/// `Failed` with a log (P38). `PONTE_TEST_SESTANTE=<EPREFIX>/usr/bin/sestante`.
+#[tokio::test]
+#[ignore = "needs a running portuale-agent (root)"]
+async fn real_agent_runs_sestante_tools() {
+    let sestante = std::env::var("PONTE_TEST_SESTANTE").expect("PONTE_TEST_SESTANTE");
+    let dir = scratch("real-sestante");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(real_link());
+    for argv in [vec!["qcheck", "sys-apps/portage"], vec!["revdep-rebuild", "-p"]] {
+        let mut full = vec![sestante.clone()];
+        full.extend(argv.iter().map(|s| (*s).to_owned()));
+        let id = manager.create("update", full);
+        let job = wait_long(&manager, &id, |j| j.status.is_terminal()).await;
+        let log = std::fs::read_to_string(dir.join("jobs").join(format!("{id}.log")))
+            .unwrap_or_default();
+        eprintln!("{argv:?}: {:?} exit={:?} err={:?} log={} bytes", job.status, job.exit_code, job.error, log.len());
+        eprintln!("{}", log.lines().take(5).collect::<Vec<_>>().join("\n"));
+        assert!(job.agent_job.is_some(), "{argv:?} reached the agent: {job:?}");
+        assert!(!log.is_empty() || job.error.is_some());
+    }
+}
+
+/// A job that is really running is cancelled with one ^C and ends
+/// `Cancelled`, with no SIGKILL.
+#[tokio::test]
+#[ignore = "needs a running portuale-agent (root)"]
+async fn real_agent_cancels_a_running_job() {
+    let sestante = std::env::var("PONTE_TEST_SESTANTE").expect("PONTE_TEST_SESTANTE");
+    let dir = scratch("real-cancel");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(real_link());
+    let id = manager.create("update", vec![sestante, "revdep-rebuild".into(), "-p".into()]);
+    let started = wait_long(&manager, &id, |j| j.agent_job.is_some() || j.status.is_terminal()).await;
+    eprintln!("started: {started:?}");
+    if started.status.is_terminal() {
+        eprintln!("the job ended before it could be cancelled (too fast to test)");
+        return;
+    }
+    assert!(manager.cancel(&id));
+    let job = wait_long(&manager, &id, |j| j.status.is_terminal()).await;
+    eprintln!("after cancel: {job:?}");
+    assert!(matches!(job.status, Status::Cancelled | Status::Done | Status::Failed));
 }

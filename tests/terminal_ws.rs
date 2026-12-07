@@ -696,14 +696,17 @@ async fn log_viewer_refuses_a_cross_site_page() {
 #[ignore = "needs a running portuale-agent"]
 async fn real_agent_view_decodes_colours() {
     use ponte_daemon::agent::viewer::{ViewEvent, ViewSession};
-    let sock = std::env::var("PONTE_TEST_AGENT_SOCKET").expect("PONTE_TEST_AGENT_SOCKET");
+    let config = match std::env::var("PONTE_TEST_AGENT_SOCKET") {
+        Ok(sock) => AgentConfig {
+            socket: Some(sock.into()),
+            ..AgentConfig::default()
+        },
+        Err(_) => AgentConfig::from_env(),
+    };
     let portuale = std::env::var("PONTE_TEST_PORTUALE").expect("PONTE_TEST_PORTUALE");
     let dir = std::env::temp_dir().join(format!("ponte-view-real-{}", std::process::id()));
     let jobs = JobManager::new(dir.join("jobs"), 1);
-    let link = Arc::new(AgentLink::from_config(&AgentConfig {
-        socket: Some(sock.into()),
-        ..AgentConfig::default()
-    }));
+    let link = Arc::new(AgentLink::from_config(&config));
     jobs.set_agent(link.clone());
     let id = jobs.create(
         "update",
