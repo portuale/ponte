@@ -83,6 +83,10 @@ async fn fake_agent<S: AsyncRead + AsyncWrite + Unpin>(mut s: S) {
             Request::ViewMove(_) => vec![Response::ViewFrame(frame_for(7, 1)), Response::ViewMove],
             Request::ViewRate(_) => vec![Response::ViewRate],
             Request::ViewClose { .. } => vec![Response::ViewClose],
+            // Anything else the protocol grows (kill, input, attach,
+            // events...): ponte's client does not send it yet (P37b), so
+            // the fake agent refuses it instead of pretending to support it.
+            _ => vec![Response::Error(ProtocolError::Invalid)],
         };
         for reply in replies {
             let bytes = encode_json(&reply).unwrap();
