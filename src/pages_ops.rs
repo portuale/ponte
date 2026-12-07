@@ -342,7 +342,7 @@ fn plan_argv(state: &AppState, tail: &[String]) -> Vec<String> {
     let mut argv = vec![state.config.portuale_bin.clone()];
     argv.extend(tail.iter().cloned());
     argv.push("--json".to_owned());
-    argv
+    state.for_agent_parity(argv)
 }
 
 fn plan_from_result(result: &cache::ReadResult) -> Result<Plan, String> {

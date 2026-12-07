@@ -1,6 +1,6 @@
 # P38 — job di scrittura via agent
 
-Status: DONE 2026-12-07 (branch main; era: OPEN). Residui in P42 e P43.
+Status: DONE 2026-12-07 (branch main; era: OPEN). Residui: P42 (fatto) e P43.
 
 Fatto:
 - `JobManager::set_agent(Arc<AgentLink>)` (chiamato da `AppState::new` e

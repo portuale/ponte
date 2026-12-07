@@ -69,6 +69,19 @@ impl AppState {
         }
     }
 
+    /// `argv` is `<portuale> emerge ...` for a `--pretend` read: when jobs run
+    /// on the agent, which adds `--ignore-default-opts` to every `emerge`, the
+    /// preview gets the same flag, so `EMERGE_DEFAULT_OPTS` from `make.conf`
+    /// changes neither the plan nor the run, and both stay the same.
+    #[must_use]
+    pub fn for_agent_parity(&self, mut argv: Vec<String>) -> Vec<String> {
+        let on_agent = matches!(self.agent.route(), Ok(Some(_)));
+        if on_agent && argv.get(1).is_some_and(|a| a == "emerge") {
+            argv.insert(2, "--ignore-default-opts".to_owned());
+        }
+        argv
+    }
+
     /// Use `link` for the agent instead of the `PONTE_AGENT_*` environment
     /// (tests).
     #[must_use]
@@ -159,4 +172,46 @@ fn eix_cache_mtime(config: &Config) -> Option<String> {
         .duration_since(UNIX_EPOCH)
         .ok()
         .map(|d| d.as_secs().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::AgentConfig;
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        words.iter().map(ToString::to_string).collect()
+    }
+
+    fn state(agent: AgentConfig) -> AppState {
+        let dir = std::env::temp_dir().join(format!("ponte-lib-unit-{}", std::process::id()));
+        AppState::new(config::Config::from_env(), jobs::JobManager::new(dir, 1))
+            .with_agent(agent::AgentLink::from_config(&agent))
+    }
+
+    #[test]
+    fn previews_ignore_default_opts_only_when_jobs_run_on_the_agent() {
+        let preview = argv(&["/p", "emerge", "-puDN", "@world", "--json"]);
+        let local = state(AgentConfig::default());
+        assert_eq!(local.for_agent_parity(preview.clone()), preview);
+
+        let on_agent = state(AgentConfig {
+            socket: Some("/run/portuale/agent.sock".into()),
+            ..AgentConfig::default()
+        });
+        assert_eq!(
+            on_agent.for_agent_parity(preview),
+            argv(&[
+                "/p",
+                "emerge",
+                "--ignore-default-opts",
+                "-puDN",
+                "@world",
+                "--json"
+            ])
+        );
+        // Not an `emerge`: left alone.
+        let other = argv(&["/p", "portageq", "envvar", "ARCH"]);
+        assert_eq!(on_agent.for_agent_parity(other.clone()), other);
+    }
 }

@@ -358,6 +358,7 @@ async fn updates(
     argv.extend(opts.argv_tail(true));
     argv.push("@world".to_owned());
     argv.push("--json".to_owned());
+    let argv = state.for_agent_parity(argv);
     // Same key as the plan page: served from the read cache only when
     // fresh, otherwise recomputed and awaited (backlog P17).
     let out = match state
@@ -664,7 +665,7 @@ fn depclean_argv(state: &AppState, atoms: &[String]) -> Vec<String> {
         "--json".to_owned(),
     ];
     argv.extend(atoms.iter().cloned());
-    argv
+    state.for_agent_parity(argv)
 }
 
 fn depclean_outcome(

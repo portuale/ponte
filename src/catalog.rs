@@ -155,13 +155,13 @@ pub(crate) async fn package_preview(
 }
 
 fn preview_argv(state: &AppState, atom: &str) -> Vec<String> {
-    vec![
+    state.for_agent_parity(vec![
         state.config.portuale_bin.clone(),
         "emerge".to_owned(),
         "--pretend".to_owned(),
         "--json".to_owned(),
         atom.to_owned(),
-    ]
+    ])
 }
 
 fn preview_lines(result: crate::cache::ReadResult) -> Result<Vec<String>, String> {
