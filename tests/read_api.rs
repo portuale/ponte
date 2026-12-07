@@ -37,6 +37,7 @@ const KEYS: &[&str] = &[
     "PONTE_EIX_CACHE",
     "PONTE_WORLD_FILE",
     "PONTE_NEWS_DIR",
+    "PONTE_MAKE_PROFILE",
     "PATH",
 ];
 
@@ -96,8 +97,26 @@ async fn setup(world: &str, with_cache: bool) -> TestApp {
   if [ "$i" -le 5 ]; then inst='[{"version":"1.0","slot":"0"}]'; else inst='[]'; fi
   printf '{"category":"app-editors","name":"vim-%d","description":"vi clone","homepage":"https://vim.org","licenses":"vim","versions":[{"version":"9.1","slot":"0","keywords":"amd64","eapi":"8","repo":"gentoo","masked":false}],"installed":%s}\n' "$i" "$inst"
 done"#;
+    // Fake `sestante qdepends` / `qlist` (the dependency graph, P49).
+    let qdepends_file = dir.join("qdepends.json").display().to_string();
+    let qlist_file = dir.join("qlist.txt").display().to_string();
+    std::fs::write(
+        &qdepends_file,
+        concat!(
+            r#"{"cpv":"app-misc/a-1","deps":{"RDEPEND":["lib/b:2",">=lib/c-1","!lib/old"],"PDEPEND":[]}}"#, "\n",
+            r#"{"cpv":"lib/b-2","deps":{"RDEPEND":["lib/c"],"PDEPEND":[]}}"#, "\n",
+            r#"{"cpv":"lib/c-1-r1","deps":{"RDEPEND":[],"PDEPEND":[]}}"#, "\n",
+            r#"{"cpv":"z/z-9","deps":{"RDEPEND":[],"PDEPEND":[]}}"#, "\n",
+        ),
+    )
+    .expect("qdepends fixture");
+    std::fs::write(
+        &qlist_file,
+        "app-misc/a-1:0::gentoo\nlib/b-2:2::gentoo\nlib/c-1-r1:0::gentoo\nz/z-9:0::gentoo\n",
+    )
+    .expect("qlist fixture");
     let sestante = format!(
-        "#!/bin/bash\necho \"$*\" >> \"{}\"\nif [[ \"$*\" == equery\\ uses* ]]; then\necho '+ssl'\necho '-doc'\nelif [[ \"$*\" == *--exact* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\nelif [[ \"$*\" == *--installed* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\necho '{{\"category\":\"sys-apps\",\"name\":\"portage\",\"description\":\"package manager\",\"homepage\":\"https://gentoo.org\",\"licenses\":\"GPL-2\",\"versions\":[{{\"version\":\"3.0.66\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"3.0.65\",\"slot\":\"0\"}}]}}'\nelse\n{search_gen}\nfi\n",
+        "#!/bin/bash\necho \"$*\" >> \"{}\"\nif [[ \"$*\" == qdepends* ]]; then\ncat \"{qdepends_file}\"\nelif [[ \"$*\" == qlist* ]]; then\ncat \"{qlist_file}\"\nelif [[ \"$*\" == equery\\ uses* ]]; then\necho '+ssl'\necho '-doc'\nelif [[ \"$*\" == *--exact* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\nelif [[ \"$*\" == *--installed* ]]; then\necho '{{\"category\":\"app-shells\",\"name\":\"bash\",\"description\":\"Bourne-Again SHell\",\"homepage\":\"https://gnu.org\",\"licenses\":\"GPL-3\",\"versions\":[{{\"version\":\"5.2\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"5.2\",\"slot\":\"0\"}}]}}'\necho '{{\"category\":\"sys-apps\",\"name\":\"portage\",\"description\":\"package manager\",\"homepage\":\"https://gentoo.org\",\"licenses\":\"GPL-2\",\"versions\":[{{\"version\":\"3.0.66\",\"slot\":\"0\",\"keywords\":\"amd64\",\"eapi\":\"8\",\"repo\":\"gentoo\",\"masked\":false}}],\"installed\":[{{\"version\":\"3.0.65\",\"slot\":\"0\"}}]}}'\nelse\n{search_gen}\nfi\n",
         dir.join("sestante-calls").display()
     );
     write_stub(&dir, "sestante", &sestante);
@@ -154,6 +173,11 @@ done"#;
             },
         );
         std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
+        // No profile chain: the host's own must not leak into the tests.
+        std::env::set_var(
+            "PONTE_MAKE_PROFILE",
+            dir.join("no-such-profile").to_str().unwrap(),
+        );
     }
     let config = Config::from_env();
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
@@ -509,4 +533,52 @@ async fn news_state_dir_is_watched() {
         roots.iter().any(|(p, d)| p == &news && *d >= 1),
         "{roots:?}"
     );
+}
+
+#[tokio::test]
+async fn depgraph_resolves_edges_and_clusters() {
+    let app = setup("app-misc/a\n", true).await;
+    let (status, body) = get(&app.base, "/api/v1/depgraph").await;
+    assert_eq!(status, 200, "{body}");
+    let cpvs: Vec<&str> = body["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["cpv"].as_str().unwrap())
+        .collect();
+    assert_eq!(cpvs, ["app-misc/a-1", "lib/b-2", "lib/c-1-r1", "z/z-9"]);
+    // a -> b (slot 2), a -> c, b -> c; the blocker is not an edge.
+    assert_eq!(body["edges"], serde_json::json!([[0, 1], [0, 2], [1, 2]]));
+    let by_cp = |cp: &str| {
+        body["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["cp"] == cp)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(by_cp("app-misc/a")["cluster"], "world");
+    assert_eq!(by_cp("app-misc/a")["direct"], serde_json::json!(["world"]));
+    assert_eq!(by_cp("lib/c")["cluster"], "world");
+    assert_eq!(by_cp("lib/c")["needed_by"], 2);
+    assert_eq!(by_cp("z/z")["cluster"], "none");
+    assert_eq!(body["clusters"]["none"], 1);
+    assert_eq!(body["clusters"]["world"], 3);
+}
+
+#[tokio::test]
+async fn graph_page_loads_the_graph_script_and_links_back() {
+    let app = setup("", true).await;
+    let (status, html) = get_text(&app.base, "/graph").await;
+    assert_eq!(status, 200);
+    assert!(html.contains("<ponte-depgraph"), "{html}");
+    assert!(html.contains("/static/cytoscape.min.js"));
+    assert!(html.contains("id=\"dg-q\""), "the search field");
+    let (status, js) = get_text(&app.base, "/static/depgraph.js").await;
+    assert_eq!(status, 200);
+    assert!(js.contains("export function whyPath"));
+    let (status, installed) = get_text(&app.base, "/installed").await;
+    assert_eq!(status, 200);
+    assert!(installed.contains("href=\"/graph\""), "link to the graph");
 }

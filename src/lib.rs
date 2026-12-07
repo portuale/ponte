@@ -10,6 +10,7 @@ pub mod cache;
 pub mod catalog;
 pub mod cli;
 pub mod config;
+pub mod depgraph;
 pub mod eix;
 pub mod events;
 pub mod installed;
@@ -130,6 +131,7 @@ pub fn app(state: AppState) -> Router {
         .merge(templates::router(state.clone()))
         .merge(pages_ops::router())
         .merge(terminal::router())
+        .merge(depgraph::router())
         .merge(tools::router())
         .merge(logs::router())
         .with_state(state)

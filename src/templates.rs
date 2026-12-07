@@ -58,6 +58,14 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(|| async { asset(JS_TYPE, PONTE_JS) }),
         )
         .route(
+            "/static/cytoscape.min.js",
+            get(|| async { asset(JS_TYPE, CYTOSCAPE_JS) }),
+        )
+        .route(
+            "/static/depgraph.js",
+            get(|| async { asset(JS_TYPE, DEPGRAPH_JS) }),
+        )
+        .route(
             "/static/xterm.js",
             get(|| async { asset(JS_TYPE, XTERM_JS) }),
         )
@@ -85,6 +93,8 @@ const SSE_JS: &str = include_str!("../static/htmx-ext-sse.js");
 const JS_TYPE: &str = "application/javascript";
 // App island script + xterm (loaded on `/shell` only); versions in README.
 const PONTE_JS: &str = include_str!("../static/ponte.js");
+const CYTOSCAPE_JS: &str = include_str!("../static/cytoscape.min.js");
+const DEPGRAPH_JS: &str = include_str!("../static/depgraph.js");
 const XTERM_JS: &str = include_str!("../static/xterm.js");
 const XTERM_CSS: &str = include_str!("../static/xterm.css");
 const XTERM_FIT_JS: &str = include_str!("../static/xterm-addon-fit.js");

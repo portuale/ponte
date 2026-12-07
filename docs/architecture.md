@@ -225,6 +225,7 @@ La frequenza la decide il browser: scheda visibile e in coda 10–15 fps; scroll
 - HTMX + askama come oggi (`/discover`, `/installed`, `/updates`, `/queue`, `/config`), stile UniGetUI.
 - **Viewer di log** (modalità predefinita): elemento `<ponte-log job="…">` che mostra righe già decodificate come HTML con scroll virtuale — l'altezza dello scroll viene da `total_lines`, il contenuto visibile viene chiesto con `view_move`. Copia/cerca sul testo funzionano nativamente.
 - **Terminale interattivo** (attach: shell, `dispatch-conf`, `etc-update`): **xterm.js** + `addon-webgl` + `addon-fit`, vendorizzati same-origin.
+- **Grafo delle dipendenze** (`/graph`, P49): `<ponte-depgraph>` (`static/depgraph.js`) disegna con Cytoscape.js (vendorizzato) i dati di `GET /api/v1/depgraph` — nodi = pacchetti installati, archi = dipendenze di runtime e post risolte sugli installati, cluster = `@system`, `@profile`, `@world` (primo set che raggiunge il pacchetto) e «senza set»; panoramica dei cluster, espansione di un cluster, vicinato, percorso «perché è installato», ricerca che evidenzia.
 - Prompt `--ask` come bottoni sopra il viewer (evento `prompt` → `answer`).
 - Drawer coda sempre visibile con progresso da eventi.
 - Un ES module vendorizzato (`ponte.js`) gestisce il WS e traduce `invalidate`/`event` in `htmx.trigger`.

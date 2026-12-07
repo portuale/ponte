@@ -1,9 +1,12 @@
 {% extends "shell.html" %}
 {% block head %}{% if refresh != "" %}<noscript><meta http-equiv="refresh" content="{{ refresh }}" /></noscript>{% endif %}{% endblock %}
 {% block content %}
-<header class="page-head">
+<header class="page-head head-row">
+<div>
 <h1>Installati</h1>
 <p>Dal database dei pacchetti installati · si aggiorna dopo ogni operazione</p>
+</div>
+<div class="ops-actions"><a class="btn" href="/graph">Grafo delle dipendenze</a></div>
 </header>
 
 <div id="selbar" class="selbar" role="region" aria-label="Azioni sui selezionati" hidden>

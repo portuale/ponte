@@ -1,0 +1,38 @@
+{% extends "shell.html" %}
+{% block head %}
+<script src="/static/cytoscape.min.js"></script>
+<script type="module" src="/static/depgraph.js"></script>
+{% endblock %}
+{% block content %}
+<header class="page-head head-row">
+<div>
+<h1>Grafo delle dipendenze</h1>
+<p>Chi richiede chi tra i pacchetti installati, raggruppati per set · dipendenze di runtime e post</p>
+</div>
+<div class="ops-actions"><a class="btn" href="/installed">Installati</a></div>
+</header>
+
+<section class="card dg-bar" aria-label="Ricerca e filtri">
+<label for="dg-q">Cerca un pacchetto</label>
+<input type="search" id="dg-q" placeholder="nome o categoria/nome" size="30" autocomplete="off" />
+<label class="dg-check"><input type="checkbox" id="dg-hubs" checked /> Nascondi i pacchetti richiesti da più di 150 altri</label>
+<button class="btn" type="button" id="dg-fit">Adatta alla vista</button>
+<button class="btn" type="button" id="dg-reset">Ricomincia</button>
+<span id="dg-status" class="muted small" role="status"></span>
+<ul id="dg-results" class="dg-list" aria-live="polite"></ul>
+</section>
+
+<div class="dg">
+<ponte-depgraph class="dg-canvas" role="img" aria-label="Grafo delle dipendenze dei pacchetti installati" src="/api/v1/depgraph"></ponte-depgraph>
+<aside class="card dg-panel" aria-label="Dettagli">
+<div id="dg-panel-body"><p class="muted">Clicca un gruppo per aprirlo, poi un pacchetto per vedere cosa richiede e perché è installato.</p></div>
+<p class="dg-legend small">
+<span class="dg-key dg-system"></span>@system
+<span class="dg-key dg-profile"></span>@profile
+<span class="dg-key dg-world"></span>@world
+<span class="dg-key dg-none"></span>senza set
+</p>
+</aside>
+</div>
+<noscript><p class="error" role="alert">Il grafo richiede JavaScript.</p></noscript>
+{% endblock %}

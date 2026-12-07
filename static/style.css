@@ -476,3 +476,23 @@ ponte-log.vl { position: relative; height: 28rem; max-height: none; padding: 0; 
 .ops-profiles { margin-top: 0.5rem; }
 .ops-profiles table { margin-top: 0.5rem; }
 .ops-profile-on { font-weight: 600; background: #e8f6ec; }
+
+/* Dependency graph (P49) */
+.dg { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem; align-items: start; }
+.dg-canvas { display: block; height: 78vh; min-height: 24rem; background: #fff; border: 1px solid #d4d6dc; border-radius: 0.5rem; }
+.dg-panel { max-height: 78vh; overflow: auto; }
+.dg-panel h2 { margin: 0 0 0.25rem; font-size: 1rem; overflow-wrap: anywhere; }
+.dg-panel h3 { margin: 0.75rem 0 0.25rem; font-size: 0.8125rem; color: #565d6b; }
+.dg-bar { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.dg-bar .dg-list { flex-basis: 100%; max-height: 6.5rem; overflow: auto; columns: 2; column-gap: 1.5rem; }
+.dg-check { font-size: 0.875rem; }
+.dg-list { list-style: none; margin: 0; padding: 0; font-size: 0.8125rem; }
+.dg-list li { padding: 1px 0; overflow-wrap: anywhere; }
+.dg-legend { margin: 1rem 0 0; }
+.dg-key { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px; margin: 0 0.25rem 0 0.5rem; }
+.dg-system { background: #0f5c9a; }
+.dg-profile { background: #7b4fb8; }
+.dg-world { background: #c46a00; }
+.dg-none { background: #7a828f; }
+@media (max-width: 60rem) { .dg { grid-template-columns: 1fr; } }
+.dg-list .linkbtn, .dg-panel .linkbtn { color: #1d4ed8; text-decoration: underline; cursor: pointer; padding: 0; text-align: left; }

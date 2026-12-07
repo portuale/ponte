@@ -25,3 +25,6 @@ not vendored. xterm files load only from `templates/terminal.html`.
 To upgrade: replace the file, update the version + hash above and the comment
 in `templates/shell.html`, and re-run the frontend tests (they assert the
 `/static/*` references and the absence of remote script URLs).
+- `cytoscape.min.js` — [cytoscape 3.30.4](https://unpkg.com/cytoscape@3.30.4/dist/cytoscape.min.js) (MIT, dependency graph page only; downloaded 2026-12-07)
+  sha256: `1bb5340e549511e111b31e5684872c949ad33d40ea5dba0ad8e7d90c62c7b3b9`
+- `depgraph.js` — ponte's own module for `/graph` (not vendored)

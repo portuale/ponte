@@ -131,5 +131,6 @@ curl -s "$B/api/v1/jobs/$JOB" | python3 -c 'import sys,json; print(json.load(sys
 ```
 
 Pages mirror the API: `/discover`, `/installed`, `/updates`, `/queue`,
-`/config`; the full route list is `GET /api/v1/openapi.json`.
+`/config`, `/graph` (dependency graph of the installed packages, linked from
+`/installed`); the full route list is `GET /api/v1/openapi.json`.
 Log results in the PR (spec §5).
