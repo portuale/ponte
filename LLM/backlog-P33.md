@@ -6,7 +6,9 @@ Status: DONE 2026-12-04 (branch main; era: OPEN). Residuo in P36 (solo cambio pr
 
 - Nessun cambio di profilo: `eselect` resta per sempre un'applicazione
   esterna (nessun applet in portuale/sestante), quindi l'agent dovrebbe
-  ammettere `eselect profile set` come programma esterno. Residuo P36 (non serve file dedicato).
+  ammettere `eselect profile set` come programma esterno, oppure portuale/
+  sestante reimplementano solo il modulo `profile` di eselect (proposta del
+  proprietario, 2026-12-07: niente lanciatore di plugin, niente altri moduli). Residuo P36 (non serve file dedicato).
 
 ## Fatto
 
