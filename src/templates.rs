@@ -33,7 +33,6 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/installed", get(installed))
         .route("/packages/{cat}/{pkg}", get(crate::catalog::package_page))
         .route("/tools", get(tools))
-        .route("/shell", get(terminal))
         .route(
             "/fragments/sidebar-status",
             get(crate::sidebar::fragment_sidebar_status),
@@ -903,21 +902,5 @@ async fn tools() -> Html<String> {
     Html(render_html(ToolsPage {
         title: "Strumenti",
         active: "tools",
-    }))
-}
-
-#[derive(Template)]
-#[template(path = "terminal.html")]
-struct TerminalPage {
-    title: &'static str,
-    active: &'static str,
-}
-
-/// The portuale-agent does not exist yet: the page renders its
-/// "agent non disponibile" state with the root shell disabled.
-async fn terminal() -> Html<String> {
-    Html(render_html(TerminalPage {
-        title: "Terminale",
-        active: "shell",
     }))
 }

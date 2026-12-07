@@ -11,34 +11,46 @@
 <h1>Terminale</h1>
 <p>Collegamento diretto al terminale di un job: per programmi interattivi e a schermo intero.</p>
 </div>
-<button class="btn" type="button" disabled>Nuova shell root</button>
+{% if agent_up %}
+<div class="ops-actions">
+<form method="post" action="/shell/run" class="inline"><input type="hidden" name="program" value="dispatch-conf"><button class="btn" type="submit">dispatch-conf</button></form>
+<form method="post" action="/shell/run" class="inline"><input type="hidden" name="program" value="etc-update"><button class="btn" type="submit">etc-update</button></form>
+<form method="post" action="/shell/root" class="inline"><button class="btn danger" type="submit">Nuova shell root</button></form>
+</div>
+{% endif %}
 </header>
 
+{% if !agent_up %}
 <section class="card" id="agent-unavailable" role="status">
 <h2>agent non disponibile</h2>
-<p>Il servizio portuale-agent non è raggiungibile: i terminali dei job interattivi (dispatch-conf, etc-update) non sono collegabili.</p>
+<p>{{ agent_text }}. Il servizio portuale-agent deve essere raggiungibile per collegare i terminali dei job interattivi (dispatch-conf, etc-update).</p>
 </section>
-
+{% else %}
 <section class="card" id="root-shell-disabled">
-<h2>La shell root è disattivata</h2>
-<p>Qui potrai comunque collegarti ai job interattivi. Per aprire una shell root libera, avvia portuale-agent con <span class="mono">--allow-root-shell</span> nella sua unit systemd e riavvia il servizio.</p>
-<p>Chi apre questa pagina avrà accesso root completo all'host.</p>
+<h2>Shell root e programmi interattivi</h2>
+<p>La shell root si apre solo se portuale-agent è avviato con <span class="mono">--allow-root-shell</span> (nella sua unit systemd); <span class="mono">dispatch-conf</span> ed <span class="mono">etc-update</span> richiedono lo stesso flag. Se l'agent li rifiuta, il motivo compare nel job.</p>
+<p><strong>Chi apre questa pagina avrà accesso root completo all'host.</strong></p>
 </section>
+{% endif %}
+{% if notice != "" %}<p class="error" role="alert">{{ notice }}</p>{% endif %}
 
 <div>
 <div class="tabs" role="tablist" aria-label="Sessioni">
-<button class="stab on" role="tab" type="button" aria-selected="true"><span class="dot dot-off" aria-hidden="true"></span>nessuna sessione</button>
+{% for j in jobs %}<a class="stab{% if j.selected %} on{% endif %}" role="tab" aria-selected="{% if j.selected %}true{% else %}false{% endif %}" href="/shell?job={{ j.id }}"><span class="dot" aria-hidden="true"></span>{{ j.label }}</a>
+{% endfor %}
+{% if jobs.is_empty() %}<span class="stab on" role="tab" aria-selected="true"><span class="dot dot-off" aria-hidden="true"></span>nessuna sessione</span>{% endif %}
 </div>
 <div class="term">
 <div class="term-bar">
-<span class="mono">nessun job collegato</span>
+<span class="mono">{% if job != "" %}{{ job_label }}{% else %}nessun job collegato{% endif %}</span>
 <span class="grow"></span>
-<button class="btn dark" type="button" disabled>Invia Ctrl+C</button>
-<button class="btn dark" type="button" disabled>Copia selezione</button>
-<button class="btn dark" type="button" disabled>Stacca (il processo continua)</button>
+<span id="term-state" class="muted" role="status"></span>
+<button class="btn dark" type="button" id="term-ctrlc"{% if job == "" %} disabled{% endif %}>Invia Ctrl+C</button>
+<button class="btn dark" type="button" id="term-copy"{% if job == "" %} disabled{% endif %}>Copia selezione</button>
+<button class="btn dark" type="button" id="term-detach"{% if job == "" %} disabled{% endif %}>Stacca (il processo continua)</button>
 </div>
-<ponte-term class="term-screen" role="application" aria-label="Terminale" tabindex="0" data-unavailable="agent non disponibile"></ponte-term>
+<ponte-term class="term-screen" role="application" aria-label="Terminale" tabindex="0" data-unavailable="agent non disponibile"{% if job != "" %} job="{{ job }}"{% endif %}></ponte-term>
 </div>
-<p class="muted">Altre schede collegate allo stesso job vedono lo schermo ma non scrivono finché non chiedono il controllo.</p>
+<p class="muted">Un job ha un solo scrittore: un'altra scheda collegata allo stesso job riceve «occupato» finché la prima non si stacca.</p>
 </div>
 {% endblock %}

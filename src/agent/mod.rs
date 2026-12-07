@@ -5,6 +5,7 @@
 //! TLS 1.3). Nothing here knows about jobs or pages: wiring the client into
 //! `JobManager` and the UI is P15/P20.
 
+pub mod attach;
 pub mod client;
 pub mod job;
 pub mod link;

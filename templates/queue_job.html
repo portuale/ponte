@@ -16,7 +16,7 @@
 {% if can_retry %}
 <form method="post" action="/queue/{{ id }}/retry" class="inline"><button class="btn" type="submit">Ripeti</button></form>
 {% endif %}
-<button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Apri come terminale</button>
+{% if attachable %}<a class="btn" href="/shell?job={{ id }}">Apri come terminale</a>{% else %}<button class="btn" type="button" disabled aria-disabled="true" title="disponibile per i job in corso sull'agent">Apri come terminale</button>{% endif %}
 <a class="btn" href="/queue/{{ id }}/log" download>Scarica log</a>
 </div>
 </div>

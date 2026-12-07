@@ -22,6 +22,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 |---|---|---|
 | `PONTE_LISTEN` | `127.0.0.1:8080` | TCP address to bind |
 | `PONTE_PORTUALE_BIN` | dev: `target/release/portuale`; prod: `/usr/lib/portuale/portuale` (set by the systemd unit) | read-only portuale CLI |
+| `PONTE_SHELL_BIN` | `/bin/bash` | shell della «Nuova shell root» (`<shell> -l`, solo con l'agent): con l'agent sotto un `EPREFIX` deve essere `<EPREFIX>/bin/bash`, l'unico percorso che l'agent ammette; l'agent deve avere `--allow-root-shell` |
 | `PONTE_SESTANTE_BIN` | sibling `sestante` next to the portuale bin | eix backend |
 | `PONTE_MAX_JOBS` | `1` | max concurrently running write jobs |
 | `PONTE_JOB_DIR` | `/run/ponte/jobs` | per-job log files |

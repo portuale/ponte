@@ -419,7 +419,11 @@ async fn shell_page_agent_unavailable_loads_xterm_only_there() {
     let t = setup(None).await;
     let html = get_html(&t.base, "/shell").await;
     assert!(html.contains("agent non disponibile"));
-    assert!(html.contains("La shell root è disattivata"));
+    assert!(html.contains("non configurato"));
+    assert!(
+        !html.contains("/shell/root"),
+        "no way to start a shell without the agent"
+    );
     assert!(html.contains("/static/xterm.js"));
     assert!(html.contains("/static/xterm.css"));
     assert!(html.contains("/static/xterm-addon-fit.js"));

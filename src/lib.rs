@@ -24,6 +24,7 @@ pub mod profile_chain;
 pub mod progress;
 pub mod sidebar;
 pub mod templates;
+pub mod terminal;
 pub mod tools;
 pub mod update_plan;
 pub mod validate;
@@ -128,6 +129,7 @@ pub fn app(state: AppState) -> Router {
         .merge(api::router(state.clone()))
         .merge(templates::router(state.clone()))
         .merge(pages_ops::router())
+        .merge(terminal::router())
         .merge(tools::router())
         .merge(logs::router())
         .with_state(state)

@@ -149,6 +149,16 @@ impl Config {
             .unwrap_or_else(|_| PathBuf::from(DEFAULT_EIX_CACHE))
     }
 
+    /// The shell a root-shell job runs (`<shell> -l`): `PONTE_SHELL_BIN`,
+    /// default `/bin/bash`. With the agent under an `EPREFIX` it must be
+    /// that prefix's `bin/bash`: the agent admits exactly that.
+    pub fn shell_bin(&self) -> String {
+        env::var("PONTE_SHELL_BIN")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "/bin/bash".to_owned())
+    }
+
     /// `metadata/timestamp.chk` of the main repo (last sync, sidebar and
     /// plan cache invalidation). Overridable via `PONTE_TIMESTAMP_CHK`.
     pub fn sync_timestamp(&self) -> PathBuf {

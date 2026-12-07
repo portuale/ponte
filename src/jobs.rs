@@ -188,6 +188,9 @@ pub struct Job {
     /// Progress reported by a job running on the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<JobProgress>,
+    /// The job's id on the agent, once it has one: what a terminal attaches to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_job: Option<String>,
 }
 
 /// Internal record: the served snapshot plus the cancel signal for a
@@ -199,8 +202,6 @@ struct Record {
     job: Job,
     cancel_tx: Option<oneshot::Sender<()>>,
     cancel_requested: bool,
-    /// The job's id on the agent, once it has one.
-    agent_job: Option<String>,
     /// Insertion order: `created_at` has 1 s resolution and ULIDs are
     /// time-plus-random, so neither orders same-second jobs; the
     /// sequence does (FIFO).
@@ -324,10 +325,10 @@ impl JobManager {
                         cancel_requested_at: None,
                         cancelling: false,
                         progress: None,
+                        agent_job: None,
                     },
                     cancel_tx: None,
                     cancel_requested: false,
-                    agent_job: None,
                     seq,
                 },
             );
@@ -364,10 +365,10 @@ impl JobManager {
                     cancel_requested_at: None,
                     cancelling: false,
                     progress: None,
+                    agent_job: None,
                 },
                 cancel_tx: None,
                 cancel_requested: false,
-                agent_job: None,
                 seq,
             },
         );
@@ -693,7 +694,7 @@ impl JobManager {
 
     fn set_agent_job(&self, id: &str, agent_job: &str) {
         if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(id) {
-            r.agent_job = Some(agent_job.to_owned());
+            r.job.agent_job = Some(agent_job.to_owned());
         }
     }
 
@@ -720,7 +721,7 @@ impl JobManager {
                 .filter(|_| record.job.status == Status::Running)
                 .ok_or(AnswerError::NoPrompt)?;
             (
-                record.agent_job.clone().ok_or(AnswerError::NoPrompt)?,
+                record.job.agent_job.clone().ok_or(AnswerError::NoPrompt)?,
                 prompt.choices.clone(),
             )
         };

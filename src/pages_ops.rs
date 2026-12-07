@@ -872,7 +872,17 @@ struct QueueJobTpl {
     cancel_since: String,
     active: bool,
     can_retry: bool,
+    attachable: bool,
     config_link: bool,
+}
+
+/// Finished jobs can be repeated, except config edits (they were applied
+/// when asked) and a root shell (it must be asked for again, on purpose).
+fn can_retry(job: &Job) -> bool {
+    job.status.is_terminal()
+        && !job.kind.starts_with("config-")
+        && job.kind != "shell"
+        && !job.argv.is_empty()
 }
 
 fn render_queue_job(job: &Job) -> String {
@@ -902,7 +912,8 @@ fn render_queue_job(job: &Job) -> String {
             .map(|at| since_label(at, crate::jobs::JobManager::now_secs()))
             .unwrap_or_default(),
         active: !terminal,
-        can_retry: terminal && !job.kind.starts_with("config-") && !job.argv.is_empty(),
+        can_retry: can_retry(job),
+        attachable: job.status == Status::Running && job.agent_job.is_some(),
         config_link: job.status == Status::Done && job.kind == "update",
     })
 }
@@ -1025,7 +1036,7 @@ async fn queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> R
         )
             .into_response();
     };
-    if !job.status.is_terminal() || job.kind.starts_with("config-") || job.argv.is_empty() {
+    if !can_retry(&job) {
         return (
             StatusCode::CONFLICT,
             Html("<p>Questo job non si può ripetere.</p>".to_owned()),
@@ -1735,7 +1746,25 @@ mod tests {
             cancel_requested_at: None,
             cancelling: false,
             progress,
+            agent_job: None,
         }
+    }
+
+    #[test]
+    fn a_root_shell_is_never_repeated_by_retry() {
+        let mut job = running_job(None);
+        job.status = Status::Done;
+        assert!(can_retry(&job));
+        job.kind = "shell".to_owned();
+        assert!(
+            !can_retry(&job),
+            "a root shell is asked for again, on purpose"
+        );
+        job.kind = "config-world".to_owned();
+        assert!(!can_retry(&job));
+        job.kind = "update".to_owned();
+        job.status = Status::Running;
+        assert!(!can_retry(&job), "only finished jobs");
     }
 
     #[test]

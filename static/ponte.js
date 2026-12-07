@@ -1,6 +1,6 @@
 // Ponte island shell: small same-origin ES module, no build step.
 // Custom elements: <ponte-log job="ID"> (incremental job log polling) and
-// <ponte-term> (xterm host; placeholder until the agent exists).
+// <ponte-term job="ID"> (xterm on a job of the agent, over /ws/terminal/ID).
 
 /** Poll interval in ms: fast while the tab is visible, slow when hidden. */
 export function pollInterval(visibleMs = 1000, hiddenMs = 5000) {
@@ -78,15 +78,22 @@ export class PonteLog extends HTMLElement {
 }
 
 export class PonteTerm extends HTMLElement {
+  #term = null;
+  #fit = null;
+  #ws = null;
+  #retry = null;
+  #closed = false;
+  #observer = null;
+
   connectedCallback() {
-    const msg = this.dataset.unavailable ?? "";
+    const job = this.getAttribute("job");
     if (typeof globalThis.Terminal !== "function") {
-      this.textContent = msg;
+      this.textContent = this.dataset.unavailable ?? "";
       return;
     }
-    const term = new globalThis.Terminal({ convertEol: true, disableStdin: true });
-    const fit = globalThis.FitAddon ? new globalThis.FitAddon.FitAddon() : null;
-    if (fit) term.loadAddon(fit);
+    const term = new globalThis.Terminal({ cursorBlink: true, scrollback: 5000 });
+    this.#fit = globalThis.FitAddon ? new globalThis.FitAddon.FitAddon() : null;
+    if (this.#fit) term.loadAddon(this.#fit);
     term.open(this);
     if (globalThis.WebglAddon) {
       try {
@@ -95,9 +102,104 @@ export class PonteTerm extends HTMLElement {
         // No WebGL: fall back to the DOM/canvas renderer.
       }
     }
-    fit?.fit();
-    term.writeln(msg);
-    this.term = term;
+    this.#fit?.fit();
+    this.#term = term;
+    if (!job) {
+      term.writeln(this.dataset.unavailable ? "Nessun job collegato." : "");
+      return;
+    }
+    this.#bindButtons();
+    this.#connect(job);
+    this.#observer = new ResizeObserver(() => this.#resize());
+    this.#observer.observe(this);
+    term.onData((data) => this.#send(new TextEncoder().encode(data)));
+  }
+
+  disconnectedCallback() {
+    this.#closed = true;
+    clearTimeout(this.#retry);
+    this.#observer?.disconnect();
+    this.#ws?.close();
+    this.#term?.dispose();
+  }
+
+  #state(text) {
+    const el = document.getElementById("term-state");
+    if (el) el.textContent = text;
+  }
+
+  #bindButtons() {
+    document.getElementById("term-ctrlc")?.addEventListener("click", () => {
+      this.#send(new Uint8Array([3]));
+      this.#term?.focus();
+    });
+    document.getElementById("term-copy")?.addEventListener("click", () => {
+      const text = this.#term?.getSelection() ?? "";
+      if (text) navigator.clipboard?.writeText(text);
+    });
+    document.getElementById("term-detach")?.addEventListener("click", () => {
+      this.#closed = true;
+      clearTimeout(this.#retry);
+      this.#ws?.close();
+      this.#state("scollegato; il processo continua");
+    });
+  }
+
+  #send(bytes) {
+    if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(bytes);
+  }
+
+  #resize() {
+    if (!this.#term) return;
+    this.#fit?.fit();
+    if (this.#ws?.readyState === WebSocket.OPEN) {
+      const { rows, cols } = this.#term;
+      this.#ws.send(JSON.stringify({ resize: { rows, cols } }));
+    }
+  }
+
+  #connect(job) {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${scheme}://${location.host}/ws/terminal/${encodeURIComponent(job)}`);
+    ws.binaryType = "arraybuffer";
+    this.#ws = ws;
+    let again = false;
+    this.#state("collegamento…");
+    ws.onmessage = (event) => {
+      if (event.data instanceof ArrayBuffer) {
+        this.#term.write(new Uint8Array(event.data));
+        return;
+      }
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.start) {
+        this.#term.reset();
+        if (msg.start.screen) this.#term.write(msg.start.screen);
+        this.#state("collegato");
+        this.#resize();
+        this.#term.focus();
+      } else if (msg.end) {
+        this.#closed = true;
+        this.#state(`il job è finito (${msg.end})`);
+      } else if (msg.warn) {
+        this.#state(msg.warn);
+      } else if (msg.error === "waiting") {
+        again = true;
+        this.#state("in attesa che il job parta…");
+      } else if (msg.error) {
+        this.#closed = true;
+        this.#state(msg.message || msg.error);
+      }
+    };
+    ws.onclose = () => {
+      if (this.#closed || !this.isConnected) return;
+      this.#retry = setTimeout(() => this.#connect(job), again ? 1000 : 3000);
+      if (!again) this.#state("connessione persa, riprovo…");
+    };
   }
 }
 
