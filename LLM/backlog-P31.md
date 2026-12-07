@@ -7,9 +7,10 @@ Status: DONE 2026-12-04 (branch main). Residui in `LLM/backlog-P34.md`.
 - `[use]` negli atomi di keyword/mask/unmask e' ignorato (riga scartata):
   eix non da' i flag USE per versione, servirebbero (equery/portageq per
   ogni versione) per valutarli.
-- `package.env`: `ACCEPT_KEYWORDS` e' sostitutivo (non incrementale) delle
-  keyword globali per i pacchetti coperti: decisione dell'utente, non e'
-  un residuo.
+- `package.env`: `ACCEPT_KEYWORDS` e' incrementale come in Portage (anche
+  `CONFIG_PROTECT`, `FEATURES`, `USE`, `USE_EXPAND*`...): le parole si
+  impilano sulle keyword globali, `-*` azzera, `~amd64` da solo implica
+  `amd64`. Tutte le righe che coprono il pacchetto si impilano in ordine.
 - `package.env` ignora le altre variabili (`USE`, `FEATURES`...) e le
   espansioni shell diverse da `$ACCEPT_KEYWORDS`.
 - La scheda Configurazione (P10) legge ancora le directory `package.*` senza
@@ -46,5 +47,5 @@ Status: DONE 2026-12-04 (branch main). Residui in `LLM/backlog-P34.md`.
 ## Residui
 
 Passati a P34: `[use]`, variabili di `package.env` diverse da
-`ACCEPT_KEYWORDS` (che resta sostitutivo per decisione dell'utente), piano
+`ACCEPT_KEYWORDS` (che e' incrementale), piano
 fresco con opzioni non di default.

@@ -328,9 +328,11 @@ impl PkgRules {
     }
 
     /// Add the `ACCEPT_KEYWORDS` that `package.env` assigns to atoms (see
-    /// [`package_env_keywords`]): for the covered versions they replace the
-    /// host's global keywords, `package.accept_keywords` still applies on
-    /// top. A later line wins over an earlier one.
+    /// [`package_env_keywords`]): `ACCEPT_KEYWORDS` is incremental, so for
+    /// the covered versions the words stack on the host's global keywords
+    /// (`~amd64` alone adds testing to the already accepted `amd64`; `-*`
+    /// in the value resets). Every covering line applies, in file order,
+    /// and `package.accept_keywords` still applies on top.
     pub fn with_env_keywords(mut self, env: &[(String, Vec<String>)]) -> Self {
         for (seq, (atom, words)) in env.iter().enumerate() {
             let Some(atom) = Atom::parse(atom) else {
@@ -340,12 +342,10 @@ impl PkgRules {
                 self.slot_for(&atom).uncertain.push(atom);
                 continue;
             }
-            let mut keywords = vec!["-*".to_owned()];
-            keywords.extend(words.iter().cloned());
             self.slot_for(&atom).env_kw.push(KwRule {
                 seq,
                 atom,
-                keywords,
+                keywords: words.clone(),
             });
         }
         self
@@ -435,10 +435,12 @@ impl Applicable<'_> {
             off_stable: format!("-{}", accept.arch),
             off_testing: format!("-~{}", accept.arch),
         };
-        // `package.env` replaces the global keywords (its words start with
-        // `-*`); the last covering line wins.
-        if let Some(rule) = self.env_kw.iter().rev().find(|r| r.atom.matches(v)) {
-            eff.apply(&rule.keywords, &names);
+        // `package.env` stacks on the global keywords (incremental
+        // variable): every covering line, in file order.
+        for rule in &self.env_kw {
+            if rule.atom.matches(v) {
+                eff.apply(&rule.keywords, &names);
+            }
         }
         for rule in &self.keywords {
             if !rule.atom.matches(v) {
@@ -572,7 +574,7 @@ pub fn env_accept_keywords(content: &str, accept: &Accept) -> Option<Vec<String>
 
 /// `package.env` lines (`atom envfile…`) whose env files set
 /// `ACCEPT_KEYWORDS`: `(atom, words)` in file order (with several env files
-/// on a line the last one that sets it wins). Env file names are relative
+/// on a line their words stack, as the variable is incremental). Env file names are relative
 /// to `env_dir`; absolute names and `..` are refused. Other variables are
 /// ignored. Missing files yield an empty list.
 pub fn package_env_keywords(
@@ -584,7 +586,7 @@ pub fn package_env_keywords(
     for line in read_rule_lines(package_env) {
         let mut parts = line.split_whitespace();
         let Some(atom) = parts.next() else { continue };
-        let mut words = None;
+        let mut words: Option<Vec<String>> = None;
         for name in parts {
             let safe = !name.starts_with('/') && name.split('/').all(|c| c != "..");
             if !safe {
@@ -593,7 +595,7 @@ pub fn package_env_keywords(
             if let Ok(text) = std::fs::read_to_string(env_dir.join(name))
                 && let Some(w) = env_accept_keywords(&text, accept)
             {
-                words = Some(w);
+                words.get_or_insert_with(Vec::new).extend(w);
             }
         }
         if let Some(w) = words {
@@ -951,7 +953,7 @@ y1
     }
 
     #[test]
-    fn package_env_replaces_global_keywords_for_covered_packages() {
+    fn package_env_stacks_on_global_keywords_for_covered_packages() {
         let t = vi("2", "0", "~amd64", false);
         let s = vi("1", "0", "amd64", false);
         let env = |atom: &str, words: &[&str]| {
@@ -961,27 +963,39 @@ y1
             )]
         };
         let rules = |env: &[(String, Vec<String>)]| PkgRules::default().with_env_keywords(env);
-        // Stable host, env turns testing on for app/x only.
+        // Stable host, env turns testing on for app/x only; `~amd64` alone
+        // still accepts the stable versions (it implies `amd64`).
         let r = rules(&env("app/x", &["~amd64"]));
         assert!(r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+        assert!(r.for_cp("app", "x").keyword_ok(&s, &amd64(false)));
         assert!(!r.for_cp("app", "y").keyword_ok(&t, &amd64(false)));
-        // Testing host, env pins the package to stable (replaces globals).
+        // Incremental: `amd64` does not take away the host's testing.
         let r = rules(&env("app/x", &["amd64"]));
+        assert!(r.for_cp("app", "x").keyword_ok(&t, &amd64(true)));
+        // `-*` resets, so the package is pinned to what follows.
+        let r = rules(&env("app/x", &["-*", "amd64"]));
         assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(true)));
         assert!(r.for_cp("app", "x").keyword_ok(&s, &amd64(true)));
         assert!(r.for_cp("app", "y").keyword_ok(&t, &amd64(true)));
+        // `-~amd64` removes testing only for the covered package.
+        let r = rules(&env("app/x", &["-~amd64"]));
+        assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(true)));
         // Versioned atom: other versions keep the host's keywords.
         let r = rules(&env(">=app/x-3", &["~amd64"]));
         assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
         // package.accept_keywords still applies on top of the env value.
         let r = PkgRules::from_lines(&lines(&["app/x ~amd64"]), &[], &[])
-            .with_env_keywords(&env("app/x", &["amd64"]));
+            .with_env_keywords(&env("app/x", &["-*", "amd64"]));
         assert!(r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
-        // The last covering line wins.
+        // Every covering line stacks, in file order.
         let mut e = env("app/x", &["~amd64"]);
-        e.extend(env("app/*", &["amd64"]));
+        e.extend(env("app/*", &["-~amd64"]));
         let r = rules(&e);
         assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
+        let mut e = env("app/x", &["-~amd64"]);
+        e.extend(env("app/*", &["~amd64"]));
+        let r = rules(&e);
+        assert!(r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
         // [use] atoms are ignored.
         let r = rules(&env("app/x[ssl]", &["~amd64"]));
         assert!(!r.for_cp("app", "x").keyword_ok(&t, &amd64(false)));
@@ -1032,7 +1046,7 @@ y1
         )
         .unwrap();
         std::fs::write(d.join("env/sub/flags"), "CFLAGS=-O0\n").unwrap();
-        std::fs::write(d.join("env/stable"), "ACCEPT_KEYWORDS=amd64\n").unwrap();
+        std::fs::write(d.join("env/stable"), "ACCEPT_KEYWORDS=-~amd64\n").unwrap();
         std::fs::write(
             d.join("package.env"),
             "# c\napp/x testing\napp/y sub/flags\napp/z testing stable\napp/w ../env/testing\napp/v missing\n",
@@ -1043,7 +1057,10 @@ y1
             got,
             vec![
                 ("app/x".to_owned(), vec!["~amd64".to_owned()]),
-                ("app/z".to_owned(), vec!["amd64".to_owned()]),
+                (
+                    "app/z".to_owned(),
+                    vec!["~amd64".to_owned(), "-~amd64".to_owned()]
+                ),
             ]
         );
         // package.env may also be a directory.

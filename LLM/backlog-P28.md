@@ -16,8 +16,9 @@ Status: DONE 2026-12-04 (branch main). Residui in `LLM/backlog-P31.md`.
 - `package.env` (file o directory) + `env/<nome>`: solo `ACCEPT_KEYWORDS`,
   `$ACCEPT_KEYWORDS`/`${ACCEPT_KEYWORDS}` espanso con il valore dell'host,
   altre espansioni = assegnazione ignorata, nomi assoluti o con `..` rifiutati.
-  Per i pacchetti coperti le keyword dell'host sono sostituite (l'ultima riga
-  vincente), `package.accept_keywords` si applica sopra. Il watcher osserva
+  Per i pacchetti coperti le parole si impilano sulle keyword dell'host
+  (variabile incrementale, `-*` azzera), `package.accept_keywords` si
+  applica sopra. Il watcher osserva
   anche `package.env` e la directory env.
 - `cache::Computed::plan_index()` (OnceLock): l'indice si costruisce una volta
   per valore. Misura: piano reale 1,9 MB, `PlanIndex::from_stdout` 27 ms in

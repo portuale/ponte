@@ -25,8 +25,8 @@ Status: DONE 2026-12-04 (branch main). Nessun residuo aperto (nessun P37 necessa
   vuoto per slot. Test: `use_dependency_lines_are_ignored_explicitly`
   (pkgrules) e `use_dependency_rules_hide_the_upgrade_of_covered_versions`
   (eix).
-- `package.env`: restano valutate solo le `ACCEPT_KEYWORDS` (sostitutive,
-  invariato). `USE`, `FEATURES` e le altre variabili non influenzano la
+- `package.env`: restano valutate solo le `ACCEPT_KEYWORDS` (incrementali:
+  impilate sulle globali). `USE`, `FEATURES` e le altre variabili non influenzano la
   visibilita' di una versione (keyword/mask), quindi ignorarle e' corretto;
   `USE` servirebbe solo per `[use]`, escluso sopra. Nessun'altra modifica.
 - Piano fresco con opzioni diverse da quelle di default: NON implementato.
