@@ -55,10 +55,10 @@ Comportamento da riprodurre (dal modulo):
 - **`--force` rifiutato**: serve a scrivere percorsi qualsiasi; il controllo di
   `profiles.desc` è proprio ciò che limita la scrittura root a profili veri.
 - Un solo argomento dopo `set`; nessun altro flag.
-- Da decidere dal proprietario: se `profile set` richieda `--allow-root-shell`
-  (come `dispatch-conf`/`etc-update`, #1016) oppure basti l'allowlist, dato che
-  cambia un solo symlink e il bersaglio è vincolato a `profiles.desc`.
-  Proposta: non richiederlo.
+- **Decisione del proprietario (2026-12-07): `profile set` richiede
+  `--allow-root-shell`**, come `dispatch-conf` e `etc-update` (#1016): senza il
+  flag l'agent rifiuta con il motivo `REASON_NEEDS_ROOT_SHELL`. Vale per `set`;
+  `show` e `list` sono letture e non lo richiedono.
 - Test «pin» in `allowlist_pins.rs` per ogni argomento rifiutato.
 
 ## Cosa farà ponte, quando l'applet esiste
@@ -70,7 +70,10 @@ Comportamento da riprodurre (dal modulo):
   e `make.defaults`), poi job `kind=update` su `sestante profile set <nome>`
   sull'agent; a job concluso la cache di configurazione si ricarica (il
   watcher vede già `make.profile`).
-- Senza agent o con l'applet non ammesso: la pagina resta in sola lettura,
-  con il motivo («program not allowed») mostrato come per P41.
+- Senza agent, con l'applet non ammesso o con l'agent avviato senza
+  `--allow-root-shell`: la pagina resta in sola lettura e mostra il motivo
+  dato dall'agent («program not allowed» o quello di `REASON_NEEDS_ROOT_SHELL`),
+  con l'indicazione di avviare l'agent con `--allow-root-shell`, come la pagina
+  Terminale per `dispatch-conf`.
 - Test con agent finto (accetta/rifiuta) e prova su un agent vero con un
   prefisso di prova (mai sul `make.profile` del sistema senza consenso).
