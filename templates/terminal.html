@@ -51,6 +51,6 @@
 </div>
 <ponte-term class="term-screen" role="application" aria-label="Terminale" tabindex="0" data-unavailable="agent non disponibile"{% if job != "" %} job="{{ job }}"{% endif %}></ponte-term>
 </div>
-<p class="muted">Un job ha un solo scrittore: un'altra scheda collegata allo stesso job riceve «occupato» finché la prima non si stacca.</p>
+<p class="muted">Un job ha un solo scrittore: un'altra scheda collegata allo stesso job vede lo stesso terminale in sola lettura finché la prima non si stacca; «Prendi il controllo» ricarica la pagina e riprova.</p>
 </div>
 {% endblock %}

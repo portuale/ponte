@@ -330,6 +330,31 @@ async fn second_terminal_on_the_same_job_is_told_it_is_busy() {
     assert_eq!(refused["error"], "busy");
 }
 
+/// P45: the tab that is told `busy` falls back to the log viewer, which keeps
+/// working while the first tab holds the terminal, and cannot type.
+#[tokio::test]
+async fn busy_tab_can_still_watch_the_job_read_only() {
+    let h = harness("watch").await;
+    let id = running_shell(&h).await;
+    let mut writer = connect(&h, &id, None).await.unwrap();
+    assert!(next_text(&mut writer).await.get("start").is_some());
+    let mut second = connect(&h, &id, None).await.unwrap();
+    assert_eq!(next_text(&mut second).await["error"], "busy");
+
+    let mut watcher = connect_log(&h, &id, Some(&format!("http://{}", h.host)))
+        .await
+        .unwrap();
+    let frame = next_json_with(&mut watcher, "frame").await;
+    assert!(frame["frame"]["total_lines"].is_u64());
+    // Whatever the watcher sends, nothing reaches the job's input.
+    watcher
+        .send(Message::Binary(b"rm -rf /\n".to_vec().into()))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(h.fake.typed.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn cross_site_page_cannot_open_a_terminal() {
     let h = harness("origin").await;
@@ -464,14 +489,20 @@ async fn running_shell_id(h: &Harness, id: &str) -> String {
 #[ignore = "needs a running portuale-agent --allow-root-shell"]
 async fn real_agent_shell_echoes_a_command() {
     use ponte_daemon::agent::attach::{AttachEvent, AttachSession, Start};
-    let sock = std::env::var("PONTE_TEST_AGENT_SOCKET").expect("PONTE_TEST_AGENT_SOCKET");
+    // Unix socket, or (P45) the TLS listener through `PONTE_AGENT_ADDR`,
+    // `PONTE_AGENT_CA`, `PONTE_AGENT_CERT`, `PONTE_AGENT_KEY` and
+    // `PONTE_AGENT_SERVER_NAME`.
+    let config = match std::env::var("PONTE_TEST_AGENT_SOCKET") {
+        Ok(sock) => AgentConfig {
+            socket: Some(sock.into()),
+            ..AgentConfig::default()
+        },
+        Err(_) => AgentConfig::from_env(),
+    };
     let shell = std::env::var("PONTE_TEST_SHELL").expect("PONTE_TEST_SHELL");
     let dir = std::env::temp_dir().join(format!("ponte-term-real-{}", std::process::id()));
     let jobs = JobManager::new(dir.join("jobs"), 1);
-    let link = Arc::new(AgentLink::from_config(&AgentConfig {
-        socket: Some(sock.into()),
-        ..AgentConfig::default()
-    }));
+    let link = Arc::new(AgentLink::from_config(&config));
     jobs.set_agent(link.clone());
     let id = jobs.create("shell", vec![shell, "-l".into()]);
     let mut agent_job = None;

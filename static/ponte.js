@@ -402,6 +402,27 @@ export class PonteTerm extends HTMLElement {
     });
   }
 
+  // Another tab writes to this job: show what it shows, without typing.
+  #readOnly(job) {
+    this.#observer?.disconnect();
+    this.#term?.dispose();
+    this.#term = null;
+    for (const id of ["term-ctrlc", "term-copy", "term-detach"]) {
+      const b = document.getElementById(id);
+      if (b) b.disabled = true;
+    }
+    this.#state("sola lettura: un'altra scheda controlla il terminale");
+    const take = document.createElement("button");
+    take.type = "button";
+    take.className = "btn dark";
+    take.textContent = "Prendi il controllo";
+    take.addEventListener("click", () => location.reload());
+    const log = document.createElement("ponte-log");
+    log.setAttribute("job", job);
+    log.setAttribute("aria-label", "Terminale in sola lettura");
+    this.replaceChildren(take, log);
+  }
+
   #send(bytes) {
     if (this.#ws?.readyState === WebSocket.OPEN) this.#ws.send(bytes);
   }
@@ -447,6 +468,9 @@ export class PonteTerm extends HTMLElement {
       } else if (msg.error === "waiting") {
         again = true;
         this.#state("in attesa che il job parta…");
+      } else if (msg.error === "busy") {
+        this.#closed = true;
+        this.#readOnly(job);
       } else if (msg.error) {
         this.#closed = true;
         this.#state(msg.message || msg.error);
