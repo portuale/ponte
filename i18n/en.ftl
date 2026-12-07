@@ -1,0 +1,1220 @@
+# English. Il testo italiano e' la chiave (commento `# it:`), l'id e' un hash di quel testo.
+# Segnaposto: $a0, $a1 ...; plurali con un blocco select su $a0 (vedi LLM/i18n-brief.md).
+
+# it:  · slot {0}
+m288b3f93178c367e = { " · slot " }{ $a0 }
+
+# it:  · {0} di {1}
+md0cdcca5ea9d1e4e = { " · " }{ $a0 }{ " of " }{ $a1 }
+
+# it: (attivo)
+mdfec366ca67d5135 = (active)
+
+# it: (nella sua unit systemd);
+m3b4256cc09d67753 = (in its systemd unit);
+
+# it: (nessuna impostazione per questo pacchetto)
+mba9ea2c612336988 = (no setting for this package)
+
+# it: (nessuna)
+m7ca7a2fdcafddff5 = (none)
+
+# it: (uscita {0})
+m7b3cbc9cbf912291 = (exit { $a0 })
+
+# it: ); quelle impostate in package.use sono bordate.
+ma3825b1f58aaba2f = ); those set in package.use are outlined.
+
+# it: , con il file da cui vengono.
+m99f466fbd9fd1358 = , with the file they come from.
+
+# it: , in sola lettura.
+m3456f77760ad5a76 = , read-only.
+
+# it: , in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti. Le righe
+m02fea8da8c8a64a6 = , read-only. Values of names containing PASSWORD, TOKEN, SECRET or KEY are hidden. The
+
+# it: , in sola lettura; i segreti sono nascosti.
+mc8456d529fcc9a4e = , read-only; secrets are hidden.
+
+# it: -flag di make.conf assente dal valore effettivo
+m45e111a4b8d6c0f2 = -flag from make.conf missing from the effective value
+
+# it: -l elenco, -t durate, -a medie, -u rimozioni.
+m5a2a8c9c53b609ec = -l list, -t durations, -a averages, -u removals.
+
+# it: 0 selezionati
+mfaecfc5a78566616 = 0 selected
+
+# it: ; il cambio di profilo si fa con
+mc3c1903c35fca657 = ; to change the profile use
+
+# it: A
+maf63fc4c860222ec = To
+
+# it: A quale pacchetto appartiene un file?
+m2c2b19c4a811ee94 = Which package does a file belong to?
+
+# it: Accetta ~keyword per questo pacchetto
+mb4b842e918feed66 = Accept ~keyword for this package
+
+# it: Adatta alla vista
+mdf1b06c85c499bd5 = Fit to view
+
+# it: Aggiorna
+mb57e49772bb8c5b9 = Update
+
+# it: Aggiorna configurazione
+mf2318fb6838528c4 = Update configuration
+
+# it: Aggiorna indice (eix-update) · richiede portuale-agent
+m1edd39b659352616 = Update index (eix-update) · requires portuale-agent
+
+# it: Aggiorna tutto
+mef39f861a8488d8d = Update all
+
+# it: Aggiorna tutto ({0})
+m21e03f55c3e77aa8 = Update all ({ $a0 })
+
+# it: Aggiornabile
+md9c1d52cbc3b83db = Update available
+
+# it: Aggiornamenti
+mbfb312883d7d6218 = Updates
+
+# it: Aggiungi
+me3f63c9fca090b4e = Add
+
+# it: Aggiungi al world
+mc100c59b19861293 = Add to world
+
+# it: Aggiungi riga
+m60d8f831c1b77c67 = Add line
+
+# it: Altri {0} messaggi non mostrati (se ne tengono al massimo {1}).
+m5ef675ad54536384 = { $a0 } more messages not shown (at most { $a1 } are kept).
+
+# it: Ancora nessun job concluso.
+m19353f9f97098e46 = No job has finished yet.
+
+# it: Annulla
+m5f006c33a15969c2 = Cancel
+
+# it: Annullamento in corso
+m33c2b2a3ab9bbffc = Cancelling
+
+# it: Annullato
+m4caace09f37a2c77 = Cancelled
+
+# it: Anteprima
+m252348a270bd84d0 = Preview
+
+# it: Anteprima (emerge --pretend)
+m2895782402aa1cba = Preview (emerge --pretend)
+
+# it: Anteprima (emerge --pretend, senza root)
+m5e8e0e92a990dcf5 = Preview (emerge --pretend, without root)
+
+# it: Anteprima depclean
+m3c282341e9ffb1fa = Depclean preview
+
+# it: Anteprima non disponibile.
+m361a6b638d5b7a01 = Preview not available.
+
+# it: Apri
+mf7f5f18b4d748241 = Open
+
+# it: Apri coda
+m5952df5721d07cbe = Open queue
+
+# it: Apri come terminale
+m618f27c9a6f02fb4 = Open as terminal
+
+# it: Apri il log completo
+m12c16d7fdd9f71cd = Open the full log
+
+# it: Argomenti extra
+mc367c54592dd3831 = Extra arguments
+
+# it: Argomento {0}:
+md5d2c1e8fbb19fd7 = Argument { $a0 }:
+
+# it: Atomo
+m6749fa910fd90395 = Atom
+
+# it: Attivo
+m85e1632be4724144 = Active
+
+# it: Avanzamento
+m99a43fd71e4f1599 = Progress
+
+# it: Azione
+m0619f668303f6e3b = Action
+
+# it: Azioni
+m0619f268303f676f = Actions
+
+# it: Azioni sui selezionati
+m64901238e521ad09 = Actions on selected
+
+# it: Azzera
+mb44dd4d32e2550fa = Clear
+
+# it: Calcolo in corso…
+mf20cdf05ddbc2b57 = Computing…
+
+# it: Cerca
+m839e45bfc1e98789 = Search
+
+# it: Cerca (qfile)
+md2f16a442f0b3485 = Search (qfile)
+
+# it: Cerca nel log
+m1209fd7ae7a03058 = Search in log
+
+# it: Cerca pacchetti
+m33decae95c7523c4 = Search packages
+
+# it: Cerca un pacchetto
+m761a1ce7e04883d3 = Search a package
+
+# it: Chi apre questa pagina avrà accesso root completo all'host.
+maf77c4c292dc2014 = Whoever opens this page will have full root access to the host.
+
+# it: Chi dipende da un pacchetto.
+ma319ce7d466cb259 = Which packages depend on a package.
+
+# it: Chi richiede chi tra i pacchetti installati, raggruppati per set · dipendenze di runtime e post
+m4abb6071622d86d4 = Which installed packages require which, grouped by set · runtime and post dependencies
+
+# it: Clicca un gruppo per aprirlo, poi un pacchetto per vedere cosa richiede e perché è installato.
+m4ae274c698974412 = Click a group to open it, then a package to see what requires it and why it is installed.
+
+# it: Coda
+m3643149d1abbb128 = Queue
+
+# it: Coda operazioni
+m1504a99ee6fd4b06 = Operations queue
+
+# it: Coda operazioni…
+m23158412a8ac8a46 = Operations queue…
+
+# it: Collegamento diretto al terminale di un job: per programmi interattivi e a schermo intero.
+m5a8201c0be64f5b9 = Direct connection to a job's terminal: for interactive and full-screen programs.
+
+# it: Comando che verrà eseguito
+m3a6ff7b311be3607 = Command that will run
+
+# it: Completato
+ma35180f0b638d82b = Completed
+
+# it: Comprimi
+m8c45ee56a7bc6209 = Collapse
+
+# it: Configurazione
+mca0db5a9a694eec2 = Configuration
+
+# it: Contenuto del log
+m1c128cc0aa299233 = Log content
+
+# it: Controlla e ripara world, binhost, file di lock.
+m5fb9cb0b383a00ee = Checks and repairs world, binhost and lock files.
+
+# it: Copia selezione
+mbaeaec168aa42aa1 = Copy selection
+
+# it: Costruzione
+mfbbde0926c2c48fc = Building
+
+# it: Cronologia emerge
+m7b7af93d21151317 = Emerge history
+
+# it: Da
+m08fe4f07b5987576 = From
+
+# it: Dal database dei pacchetti installati · si aggiorna dopo ogni operazione
+m01491d20e0dd39c7 = From the installed packages database · refreshed after each operation
+
+# it: Data
+mac8256732f2ee1e5 = Date
+
+# it: Deseleziona
+m2b66d04870db11b4 = Deselect
+
+# it: Dettagli
+m2d098a403c07c331 = Details
+
+# it: Dettaglio job
+m12daa4de441b36a1 = Job details
+
+# it: Differenze
+mb6cbfa7c08abf8d7 = Differences
+
+# it: Digita per cercare (o premi Cerca).
+m223029f0c4486bf8 = Type to search (or press Search).
+
+# it: Dimensione
+m47fcb3beb22c0112 = Size
+
+# it: Disponibile
+m78148c4bea5719a1 = Available
+
+# it: Domanda del job
+m7f0355eef568fa61 = Job question
+
+# it: Durata
+m2b3066fccc61014c = Duration
+
+# it: Elenco obsoleto: attendi il ricalcolo
+m720b66d81210f1fc = Stale list: wait for the recalculation
+
+# it: Elimina
+mc849f6947b569610 = Delete
+
+# it: Elimina la riga di {0}
+mc7499f665b956d31 = Delete the line for { $a0 }
+
+# it: Escludi
+ma0444cf0fdb4080a = Exclude
+
+# it: Escludi {0} dal piano
+mf3e50ed7d0e66d68 = Exclude { $a0 } from the plan
+
+# it: Esegui
+m4a7b3d69203ee157 = Run
+
+# it: Esegui come job
+m2730af4eb1c9b22a = Run as job
+
+# it: Esegui depclean ({0})
+mded5736671dfb432 = Run depclean ({ $a0 })
+
+# it: Eseguire depclean? Rimuove {0} pacchetti dal sistema.
+m82d58e21344b96f4 = Run depclean? Removes { $a0 } packages from the system.
+
+# it: Fallito
+m95557782044652a6 = Failed
+
+# it: File
+md1f81284eeb7b503 = File
+
+# it: File da aggiornare
+mc2cf7aa23415a9cf = Files to update
+
+# it: File di configurazione da aggiornare
+mdff40420253e70dd = Configuration files to update
+
+# it: File installati da un pacchetto.
+m93d9d9ab98f83b61 = Files installed by a package.
+
+# it: Filtra
+m7cc18866381be675 = Filter
+
+# it: Filtri
+m7cc19066381bf40d = Filters
+
+# it: Flag
+mfd1ad185071955f7 = Flag
+
+# it: Flag da modificare (es.
+m3740cf8f0b7848f1 = Flags to change (e.g.
+
+# it: Gli applet di sestante. Quelli in sola lettura li esegue ponte; gli altri passano dall'agent come job.
+m648edc022b3d476d = The sestante applets. Read-only ones are run by ponte; the others go through the agent as jobs.
+
+# it: Grafo delle dipendenze
+m7e0e23947f2ba32a = Dependency graph
+
+# it: Grafo delle dipendenze dei pacchetti installati
+md58e8f6a31e37ac2 = Dependency graph of installed packages
+
+# it: I pacchetti che hai chiesto esplicitamente. Tutto il resto è dipendenza e può essere rimosso da depclean.
+m79f28f19ea682cf3 = The packages you explicitly asked for. Everything else is a dependency and can be removed by depclean.
+
+# it: Il file elog è vuoto.
+mb47261bffa359397 = The elog file is empty.
+
+# it: Il file world è vuoto o non leggibile.
+m7632cdcd9bf1d3f0 = The world file is empty or unreadable.
+
+# it: Il grafo richiede JavaScript.
+m31e105a8a405bccd = The graph requires JavaScript.
+
+# it: Il percorso è una directory: qui si leggono le righe, aggiungere e togliere richiede portuale-agent.
+mcf56336759e4d176 = The path is a directory: here lines are read; adding and removing requires portuale-agent.
+
+# it: Il percorso è una directory: si leggono i file al suo interno.
+m0a502f877af941ca = The path is a directory: the files inside it are read.
+
+# it: Il piano esclude {0} pacchetti
+m084373a56741d6ef = The plan excludes { $a0 } packages
+
+# it: Il piano esclude {0} pacchetto
+m084371a56741d389 = The plan excludes { $a0 } package
+
+# it: Il processo termina quando il pacchetto in corso è completo.
+ma37f3ac8f2ca1cb5 = The process ends when the package in progress is complete.
+
+# it: Il resolver ha trovato comunque un piano completo: l'aggiornamento può partire.
+m2d2e9c2e936b0ae9 = The resolver found a complete plan anyway: the update can start.
+
+# it: Il resolver non ha trovato un piano
+mbaa49c0949c3babb = The resolver found no plan
+
+# it: Il resolver non ha trovato un piano: le righe sotto sono parziali.
+mee2b15f3e27fe5e9 = The resolver found no plan: the rows below are partial.
+
+# it: Il resolver si è fermato:
+m9883d3cf44df144f = The resolver stopped:
+
+# it: Il servizio portuale-agent deve essere raggiungibile per collegare i terminali dei job interattivi (dispatch-conf, etc-update).
+ma40656ac207b5994 = portuale-agent must be reachable to connect the terminals of interactive jobs (dispatch-conf, etc-update).
+
+# it: In attesa: parte quando il job precedente termina (un job alla volta).
+mfe0a3f62fcc92a96 = Waiting: it starts when the previous job ends (one job at a time).
+
+# it: In coda (uno alla volta)
+mb93428194a254c72 = Queued (one at a time)
+
+# it: In esecuzione
+m1dbd75d4a85bf088 = Running
+
+# it: Installa
+mde24d673859841f3 = Install
+
+# it: Installati
+m59a64426ea8a9c64 = Installed
+
+# it: Installato
+m59a64226ea8a98fe = Installed
+
+# it: Installato perché {0} ({1}) lo richiede, in {2} passi: 
+m525103ee0c3826f7 = { "Installed because " }{ $a0 }{ " (" }{ $a1 }{ ") requires it, in " }{ $a2 }{ " steps: " }
+
+# it: Interrogare il sistema
+ma1257fc7430962c0 = Query the system
+
+# it: Invia Ctrl+C
+mdf28e2862b034779 = Send Ctrl+C
+
+# it: Job
+m5b6b9c19d8146cbc = Job
+
+# it: Job non trovato:
+md309e3d8455a25ea = Job not found:
+
+# it: Keyword
+m105481c8262fdb04 = Keyword
+
+# it: Keyword accettate
+m2fd161aae7b3d050 = Accepted keywords
+
+# it: Keyword per architettura di tutte le versioni.
+m576ec65577db37c8 = Keywords per architecture for all versions.
+
+# it: La shell root si apre solo se portuale-agent è avviato con
+mb6cc9150108e3ab0 = The root shell opens only if portuale-agent is started with
+
+# it: Le parti sottolineate vengono dal campo «Argomenti extra».
+md2690e24d7a01f6c = The underlined parts come from the «Extra arguments» field.
+
+# it: Le righe sotto sono parziali.
+m23592f186daa5865 = The rows below are partial.
+
+# it: Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Il progresso per pacchetto durante l'esecuzione richiede portuale-agent.
+mcb5c0c1c6211a8a0 = Legend: U update · N new · NS new slot · R rebuild · D downgrade. Per-package progress during execution requires portuale-agent.
+
+# it: Leggi le news
+me96c44c9bfffb14d = Read the news
+
+# it: Leggile prima di aggiornare: possono richiedere passi manuali.
+me43c2a9a48265017 = Read them before updating: they may require manual steps.
+
+# it: Librerie preservate:
+m06bd5da02c659884 = Preserved libraries:
+
+# it: Licenza {0}
+md6facffacb136c63 = License { $a0 }
+
+# it: Livello
+m9df7f3db26e185e0 = Level
+
+# it: Lo nomina direttamente: {0}.
+m45697fbf2614f18a = Named directly by: { $a0 }.
+
+# it: Log
+m24f39319b8853791 = Log
+
+# it: Log di compilazione
+m1ddf6886eb789840 = Build logs
+
+# it: Log di compilazione del {0} ({1}).
+m2f5df9c7ea42c645 = Build log of { $a0 } ({ $a1 }).
+
+# it: Manutenzione e configurazione
+m1e6b720a95072242 = Maintenance and configuration
+
+# it: Mask e unmask
+m6faacb9887fbbf31 = Mask and unmask
+
+# it: Messaggi
+mbdf4ce1c6034bf19 = Messages
+
+# it: Messaggi elog
+m243142dc6e370f30 = elog messages
+
+# it: Messaggi elog del {0}.
+m857b4cdb1d5acd8f = elog messages of { $a0 }.
+
+# it: Messaggi elog, log di compilazione e cronologia di emerge. Sola lettura.
+mb550bd2cbeaf7db7 = elog messages, build logs and emerge history. Read-only.
+
+# it: Messaggi elog: apri la pagina Log.
+m1ac057e87d80360b = elog messages: open the Log page.
+
+# it: Migliore disponibile
+md6025042d3902d4f = Best available
+
+# it: Mostra
+m945b33ed64332633 = Show
+
+# it: Mostra comando
+m11e30a5a849b776c = Show command
+
+# it: Mostra cosa
+mbd9fb8c5a6e8c683 = Shows what
+
+# it: Mostra i conflitti
+m107aad9d279ba744 = Show the conflicts
+
+# it: Mostra tutto
+meeeca3dee9acc3fb = Show all
+
+# it: Motivo
+m19699ec412b00ca5 = Reason
+
+# it: Nascondi i pacchetti richiesti da più di 150 altri
+m111bf9aad28d5659 = Hide packages required by more than 150 others
+
+# it: Navigazione principale
+m0d6ff8f43607a299 = Main navigation
+
+# it: Nel world
+m6d9b211e50a5b4d4 = In world
+
+# it: Nelle variabili incrementali i token
+m75fcad5002004b43 = In incremental variables, the tokens
+
+# it: Nessun dato per pacchetto: li producono solo i job che girano sull'agent, dopo che portuale ha scritto il piano.
+m6f8a768a0d378723 = No per-package data: only jobs running on the agent produce it, after portuale has written the plan.
+
+# it: Nessun file da aggiornare.
+m589ec47a1d2ae465 = No files to update.
+
+# it: Nessun job collegato.
+mc95c4117a307a5b0 = No job attached.
+
+# it: Nessun job in attesa.
+mc08617d587c6e691 = No job waiting.
+
+# it: Nessun job in coda.
+m1b9e4701964695e8 = No job in the queue.
+
+# it: Nessun job in esecuzione.
+m0f1483092a647c15 = No job running.
+
+# it: Nessun job selezionato. Le operazioni avviate dalle altre pagine compaiono qui.
+m4986ea84e1d11be0 = No job selected. Operations started from other pages appear here.
+
+# it: Nessun log di compilazione.
+m70ba6db9c1c8de18 = No build logs.
+
+# it: Nessun messaggio elog corrisponde ai filtri.
+m8b4bba842f586669 = No elog message matches the filters.
+
+# it: Nessun messaggio elog: li producono solo i job che girano sull'agent, quando un pacchetto ne scrive.
+m31f19c8b9389d549 = No elog messages: only jobs running on the agent produce them, when a package writes one.
+
+# it: Nessun pacchetto da rimuovere.
+m58ba23b1fdc3abf5 = No package to remove.
+
+# it: Nessun pacchetto installato trovato.
+m8980a3d8cc51b9c8 = No installed package found.
+
+# it: Nessun piano utilizzabile.
+m032b1da1a2cbbbc2 = No usable plan.
+
+# it: Nessun risultato.
+mbf448dd1a0d20fce = No results.
+
+# it: Nessun set lo richiede: è un candidato di depclean.
+m684c579070f60c7b = No set requires it: it is a depclean candidate.
+
+# it: Nessuna differenza (o diff non disponibile).
+m25d2ed5a21473f48 = No difference (or diff not available).
+
+# it: Nessuna news non letta.
+mc79ff6889a07b05c = No unread news.
+
+# it: Nessuna operazione in corso
+mb289d8f1915e5b8f = No operation in progress
+
+# it: Nessuna riga.
+m52262c515fbc0de1 = No lines.
+
+# it: Nessuna variabile.
+m1ca50120c443aad5 = No variables.
+
+# it: Nessuna versione disponibile.
+m49f7bce7b8c917a1 = No version available.
+
+# it: News non disponibili:
+m7321a041ac0ad163 = News not available:
+
+# it: Niente da fare: già soddisfatto.
+m843e50d09c0e342a = Nothing to do: already satisfied.
+
+# it: Nuova shell root
+m8da0cb0e7ea9fcde = New root shell
+
+# it: Nuovo file: non esiste ancora una versione tua da confrontare.
+m3cad74ba4d9adffd = New file: there is no version of yours to compare yet.
+
+# it: Operazione in corso
+mf78942d4d5cd54a8 = Operation in progress
+
+# it: Opzione
+m98470aad5bc426a9 = Option
+
+# it: Opzioni
+m984716ad5bc43b0d = Options
+
+# it: Origine
+mbcdb911d691dd13e = Origin
+
+# it: Output del job
+mf99181eec3b3d42a = Job output
+
+# it: Output troncato per la visualizzazione (limite 256 KB).
+m80ab8e51c26fba0c = Output truncated for display (limit 256 KB).
+
+# it: Output troncato: mostrata la parte finale (limite 256 KB).
+me4cd08b162542756 = Output truncated: showing the last part (limit 256 KB).
+
+# it: Pacchetti
+md0a67b94786d35b2 = Packages
+
+# it: Pacchetti da limitare
+m3d8cc58f651d6bc4 = Packages to limit to
+
+# it: Pacchetti del job
+m4058a8edb556ebb4 = Job packages
+
+# it: Pacchetti installati
+m336118dd659a217b = Installed packages
+
+# it: Pacchetto
+md0a67594786d2b80 = Package
+
+# it: Pacchetto (categoria/nome)
+m63b0d1408e89e88c = Package (category/name)
+
+# it: Pacchetto (opzionale)
+mb6f72cedc990de70 = Package (optional)
+
+# it: Pacchetto selezionato
+m724a02d68b49e63b = Selected package
+
+# it: Pagina del pacchetto
+m3d39f3a5551e8135 = Package page
+
+# it: Pagina {0} di {1}
+mb18c521f30e3dceb = Page { $a0 } of { $a1 }
+
+# it: Pagine
+m2a903f8dac31a1db = Pages
+
+# it: Per leggere il testo:
+m59430b0f5f8ce477 = To read the text:
+
+# it: Perché
+md6f2bdb3321e16cf = Why
+
+# it: Perché è installato
+m6e2ba25fc1a6dbd9 = Why it is installed
+
+# it: Percorso assoluto
+mb07951ca543aa3ce = Absolute path
+
+# it: Percorso del file
+m213b08919985295f = File path
+
+# it: Piano di
+m84294cef66784009 = Plan of
+
+# it: Piano di aggiornamento
+m98ec811cc4b94858 = Update plan
+
+# it: Precedente
+m932ade9002136daa = Previous
+
+# it: Prendi il controllo
+m87aeec1b805f0f24 = Take control
+
+# it: Profili disponibili
+m611baf4114995bbc = Available profiles
+
+# it: Profilo
+mb061f55a347a1870 = Profile
+
+# it: Profilo attivo
+m57af9ba00485ce65 = Active profile
+
+# it: Pulisce distfiles e pacchetti binari vecchi. Mostra prima cosa verrebbe cancellato.
+mea3cff19a3cc1930 = Cleans old distfiles and binary packages. Shows first what would be deleted.
+
+# it: Qui sono mostrate le impostazioni già in package.use.
+m5bb2cca9a52da0a2 = The settings already in package.use are shown here.
+
+# it: Reinstalla
+m056d9ad6c3571156 = Reinstall
+
+# it: Riammetti
+m93cb7b28514a7b97 = Re-include
+
+# it: Riammetti {0}
+mc2f59139dc2069a9 = Re-include { $a0 }
+
+# it: Ricalcola
+m91bf7dd5aef1bec1 = Recalculate
+
+# it: Ricarica
+mc894bcb5e5096d3d = Reload
+
+# it: Ricerca e filtri
+m73f46bb4b4f44ca3 = Search and filters
+
+# it: Ricerca sull'indice eix
+med1ae9d098d320ed = Search the eix index
+
+# it: Richiede ({0})
+m1ec1f868b7603a07 = Requires ({ $a0 })
+
+# it: Richiesto da ({0})
+ma8730967da082243 = Required by ({ $a0 })
+
+# it: Ricomincia
+m234657f2d21d39d5 = Start over
+
+# it: Ricompila
+me58776bb1d6757ed = Rebuild
+
+# it: Ricostruisce l'indice di ricerca.
+mad33abb12da83039 = Rebuilds the search index.
+
+# it: Riepilogo del piano
+mdb26b90a7cdd0477 = Plan summary
+
+# it: Righe di
+m32ce5e8d45184bbd = Lines of
+
+# it: Rimuovere {0} pacchetti?
+m74adfcc696e70101 = Remove { $a0 } packages?
+
+# it: Rimuovi
+mbb60093351f91906 = Remove
+
+# it: Ripeti
+m6c726d33ddab4bac = Retry
+
+# it: Risultati
+mdc921d66d2770e04 = Results
+
+# it: Risultato
+mdc921b66d2770a9e = Result
+
+# it: Salva e ricompila
+m9ee627e8a06bfd47 = Save and rebuild
+
+# it: Salva in package.use
+m025326573b22e9b8 = Save to package.use
+
+# it: Scarica log
+mf70f27badccd6219 = Download log
+
+# it: Scegli un pacchetto per vedere cosa richiede, chi lo richiede e perché è installato.
+mff01aa37917fbd20 = Choose a package to see what it requires, what requires it and why it is installed.
+
+# it: Scopri
+m2e85fe1a0f1999a9 = Discover
+
+# it: Segna come letta
+m19b76dccd1eef567 = Mark as read
+
+# it: Segna tutte come lette
+m37c7a650467715b5 = Mark all as read
+
+# it: Seleziona o deseleziona tutti
+mf522f8211cb8b511 = Select or deselect all
+
+# it: Seleziona un pacchetto per vedere dettagli e anteprima.
+m91039c28f589d069 = Select a package to see its details and preview.
+
+# it: Seleziona {0}
+m087d2626d432259b = Select { $a0 }
+
+# it: Sessioni
+m5c18e4e48b933fba = Sessions
+
+# it: Sezioni configurazione
+m56c1d713c6ddc7a3 = Configuration sections
+
+# it: Sezioni dei log
+mec305c040b5988a4 = Log sections
+
+# it: Shell root e programmi interattivi
+m2a20689f62bf5e0b = Root shell and interactive programs
+
+# it: Sincronizza repository
+mb25b53c25313737d = Sync repository
+
+# it: Sistema aggiornato: nessun merge da fare.
+mdd1976437dd1f3b7 = System up to date: no merge to do.
+
+# it: Solo il vicinato
+me8a0c8260ec4002c = Only the neighbourhood
+
+# it: Spazio occupato dai pacchetti installati.
+m4f014f394d86adc9 = Space used by installed packages.
+
+# it: Stacca (il processo continua)
+m616f5f8c06b36223 = Detach (the process keeps running)
+
+# it: Stage e immagini di sistema. Job lunghi a più fasi.
+m7654d83f71d1c3f9 = Stages and system images. Long multi-phase jobs.
+
+# it: Stato
+mae239813b7c70da8 = Status
+
+# it: Storico
+maf3b0323f46d8a94 = History
+
+# it: Storico e durata delle compilazioni, stima del tempo.
+m7afda27dd0f0526a = Build history and duration, time estimate.
+
+# it: Strumenti
+m1105191e4aa68f5e = Tools
+
+# it: Successiva
+md81fcbf2a89d1142 = Next
+
+# it: Terminale
+m352f2c02f10e9f3c = Terminal
+
+# it: Terminale in sola lettura
+m0bb0c82dcdaec6b7 = Read-only terminal
+
+# it: Tieni il mio
+m2bc64839b8e62a42 = Keep mine
+
+# it: Tipo
+m48d080fb2fffd6ff = Type
+
+# it: Togli
+m7dbbb3e387317db2 = Remove
+
+# it: Togli dal world
+m1d1f8a3541acad37 = Remove from world
+
+# it: Togli {0} dal world
+m25b2f181fd8a2b51 = Remove { $a0 } from world
+
+# it: Toolchain per altre architetture.
+m3905295c7bf1da9d = Toolchain for other architectures.
+
+# it: Torna al grafo
+m138a043f0f38361b = Back to the graph
+
+# it: Trova pacchetti con librerie rotte (anteprima).
+meb1261df31d3d200 = Finds packages with broken libraries (preview).
+
+# it: Tutti gli strumenti
+ma36f1249fc45bba2 = All tools
+
+# it: Tutti i dettagli
+m8f6404dc595e6982 = All details
+
+# it: Tutti i log
+m8ac49dd5f2b1a7b0 = All logs
+
+# it: Tutti i messaggi
+mda9181154ea10fb6 = All messages
+
+# it: USE per pacchetto
+m6cab983af9c9c5cc = USE per package
+
+# it: Ultime 400 righe
+m12b84f44a2bd2cfc = Last 400 lines
+
+# it: Un aggiornamento ha portato una nuova versione di un file che avevi modificato (CONFIG_PROTECT).
+m59bd1555d53c0686 = An update brought a new version of a file you had modified (CONFIG_PROTECT).
+
+# it: Un job ha un solo scrittore: un'altra scheda collegata allo stesso job vede lo stesso terminale in sola lettura finché la prima non si stacca; «Prendi il controllo» ricarica la pagina e riprova.
+mf9fd32535bcb195e = A job has a single writer: another tab connected to the same job sees the same terminal read-only until the first one detaches; «Take control» reloads the page and tries again.
+
+# it: Unisce i file di configurazione aggiornati.
+m4a4a75b9bd0dd5dc = Merges the updated configuration files.
+
+# it: Unisci nel terminale (dispatch-conf)
+m0f12e85f719ec188 = Merge in the terminal (dispatch-conf)
+
+# it: Usa il nuovo
+m5e5d4b8e1981d37c = Use the new one
+
+# it: Vai all'errore
+ma4a3a5a614c8c41c = Go to the error
+
+# it: Valore
+mae18a065d37602cc = Value
+
+# it: Valore effettivo
+mc189cce677e6ebf6 = Effective value
+
+# it: Valore finale di ogni flag (
+m72278652d3951ad1 = Final value of each flag (
+
+# it: Valori effettivi
+m2d702107e2c20280 = Effective values
+
+# it: Valori visti da Portage
+m9a04ca145e9714aa = Values seen by Portage
+
+# it: Variabile
+m9a57e39451768a4e = Variable
+
+# it: Variabili di
+m3f5943e54f8a905d = Variables of
+
+# it: Verifica che i file installati non siano cambiati.
+mfcaece7f5e031a11 = Checks that installed files have not changed.
+
+# it: Versione
+me19e3cd58cd67536 = Version
+
+# it: Versione / nota
+maed1c641adcd9481 = Version / note
+
+# it: Versioni
+me19e48d58cd6899a = Versions
+
+# it: Versioni: {0}
+mc203f583059f561a = Versions: { $a0 }
+
+# it: Vista
+m0754cf622aafba92 = View
+
+# it: Viste del job
+m13b977f481e0d5b8 = Job views
+
+# it: World e USE per pacchetto si modificano una riga alla volta (modifica atomica del file, registrata come job). Keyword, Mask e make.conf sono in sola lettura; le altre scritture sotto /etc/portage passeranno da portuale-agent.
+m02fce4967c34ff2d = World and USE per package are edited one line at a time (atomic file edit, recorded as a job). Keyword, Mask and make.conf are read-only; other writes under /etc/portage will go through portuale-agent.
+
+# it: agent non disponibile
+m6414f17f785f433f = agent unavailable
+
+# it: aggiornamenti
+m5bf1cd8b497058b8 = updates
+
+# it: altri {0} non elencati
+m46a854adb4d5fb1d = { $a0 } more not listed
+
+# it: annullamento in corso
+m160236674acda09c = cancelling
+
+# it: argomento extra
+meb80497d9500f4f7 = extra argument
+
+# it: atomo in conflitto
+m2dc8a57bc670693a = atom in conflict
+
+# it: atomo non semplice o file in directory
+md441b288fc5b3517 = atom not simple or file in a directory
+
+# it: caricamento del grafo…
+mbc5e1179854a69c9 = loading the graph…
+
+# it: categoria/nome
+m4775e4447c64ab38 = category/name
+
+# it: collegamento…
+m9c116121b6a1f3e5 = connecting…
+
+# it: con ERROR
+m2033607777b87f35 = with ERROR
+
+# it: con QA
+m3d46ec7483a5e053 = with QA
+
+# it: con WARN
+mafd04ae07cde75dd = with WARN
+
+# it: connessione persa, riprovo…
+m00274bdff6e647e3 = connection lost, retrying…
+
+# it: creato
+mf74e55eadea762ff = created
+
+# it: da binario
+mc0226aca246f87e4 = from binary
+
+# it: da package.use
+m41668d6107a58717 = from package.use
+
+# it: di make.conf assente dal valore effettivo (il profilo non lo aveva o lo ha già rimosso).
+m3ae4ad5c89d3e8bf = of make.conf missing from the effective value (the profile did not have it or already removed it).
+
+# it: dipendenza
+m82c2368c51b36485 = dependency
+
+# it: disponibile per i job in corso sull'agent
+m5d2271cd32f23177 = available for jobs running on the agent
+
+# it: e
+maf63d84c8601e5c0 = and
+
+# it: ed
+m088e2e07b53935ac = and
+
+# it: es. --exclude dev-lang/rust --jobs 4
+mc26b7e9e0ed4d89a = e.g. --exclude dev-lang/rust --jobs 4
+
+# it: es. nginx
+m9f5d85f8487e7401 = e.g. nginx
+
+# it: exit {0}
+m202ba7d5722e374b = exit { $a0 }
+
+# it: file non presente:
+mdf48c6875008bf10 = file not present:
+
+# it: già assegnate, nulla viene eseguito.
+m19e9eaf2cda3e155 = already assigned; nothing is executed.
+
+# it: grafo non disponibile: {0}
+m2f322f597d029267 = graph not available: { $a0 }
+
+# it: homepage
+mb805e67f5cb203d5 = homepage
+
+# it: il job è finito ({0})
+m748834f42961cb26 = the job has finished ({ $a0 })
+
+# it: in arrivo
+mf75e6b3b7f80d65f = coming soon
+
+# it: in attesa che il job parta…
+mfddc0d6887e1dd94 = waiting for the job to start…
+
+# it: in evidenza
+m53b65c015bf69522 = highlighted
+
+# it: in package.use
+m556f02cfba9ba47f = in package.use
+
+# it: in un terminale.
+m03b6d40ef07f77b8 = in a terminal.
+
+# it: installato
+mdf4dcc0893723b1e = installed
+
+# it: installato {0}
+m869acd9f6790cdcc = installed { $a0 }
+
+# it: interattivo
+m38478d40fac11568 = interactive
+
+# it: job
+m45627c193a5b605c = job
+
+# it: keyword da eix · {0}
+m8e838fac0545576a = keywords from eix · { $a0 }
+
+# it: l'elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola
+m033c9b5944e1a464 = the list stays visible while it is recalculated; «Recalculate» forces the calculation; «Exclude» removes a package from the plan and recalculates it
+
+# it: libreria del grafo non disponibile
+m5682899688fab15c = graph library not available
+
+# it: manca o non è un link
+mc8a953660504c959 = is missing or not a link
+
+# it: mascherato
+md657d1148a2158a6 = masked
+
+# it: mostra tutti ({0})
+ma5f746e8d022fce8 = show all ({ $a0 })
+
+# it: nel world
+m71ca7722f40b8674 = in world
+
+# it: nessun job collegato
+m01ca61681330a3de = no job connected
+
+# it: nessun pacchetto trovato
+mf7b48acf41e43121 = no package found
+
+# it: nessuna modifica
+m6aa1462fd0d010ea = no change
+
+# it: nessuna sessione
+mc26f53a23ec58cf3 = no session
+
+# it: nessuno
+m7cdbd1677a073522 = none
+
+# it: niente da fare
+m89819f5b6e0fd1e9 = nothing to do
+
+# it: no
+m08b35907b5589afa = no
+
+# it: nome o categoria/nome
+m3d91fdbb7895df9e = name or category/name
+
+# it: nome, categoria/nome o descrizione
+mf4f75a7f71d04363 = name, category/name or description
+
+# it: non avviato:
+m9c1a8e26e9bfef0e = not started:
+
+# it: non installato
+m3a1f0cc3e2a419cf = not installed
+
+# it: non letta
+m83134643101a8d02 = unread
+
+# it: non è utilizzabile su questo host.
+mfa5cbcb8c44f1f5a = is not usable on this host.
+
+# it: nuovi pacchetti
+mde98056a7b5a52c5 = new packages
+
+# it: nuovo slot
+mb9497338d08a2ce6 = new slot
+
+# it: profilo non rilevato
+m251f61a67dd3d097 = profile not detected
+
+# it: richiede portuale-agent
+mf6327b426a42d668 = requires portuale-agent
+
+# it: richiede portuale-agent (modifica di package.accept_keywords)
+mffcf7aab922d81a1 = requires portuale-agent (changes package.accept_keywords)
+
+# it: richiedono lo stesso flag. Se l'agent li rifiuta, il motivo compare nel job.
+m98ce029286307e36 = require the same flag. If the agent refuses them, the reason appears in the job.
+
+# it: ricompilazioni (USE cambiate)
+m8185d149686f1d06 = rebuilds (USE changed)
+
+# it: risolto a
+mba78332e4d214a30 = resolved to
+
+# it: scollegato; il processo continua
+md4056805f27e010b = detached; the process keeps running
+
+# it: senza JavaScript il log live non si aggiorna
+ma5a6c44b3f6ce4a7 = without JavaScript the live log does not update
+
+# it: senza set
+md8ef27c7d2281a40 = no set
+
+# it: sola lettura
+mdd139257f3904a43 = read-only
+
+# it: sola lettura · lungo
+md89d95254f2b4683 = read-only · long-running
+
+# it: sola lettura: un'altra scheda controlla il terminale
+m8b9f9c7dff56c2ed = read-only: another tab controls the terminal
+
+# it: solo arch {0}
+m76306f0759bac014 = only arch { $a0 }
+
+# it: solo atomi categoria/nome
+me3bd9cefc0719683 = only category/name atoms
+
+# it: solo installati
+m8a618f0d2efb2513 = installed only
+
+# it: solo questi pacchetti (categoria/nome, opzionale)
+m1773c1c95fd63797 = only these packages (category/name, optional)
+
+# it: sono seguite (5 livelli) con i permessi di ponte; nei percorsi si espandono solo
+mbdcbbfd27fb6b383 = are followed (5 levels) with ponte's permissions; in paths only
+
+# it: sì
+m844763195e9f8e4d = yes
+
+# it: toglierebbe; solo dopo l'anteprima compare il pulsante che lo esegue davvero.
+m61a9bfa6f0335485 = would remove; the button that actually runs it appears only after the preview.
+
+# it: tutti
+mb4d97dd0db3ce7f1 = all
+
+# it: ultimo sync: …
+m11ad41d1d368ecdc = last sync: …
+
+# it: usa pacchetti binari
+md606b4817085be46 = use binary packages
+
+# it: valore effettivo
+m76a8b1fac02acc16 = effective value
+
+# it: valori effettivi non disponibili.
+m7e9ed7803f12bded = effective values not available.
+
+# it: vedi coda
+mff529fe097336f64 = view queue
+
+# it: vengono da make.conf, gli altri dal profilo o dall'ambiente;
+m5d4eb14929b8644d = come from make.conf, the others from the profile or the environment;
+
+# it: {0} conflitti di slot nel piano.
+mbe439abcad9e43e0 = { $a0 } slot conflicts in the plan.
+
+# it: {0} di {1}, arch {2}
+m6b46cc0bebbfa27b = { $a0 } of { $a1 }, arch { $a2 }
+
+# it: {0} in coda
+m70e9b83795eac131 = { $a0 } queued
+
+# it: {0} in coda/applicati
+m0b28797bac11e23d = { $a0 } queued/applied
+
+# it: {0} in coda/applicati, {1} falliti
+me868fad0b2d49407 = { $a0 } queued/applied, { $a1 } failed
+
+# it: {0} messaggi
+m76bdba434e32d5cf = { $a0 } messages
+
+# it: {0} news non lette
+mc3638600fd7f85c9 = { $a0 } unread news
+
+# it: {0} pacchetti
+mf5d94fe78129b7f4 = { $a0 } packages
+
+# it: {0} pacchetti da rimuovere
+m4a035c8d59bfc6cb = { $a0 } packages to remove
+
+# it: {0} pacchetti · {1} dipendenze · {2}
+mec5ba7c608d74873 = { $a0 } packages · { $a1 } dependencies · { $a2 }
+
+# it: {0} selezionati
+m27d452f4adae5790 = { $a0 } selected
+
+# it: {0}, tutte le architetture
+ma8e04494c04cb202 = { $a0 }, all architectures
+
+# it: è un
+m8a9b040497b9b9d9 = is a

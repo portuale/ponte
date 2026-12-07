@@ -1,17 +1,22 @@
-//! Interface language (P51).
+//! Interface language (P51), on top of Fluent.
 //!
-//! The source language is Italian and the Italian text itself is the key:
-//! `t("Cerca pacchetti")` returns the string unchanged for `it` and the entry
-//! of `i18n/en.json` for `en`; a missing entry falls back to the Italian text,
-//! so a page is never blank, and `tests/i18n.rs` makes sure no entry is
-//! missing. Placeholders are `{0}`, `{1}` … filled by [`tf`].
+//! The source language is Italian and the Italian text is the key: code and
+//! templates call `t("Cerca pacchetti")`; the Fluent message id is derived
+//! from that text ([`msg_id`], FNV-1a 64) so there is nothing to keep in
+//! step by hand. Italian is rendered straight from the source text; every
+//! other language is an `i18n/<code>.ftl` file listed in [`CATALOGUES`]
+//! (one line to add a language). A missing message falls back to Italian,
+//! so a page is never blank, and `tests/i18n.rs` checks that no message is
+//! missing or stale. Placeholders are `{0}`, `{1}` … in the source text and
+//! `$a0`, `$a1` … in the `.ftl`; plurals use [`tn`] and a Fluent `select`.
 //!
 //! The language of a request is chosen by [`layer`]: `?lang=` (which also
 //! sets the `lang` cookie), then the cookie, then `Accept-Language`, then
-//! Italian. It is kept in a tokio task-local so templates can call
+//! Italian. It lives in a tokio task-local so templates can call
 //! `crate::i18n::t(..)` without every page struct carrying a language.
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::sync::OnceLock;
 
 use axum::{
@@ -20,29 +25,95 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use fluent_bundle::concurrent::FluentBundle;
+use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Lang {
-    #[default]
-    It,
-    En,
+/// Translated languages: code, native name and catalogue. To add one, create
+/// `i18n/<code>.ftl` (copy `en.ftl`, or run `LLM/tools/i18n_sync.py <code>`)
+/// and add a line here.
+pub const CATALOGUES: &[(&str, &str, &str)] = &[("en", "English", include_str!("../i18n/en.ftl"))];
+
+/// A supported interface language (`it` or one of [`CATALOGUES`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lang(&'static str);
+
+impl Default for Lang {
+    fn default() -> Self {
+        Lang::IT
+    }
 }
 
 impl Lang {
+    pub const IT: Lang = Lang("it");
+
     pub fn code(self) -> &'static str {
-        match self {
-            Lang::It => "it",
-            Lang::En => "en",
-        }
+        self.0
     }
 
+    /// Case-insensitive code (`en`, `EN`); region subtags are ignored.
     pub fn parse(s: &str) -> Option<Lang> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "it" => Some(Lang::It),
-            "en" => Some(Lang::En),
-            _ => None,
+        let primary = s.trim().split(['-', '_']).next()?.to_ascii_lowercase();
+        if primary == "it" {
+            return Some(Lang::IT);
         }
+        CATALOGUES
+            .iter()
+            .find(|(c, _, _)| *c == primary)
+            .map(|(c, _, _)| Lang(c))
     }
+
+    /// Every language the interface offers, Italian first: (code, name).
+    pub fn all() -> Vec<(&'static str, &'static str)> {
+        std::iter::once(("it", "Italiano"))
+            .chain(CATALOGUES.iter().map(|(c, n, _)| (*c, *n)))
+            .collect()
+    }
+}
+
+/// Fluent id of an Italian source text: `m` + FNV-1a 64 in hex. The same
+/// function exists in `LLM/tools/i18n_lib.py` and `static/i18n.js`.
+pub fn msg_id(it: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in it.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("m{h:016x}")
+}
+
+type Bundle = FluentBundle<FluentResource>;
+
+fn bundles() -> &'static HashMap<&'static str, Bundle> {
+    static B: OnceLock<HashMap<&'static str, Bundle>> = OnceLock::new();
+    B.get_or_init(|| {
+        CATALOGUES
+            .iter()
+            .map(|(code, _, ftl)| {
+                let res = FluentResource::try_new((*ftl).to_string())
+                    .unwrap_or_else(|(res, _)| res); // keep what parsed
+                let id: unic_langid::LanguageIdentifier =
+                    code.parse().expect("catalogue code is a language tag");
+                let mut b = FluentBundle::new_concurrent(vec![id]);
+                b.set_use_isolating(false);
+                let _ = b.add_resource(res);
+                (*code, b)
+            })
+            .collect()
+    })
+}
+
+/// Ids of the messages of catalogue `code` (empty when unknown).
+pub fn catalogue_ids(code: &str) -> Vec<String> {
+    let Some((_, _, ftl)) = CATALOGUES.iter().find(|(c, _, _)| *c == code) else {
+        return Vec::new();
+    };
+    let res = FluentResource::try_new((*ftl).to_string()).unwrap_or_else(|(r, _)| r);
+    res.entries()
+        .filter_map(|e| match e {
+            fluent_syntax::ast::Entry::Message(m) => Some(m.id.name.to_string()),
+            _ => None,
+        })
+        .collect()
 }
 
 tokio::task_local! {
@@ -54,53 +125,102 @@ pub fn current() -> Lang {
     LANG.try_with(|l| *l).unwrap_or_default()
 }
 
-/// Runs `f` with `lang` as the current language (used by tests and by code
-/// that renders outside a request).
+/// Runs `f` with `lang` as the current language (tests, and code that
+/// renders outside a request).
 pub async fn with_lang<F: std::future::Future>(lang: Lang, f: F) -> F::Output {
     LANG.scope(lang, f).await
 }
 
-const EN_JSON: &str = include_str!("../i18n/en.json");
-
-pub fn en_catalog() -> &'static HashMap<String, String> {
-    static CAT: OnceLock<HashMap<String, String>> = OnceLock::new();
-    CAT.get_or_init(|| serde_json::from_str(EN_JSON).expect("i18n/en.json is not valid JSON"))
-}
-
-/// Raw JSON of the English catalogue (served to the scripts).
-pub fn en_json() -> &'static str {
-    EN_JSON
-}
-
-/// Translates the Italian text `it` into the current language.
-pub fn t(it: &str) -> String {
-    match current() {
-        Lang::It => it.to_string(),
-        Lang::En => en_catalog()
-            .get(it)
-            .cloned()
-            .unwrap_or_else(|| it.to_string()),
-    }
-}
-
-/// [`t`] then replaces `{0}`, `{1}` … with `args`.
-pub fn tf(it: &str, args: &[&dyn std::fmt::Display]) -> String {
-    let mut s = t(it);
+fn fill(mut s: String, args: &[&dyn Display]) -> String {
     for (i, a) in args.iter().enumerate() {
         s = s.replace(&format!("{{{i}}}"), &a.to_string());
     }
     s
 }
 
-/// `Accept-Language` → the first supported language by order of appearance
-/// (q-values are ignored: two languages, browsers list them by preference).
-pub fn from_accept_language(h: &str) -> Option<Lang> {
-    h.split(',')
-        .filter_map(|part| {
-            let tag = part.split(';').next()?.trim();
-            Lang::parse(tag.split('-').next()?)
+fn lookup(lang: Lang, it: &str, args: FluentArgs) -> Option<String> {
+    let b = bundles().get(lang.code())?;
+    let msg = b.get_message(&msg_id(it))?;
+    let mut errs = Vec::new();
+    Some(b.format_pattern(msg.value()?, Some(&args), &mut errs).into_owned())
+}
+
+/// Translates the Italian text `it` into the current language.
+pub fn t(it: &str) -> String {
+    tf(it, &[])
+}
+
+/// [`t`] with `{0}`, `{1}` … replaced by `args`.
+pub fn tf(it: &str, args: &[&dyn Display]) -> String {
+    let lang = current();
+    if lang != Lang::IT {
+        let mut fa = FluentArgs::new();
+        for (i, a) in args.iter().enumerate() {
+            fa.set(format!("a{i}"), FluentValue::from(a.to_string()));
+        }
+        if let Some(s) = lookup(lang, it, fa) {
+            return s;
+        }
+    }
+    fill(it.to_string(), args)
+}
+
+/// Plural: `one` is the Italian text for 1 (and the message key), `other`
+/// the Italian text otherwise; both use `{0}` for the number. Other
+/// languages get the plural rules of their catalogue (a Fluent `select` on
+/// `$a0`); Italian uses 1 / not 1.
+pub fn tn(one: &str, other: &str, n: i64) -> String {
+    let lang = current();
+    if lang != Lang::IT {
+        let mut fa = FluentArgs::new();
+        fa.set("a0", FluentValue::from(n));
+        if let Some(s) = lookup(lang, one, fa) {
+            return s;
+        }
+    }
+    fill((if n == 1 { one } else { other }).to_string(), &[&n])
+}
+
+/// The catalogue of `lang` as `{ id: text }` for the scripts: placeholders
+/// stay `{0}`, `{1}` …; a plural message is rendered for "many".
+pub fn script_catalogue(lang: Lang) -> HashMap<String, String> {
+    let Some(b) = bundles().get(lang.code()) else {
+        return HashMap::new();
+    };
+    let mut args = FluentArgs::new();
+    for i in 0..4 {
+        args.set(format!("a{i}"), FluentValue::from(format!("{{{i}}}")));
+    }
+    catalogue_ids(lang.code())
+        .into_iter()
+        .filter_map(|id| {
+            let msg = b.get_message(&id)?;
+            let mut errs = Vec::new();
+            let text = b.format_pattern(msg.value()?, Some(&args), &mut errs);
+            Some((id, text.into_owned()))
         })
-        .next()
+        .collect()
+}
+
+/// `Accept-Language` → the supported language with the best `q` (ties by
+/// order of appearance).
+pub fn from_accept_language(h: &str) -> Option<Lang> {
+    let mut found: Vec<(f32, usize, Lang)> = Vec::new();
+    for (i, part) in h.split(',').enumerate() {
+        let mut it = part.split(';');
+        let Some(lang) = it.next().and_then(Lang::parse) else {
+            continue;
+        };
+        let q = it
+            .find_map(|p| p.trim().strip_prefix("q="))
+            .and_then(|q| q.trim().parse::<f32>().ok())
+            .unwrap_or(1.0);
+        if q > 0.0 {
+            found.push((q, i, lang));
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    found.first().map(|f| f.2)
 }
 
 fn cookie_lang(h: &str) -> Option<Lang> {
@@ -156,24 +276,35 @@ mod tests {
     fn accept_language_picks_first_supported() {
         assert_eq!(
             from_accept_language("en-GB,en;q=0.9,it;q=0.8"),
-            Some(Lang::En)
+            Lang::parse("en")
         );
-        assert_eq!(from_accept_language("fr,it;q=0.5"), Some(Lang::It));
+        assert_eq!(from_accept_language("fr,it;q=0.5"), Some(Lang::IT));
         assert_eq!(from_accept_language("fr,de"), None);
     }
 
     #[test]
     fn cookie_and_query() {
-        assert_eq!(cookie_lang("a=b; lang=en; c=d"), Some(Lang::En));
+        assert_eq!(cookie_lang("a=b; lang=en; c=d"), Lang::parse("en"));
         assert_eq!(cookie_lang("a=b"), None);
-        assert_eq!(query_lang("x=1&lang=it"), Some(Lang::It));
+        assert_eq!(query_lang("x=1&lang=it"), Some(Lang::IT));
         assert_eq!(query_lang("lang=xx"), None);
     }
 
+    #[test]
+    fn ids_match_the_python_tool() {
+        // Same vector as LLM/tools/i18n_lib.py (checked by tests/i18n.rs).
+        assert_eq!(msg_id(""), "mcbf29ce484222325");
+        assert_eq!(msg_id("Scopri").len(), 17);
+    }
+
     #[tokio::test]
-    async fn t_and_tf_fall_back_to_italian() {
+    async fn t_tf_tn_fall_back_to_italian() {
         assert_eq!(t("qualcosa"), "qualcosa");
-        with_lang(Lang::En, async {
+        assert_eq!(tf("{1} e {0}", &[&"a", &2]), "2 e a");
+        assert_eq!(tn("{0} pacco", "{0} pacchi", 1), "1 pacco");
+        assert_eq!(tn("{0} pacco", "{0} pacchi", 3), "3 pacchi");
+        let en = Lang::parse("en").unwrap();
+        with_lang(en, async {
             assert_eq!(t("non tradotto"), "non tradotto");
             assert_eq!(tf("{1} e {0}", &[&"a", &2]), "2 e a");
         })

@@ -34,7 +34,13 @@ con argomenti `crate::i18n::tf("... {0} ...", &[&a, &b])`.
   in una funzione, o traduci nel punto d'uso.
 
 ## JavaScript (static/*.js)
-Una funzione `t("testo italiano")` (definita in ponte.js) per le stringhe visibili.
+Una funzione `t("testo italiano")` (importata da ./i18n.js) per le stringhe visibili.
+
+## Plurali
+Dove il testo cambia con un numero: `crate::i18n::tn("{0} pacchetto", "{0} pacchetti", n)`
+(Rust) o `{{ crate::i18n::tn("{0} pacchetto", "{0} pacchetti", n) }}` (template; n i64).
+La chiave e' la forma singolare. Se un template ha gia' due rami if/else per
+singolare e plurale, lasciali.
 
 ## Catalogo
 Per ogni chiave scrivi la traduzione inglese (naturale, concisa, stessa

@@ -12,9 +12,16 @@ fn keys_in(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        let start = if text[i..].starts_with("tf(") {
+        if !text.is_char_boundary(i) {
+            i += 1;
+            continue;
+        }
+        let rest = &text[i..];
+        let start = if rest.starts_with("tf(") {
             Some(3)
-        } else if text[i..].starts_with("t(") {
+        } else if rest.starts_with("tn(") {
+            Some(3)
+        } else if rest.starts_with("t(") {
             Some(2)
         } else {
             None
@@ -84,23 +91,27 @@ fn catalogue_matches_the_keys_used_in_the_code() {
             used.insert(k);
         }
     }
-    let cat = ponte_daemon::i18n::en_catalog();
-    let missing: Vec<_> = used.iter().filter(|k| !cat.contains_key(*k)).collect();
-    let stale: Vec<_> = cat.keys().filter(|k| !used.contains(*k)).collect();
-    assert!(
-        missing.is_empty(),
-        "keys without English text: {missing:#?}"
-    );
-    assert!(stale.is_empty(), "catalogue entries never used: {stale:#?}");
-    for (k, v) in cat {
-        assert!(!v.trim().is_empty(), "empty translation for {k:?}");
-        for n in 0..4 {
-            let ph = format!("{{{n}}}");
-            assert_eq!(
-                k.contains(&ph),
-                v.contains(&ph),
-                "placeholder {ph} differs in {k:?}"
-            );
+    use ponte_daemon::i18n::{Lang, catalogue_ids, msg_id, script_catalogue};
+    let want: std::collections::BTreeMap<String, &String> =
+        used.iter().map(|k| (msg_id(k), k)).collect();
+    for (code, _) in Lang::all().into_iter().filter(|(c, _)| *c != "it") {
+        let have: std::collections::BTreeSet<String> = catalogue_ids(code).into_iter().collect();
+        let missing: Vec<_> = want.iter().filter(|(id, _)| !have.contains(*id)).map(|(_, k)| k).collect();
+        let stale: Vec<_> = have.iter().filter(|id| !want.contains_key(*id)).collect();
+        assert!(missing.is_empty(), "{code}: texts without translation: {missing:#?}");
+        assert!(stale.is_empty(), "{code}: messages never used: {stale:#?}");
+        let cat = script_catalogue(Lang::parse(code).unwrap());
+        for (id, it) in &want {
+            let v = &cat[id];
+            assert!(!v.trim().is_empty(), "{code}: empty translation for {it:?}");
+            for n in 0..4 {
+                let ph = format!("{{{n}}}");
+                assert_eq!(
+                    it.contains(&ph),
+                    v.contains(&ph),
+                    "{code}: placeholder {ph} differs in {it:?}"
+                );
+            }
         }
     }
 }
@@ -186,11 +197,18 @@ async fn pages_follow_the_requested_language() {
     }
 }
 
+#[test]
+fn ids_agree_with_the_python_and_js_tools() {
+    // Vectors computed by LLM/tools/i18n_lib.py; static/i18n.js has the same.
+    assert_eq!(ponte_daemon::i18n::msg_id("Scopri"), "m2e85fe1a0f1999a9");
+}
+
 #[tokio::test]
 async fn catalogue_is_served_to_the_scripts() {
     let addr = boot().await;
-    let r = get(&addr, "/static/i18n.json", "").await;
+    let r = get(&addr, "/static/i18n.json?lang=en", "").await;
     assert!(r.contains("application/json"));
+    assert!(r.contains(&ponte_daemon::i18n::msg_id("Scopri")), "{r}");
     let r = get(&addr, "/static/i18n.js", "").await;
     assert!(r.contains("export function t("));
 }

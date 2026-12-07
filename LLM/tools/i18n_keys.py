@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""P51: confronta le chiavi i18n usate nel codice con i18n/en.json.
+"""P51: confronta i testi italiani usati nel codice con i cataloghi i18n/*.ftl.
 
-Uso: i18n_keys.py [--parts] [file...]
-  senza argomenti: controlla templates/, src/, static/ e i18n/en.json
-    (esce 1 se c'e' una chiave usata e mancante, o una voce di en.json mai usata)
-  con file: stampa le chiavi usate in quei file e quali mancano in en.json
-    e nei file i18n/parts/*.json (le consegne degli agent prima dell'unione)
-Una chiave e' la stringa letterale (testo italiano) passata a t(...) / tf(...)
-(Rust e template askama) o a t(...) in static/*.js.
+  i18n_keys.py               controlla tutto (templates/, src/, static/): esce 1
+                             se un testo manca in una lingua o un messaggio e' inutilizzato
+  i18n_keys.py file...       chiavi usate in quei file; mancanti = non in i18n/en.ftl
+                             e non in i18n/parts/*.json (consegne degli agent)
+Una chiave e' il primo argomento letterale di t(...), tf(...), tn(...) (Rust,
+template askama, JS). Per tn conta la forma singolare (primo argomento).
 """
-import glob, json, re, sys
+import glob, json, os, re, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from i18n_lib import msg_id, ids_in
 
 LIT = r'"((?:[^"\\]|\\.)*)"'
-PAT = re.compile(r'\b(?:t|tf)\(\s*' + LIT)
-PAT_JS = re.compile(r'\bt\(\s*(?:' + LIT + r"|'((?:[^'\\]|\\.)*)')")
+PAT = re.compile(r'(?<![A-Za-z0-9_])(?:t|tf|tn)\(\s*' + LIT)
+PAT_JS = re.compile(r'(?<![A-Za-z0-9_])t\(\s*(?:' + LIT + r"|'((?:[^'\\]|\\.)*)')")
 
 def unesc(s):
     return re.sub(r'\\(.)', lambda m: {'n': '\n', 't': '\t'}.get(m.group(1), m.group(1)), s)
@@ -21,46 +22,44 @@ def unesc(s):
 def keys_of(path):
     text = open(path, encoding='utf-8').read()
     pat = PAT_JS if path.endswith('.js') else PAT
-    out = set()
-    for m in pat.finditer(text):
-        k = next(g for g in m.groups() if g is not None)
-        out.add(unesc(k))
-    return out
+    return {unesc(next(g for g in m.groups() if g is not None)) for m in pat.finditer(text)}
 
-def load(path):
-    try:
-        return json.load(open(path, encoding='utf-8'))
-    except FileNotFoundError:
-        return {}
+def parts():
+    d = {}
+    for p in glob.glob('i18n/parts/*.json'):
+        d.update(json.load(open(p, encoding='utf-8')))
+    return d
 
 def main():
     args = sys.argv[1:]
-    parts = {}
-    for p in glob.glob('i18n/parts/*.json'):
-        parts.update(load(p))
-    en = load('i18n/en.json')
+    langs = {os.path.basename(p)[:-4]: ids_in(open(p, encoding='utf-8').read())
+             for p in glob.glob('i18n/*.ftl')}
     if args:
         used = set()
         for f in args:
             used |= keys_of(f)
-        missing = sorted(k for k in used if k not in en and k not in parts)
+        pt = parts()
+        missing = sorted(k for k in used if msg_id(k) not in langs.get('en', set()) and k not in pt)
         for k in missing:
             print('MISSING', json.dumps(k, ensure_ascii=False))
         print(f'{len(used)} chiavi, {len(missing)} mancanti')
         return 1 if missing else 0
     files = (glob.glob('templates/*.html') + glob.glob('src/**/*.rs', recursive=True)
-             + [f for f in glob.glob('static/*.js') if 'min' not in f and 'xterm' not in f and 'htmx' not in f])
+             + ['static/ponte.js', 'static/depgraph.js'])
     files = [f for f in files if not f.endswith('src/i18n.rs')]
     used = set()
     for f in files:
         used |= keys_of(f)
-    missing = sorted(used - set(en))
-    stale = sorted(set(en) - used)
-    for k in missing:
-        print('MISSING', json.dumps(k, ensure_ascii=False))
-    for k in stale:
-        print('STALE  ', json.dumps(k, ensure_ascii=False))
-    print(f'{len(used)} usate, {len(en)} in en.json, {len(missing)} mancanti, {len(stale)} inutilizzate')
-    return 1 if missing or stale else 0
+    used.discard('testo italiano')
+    want = {msg_id(k): k for k in used}
+    bad = 0
+    for lang, ids in sorted(langs.items()):
+        for i, k in sorted(want.items(), key=lambda x: x[1]):
+            if i not in ids:
+                print(f'{lang}: MISSING', json.dumps(k, ensure_ascii=False)); bad += 1
+        for i in sorted(ids - set(want)):
+            print(f'{lang}: STALE  ', i); bad += 1
+        print(f'{lang}: {len(ids)} messaggi, {len(want)} testi usati')
+    return 1 if bad else 0
 
 sys.exit(main())

@@ -68,7 +68,12 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/static/i18n.js", get(|| async { asset(JS_TYPE, I18N_JS) }))
         .route(
             "/static/i18n.json",
-            get(|| async { asset("application/json", crate::i18n::en_json()) }),
+            get(|| async {
+                (
+                    [(header::CACHE_CONTROL, "no-cache")],
+                    axum::Json(crate::i18n::script_catalogue(crate::i18n::current())),
+                )
+            }),
         )
         .route(
             "/static/xterm.js",

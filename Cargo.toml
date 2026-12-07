@@ -41,6 +41,9 @@ portuale-agent-proto = { path = "../portuale/crates/portuale-agent-proto" }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 rustls-pki-types = { version = "1", features = ["std"] }
+fluent-bundle = "0.16"
+unic-langid = "0.9"
+fluent-syntax = "0.12"
 
 [dev-dependencies]
 # Test-only: certificates generated on the fly for the mTLS tests.
