@@ -11,8 +11,9 @@ use ponte_daemon::config::{AgentConfig, Config};
 use ponte_daemon::jobs::JobManager;
 use ponte_daemon::{AppState, app};
 use portuale_agent_proto::{
-    JobId, JobInfo, JobState, LogResponse, ProtocolError, Request, Response, base64, decode_json,
-    encode_json, read_frame, write_frame,
+    Anchor, Color, JobId, JobInfo, JobState, Line, LogResponse, ProtocolError, Request, Response,
+    StyleRun, ViewFrame, ViewId, ViewMode, base64, decode_json, encode_json, read_frame,
+    write_frame,
 };
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -23,6 +24,34 @@ struct Fake {
     resizes: Mutex<Vec<(u16, u16)>>,
     typed: Mutex<Vec<Vec<u8>>>,
     detaches: AtomicUsize,
+    moves: Mutex<Vec<(Anchor, u16)>>,
+    rates: Mutex<Vec<u16>>,
+    closes: AtomicUsize,
+}
+
+/// A frame of the fake job's output: `first` is the window's first line.
+fn frame(seq: u64, first: u64, mode: ViewMode) -> ViewFrame {
+    ViewFrame {
+        view: ViewId::new(7),
+        seq,
+        total_lines: 500,
+        first_line: first,
+        lines: vec![(
+            first,
+            Line {
+                text: format!(">>> line {first}"),
+                styles: vec![StyleRun {
+                    start: 0,
+                    len: 3,
+                    fg: Some(Color::Indexed(2)),
+                    bg: None,
+                    attrs: Default::default(),
+                }],
+            },
+        )],
+        cursor: None,
+        mode,
+    }
 }
 
 fn info(state: JobState) -> JobInfo {
@@ -45,6 +74,7 @@ fn info(state: JobState) -> JobInfo {
 async fn serve_one(mut s: tokio::net::UnixStream, fake: Arc<Fake>) {
     let mut mine = false;
     while let Ok(payload) = read_frame(&mut s).await {
+        let mut pushed: Vec<Response> = Vec::new();
         let reply = match decode_json::<Request>(&payload).unwrap() {
             Request::Run(_) => Response::Run {
                 job: JobId::new("j1"),
@@ -71,6 +101,36 @@ async fn serve_one(mut s: tokio::net::UnixStream, fake: Arc<Fake>) {
                     }
                 }
             }
+            Request::View(v) => {
+                let first = match v.anchor {
+                    Anchor::Tail => 460,
+                    Anchor::Line(n) => n,
+                };
+                pushed.push(Response::ViewFrame(frame(0, first, ViewMode::Tail)));
+                Response::View {
+                    view: ViewId::new(7),
+                }
+            }
+            Request::ViewMove(m) => {
+                fake.moves.lock().unwrap().push((m.anchor, m.rows));
+                let first = match m.anchor {
+                    Anchor::Tail => 460,
+                    Anchor::Line(n) => n,
+                };
+                // A frame for the new window, then the ack.
+                let f =
+                    encode_json(&Response::ViewFrame(frame(1, first, ViewMode::Fixed))).unwrap();
+                write_frame(&mut s, &f).await.unwrap();
+                Response::ViewMove
+            }
+            Request::ViewRate(r) => {
+                fake.rates.lock().unwrap().push(r.max_fps);
+                Response::ViewRate
+            }
+            Request::ViewClose { .. } => {
+                fake.closes.fetch_add(1, Ordering::SeqCst);
+                Response::ViewClose
+            }
             Request::AttachInput { data } => {
                 let bytes = base64::decode(&data).unwrap();
                 fake.typed.lock().unwrap().push(bytes);
@@ -93,9 +153,11 @@ async fn serve_one(mut s: tokio::net::UnixStream, fake: Arc<Fake>) {
             }
             _ => Response::Error(ProtocolError::Invalid),
         };
-        let bytes = encode_json(&reply).unwrap();
-        if write_frame(&mut s, &bytes).await.is_err() {
-            break;
+        for out in std::iter::once(reply).chain(pushed) {
+            let bytes = encode_json(&out).unwrap();
+            if write_frame(&mut s, &bytes).await.is_err() {
+                return;
+            }
         }
     }
     if mine {
@@ -438,4 +500,207 @@ async fn real_agent_shell_echoes_a_command() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("shell did not end");
+}
+
+async fn next_json_with(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    key: &str,
+) -> serde_json::Value {
+    loop {
+        let value = next_text(ws).await;
+        if value.get(key).is_some() {
+            return value;
+        }
+    }
+}
+
+async fn connect_log(
+    h: &Harness,
+    id: &str,
+    origin: Option<&str>,
+) -> Result<
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    tokio_tungstenite::tungstenite::Error,
+> {
+    let mut request = format!("ws://{}/ws/log/{id}?rows=30", h.host)
+        .into_client_request()
+        .unwrap();
+    if let Some(origin) = origin {
+        request
+            .headers_mut()
+            .insert("origin", origin.parse().unwrap());
+    }
+    tokio_tungstenite::connect_async(request)
+        .await
+        .map(|(s, _)| s)
+}
+
+#[tokio::test]
+async fn log_viewer_gets_decoded_lines_and_scrolls() {
+    let h = harness("log").await;
+    let id = running_shell(&h).await;
+    let mut ws = connect_log(&h, &id, Some(&format!("http://{}", h.host)))
+        .await
+        .unwrap();
+
+    // The first frame and the job's state, in whichever order they come.
+    let mut first = serde_json::Value::Null;
+    let mut status = serde_json::Value::Null;
+    while first.is_null() || status.is_null() {
+        let value = next_text(&mut ws).await;
+        if value.get("frame").is_some() {
+            first = value;
+        } else if value.get("status").is_some() {
+            status = value;
+        }
+    }
+    assert_eq!(status["status"], "running");
+    let f = &first["frame"];
+    assert_eq!(
+        (f["total_lines"].as_u64(), f["first_line"].as_u64()),
+        (Some(500), Some(460))
+    );
+    assert_eq!(f["lines"][0][1]["text"], ">>> line 460");
+    // Style runs reach the page as the agent sent them.
+    assert_eq!(f["lines"][0][1]["styles"][0]["fg"]["indexed"], 2);
+
+    // Scrolling asks the agent for a window further up.
+    ws.send(Message::Text(
+        r#"{"move":{"anchor":{"line":100},"rows":999}}"#.into(),
+    ))
+    .await
+    .unwrap();
+    let moved = next_json_with(&mut ws, "frame").await;
+    assert_eq!(moved["frame"]["first_line"], 100);
+    assert_eq!(
+        *h.fake.moves.lock().unwrap(),
+        [(Anchor::Line(100), 200)],
+        "rows are clamped"
+    );
+
+    ws.send(Message::Text(
+        r#"{"move":{"anchor":"tail","rows":30}}"#.into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        next_json_with(&mut ws, "frame").await["frame"]["first_line"],
+        460
+    );
+    ws.send(Message::Text(r#"{"rate":60}"#.into()))
+        .await
+        .unwrap();
+    ws.send(Message::Text(r#"{"rate":0}"#.into()))
+        .await
+        .unwrap();
+    for _ in 0..100 {
+        if h.fake.rates.lock().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        *h.fake.rates.lock().unwrap(),
+        [4, 0],
+        "the page cannot ask for more than 4 fps"
+    );
+
+    ws.close(None).await.unwrap();
+    for _ in 0..100 {
+        if h.fake.closes.load(Ordering::SeqCst) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(h.fake.closes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn log_viewer_falls_back_for_jobs_that_are_not_on_the_agent() {
+    let h = harness("logfallback").await;
+    let mut ws = connect_log(&h, "no-such-job", None).await.unwrap();
+    assert_eq!(next_text(&mut ws).await["error"], "not_on_agent");
+    // A local job (no agent id) gets the same answer.
+    let id = h.jobs.create("tool", vec!["echo".into(), "hi".into()]);
+    let mut ws = connect_log(&h, &id, None).await.unwrap();
+    assert_eq!(next_text(&mut ws).await["error"], "not_on_agent");
+}
+
+#[tokio::test]
+async fn log_viewer_refuses_a_cross_site_page() {
+    let h = harness("logorigin").await;
+    let id = running_shell(&h).await;
+    let err = connect_log(&h, &id, Some("http://evil.example"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == 403),
+        "{err:?}"
+    );
+}
+
+/// Against a real agent: a finished-or-running `emerge -p` job seen through
+/// `view`, the way the log viewer asks. `PONTE_TEST_AGENT_SOCKET=/path
+/// PONTE_TEST_PORTUALE=<EPREFIX>/usr/bin/portuale cargo test --test
+/// terminal_ws -- --ignored real_agent_view`.
+#[tokio::test]
+#[ignore = "needs a running portuale-agent"]
+async fn real_agent_view_decodes_colours() {
+    use ponte_daemon::agent::viewer::{ViewEvent, ViewSession};
+    let sock = std::env::var("PONTE_TEST_AGENT_SOCKET").expect("PONTE_TEST_AGENT_SOCKET");
+    let portuale = std::env::var("PONTE_TEST_PORTUALE").expect("PONTE_TEST_PORTUALE");
+    let dir = std::env::temp_dir().join(format!("ponte-view-real-{}", std::process::id()));
+    let jobs = JobManager::new(dir.join("jobs"), 1);
+    let link = Arc::new(AgentLink::from_config(&AgentConfig {
+        socket: Some(sock.into()),
+        ..AgentConfig::default()
+    }));
+    jobs.set_agent(link.clone());
+    let id = jobs.create(
+        "update",
+        vec![portuale, "emerge".into(), "-p".into(), "@world".into()],
+    );
+    let mut agent_job = None;
+    for _ in 0..100 {
+        agent_job = jobs.get(&id).unwrap().agent_job;
+        if agent_job.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let transport = link.route().unwrap().unwrap();
+    let mut view = ViewSession::open(
+        transport,
+        JobId::new(agent_job.unwrap()),
+        Anchor::Tail,
+        40,
+        4,
+    )
+    .await
+    .unwrap();
+    // Wait for a frame that has text, then for one that has colours.
+    let mut styled = 0usize;
+    let mut text = 0usize;
+    for _ in 0..200 {
+        if let ViewEvent::Frame(f) = view.next().await {
+            for (_, line) in &f.lines {
+                text += usize::from(!line.text.is_empty());
+                styled += usize::from(!line.styles.is_empty());
+            }
+            if f.total_lines > 0 && styled > 0 {
+                eprintln!(
+                    "total_lines={} first={} sample={:?}",
+                    f.total_lines,
+                    f.first_line,
+                    f.lines.first()
+                );
+                break;
+            }
+        }
+    }
+    assert!(text > 0, "no text seen");
+    assert!(styled > 0, "no coloured line seen");
+    view.close().await;
 }

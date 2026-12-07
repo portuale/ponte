@@ -27,11 +27,12 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use portuale_agent_proto::JobId;
+use portuale_agent_proto::{Anchor, JobId};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::agent::attach::{AttachEvent, AttachSession, Start};
+use crate::agent::viewer::{ViewEvent, ViewSession};
 use crate::agent::{AgentError, AgentStatus};
 use crate::jobs::Status;
 use crate::templates::render_html;
@@ -47,6 +48,7 @@ pub fn router() -> Router<AppState> {
         .route("/shell/root", post(start_root_shell))
         .route("/shell/run", post(start_program))
         .route("/ws/terminal/{id}", get(websocket))
+        .route("/ws/log/{id}", get(log_websocket))
 }
 
 /// Does the request come from a page of this host? Browsers always send
@@ -336,6 +338,138 @@ async fn session(state: AppState, id: String, mut socket: WebSocket) {
         }
     }
     term.detach().await;
+}
+
+/// `GET /ws/log/{id}`: a read-only window on a job's output as the agent
+/// decodes it (text and colours), for the log viewer. Frames out:
+/// `{"frame": <ViewFrame>}`, `{"status": "<state>", "exit": N|null}` when the
+/// job's state changes, `{"error": "not_on_agent"|"agent"|"busy", ...}`.
+/// Frames in: `{"move": {"anchor": "tail" | {"line": N}, "rows": R}}` and
+/// `{"rate": FPS}`. Nothing here can type into the job.
+async fn log_websocket(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if !same_origin(&headers) {
+        return forbidden();
+    }
+    let rows = params
+        .get("rows")
+        .and_then(|r| r.parse::<u16>().ok())
+        .map_or(40, |r| r.clamp(1, MAX_ROWS));
+    ws.on_upgrade(move |socket| log_session(state, id, rows, socket))
+}
+
+/// Frame rate while the page is open and visible; the page lowers it.
+const LOG_FPS: u16 = 4;
+
+fn parse_anchor(value: &serde_json::Value) -> Option<Anchor> {
+    if value.as_str() == Some("tail") {
+        return Some(Anchor::Tail);
+    }
+    value.get("line")?.as_u64().map(Anchor::Line)
+}
+
+async fn log_session(state: AppState, id: String, rows: u16, mut socket: WebSocket) {
+    let not_on_agent = || json!({"error": "not_on_agent", "message": "il job non gira sull'agent"});
+    let Some(job) = state.jobs.get(&id) else {
+        send_json(&mut socket, not_on_agent()).await;
+        return;
+    };
+    let (Some(agent_job), Ok(Some(transport))) = (job.agent_job.clone(), state.agent.route())
+    else {
+        send_json(&mut socket, not_on_agent()).await;
+        return;
+    };
+    let mut view = match ViewSession::open(
+        transport,
+        JobId::new(agent_job),
+        Anchor::Tail,
+        rows,
+        LOG_FPS,
+    )
+    .await
+    {
+        Ok(view) => view,
+        // The agent no longer knows the job (retention), or never did.
+        Err(AgentError::Agent(portuale_agent_proto::ProtocolError::Invalid)) => {
+            send_json(&mut socket, not_on_agent()).await;
+            return;
+        }
+        Err(e) => {
+            send_json(
+                &mut socket,
+                json!({"error": "agent", "message": e.user_message()}),
+            )
+            .await;
+            return;
+        }
+    };
+    let mut seen: Option<(Status, Option<i32>)> = None;
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => match incoming {
+                None | Some(Err(_) | Ok(Message::Close(_))) => break,
+                Some(Ok(Message::Text(text))) => {
+                    let Ok(value) = serde_json::from_str::<serde_json::Value>(text.as_str()) else {
+                        continue;
+                    };
+                    if let Some(request) = value.get("move") {
+                        let anchor = request.get("anchor").and_then(parse_anchor);
+                        let rows = request
+                            .get("rows")
+                            .and_then(serde_json::Value::as_u64)
+                            .map(|r| u16::try_from(r.clamp(1, u64::from(MAX_ROWS))).unwrap_or(MAX_ROWS));
+                        if let (Some(anchor), Some(rows)) = (anchor, rows)
+                            && view.move_to(anchor, rows).await.is_err()
+                        {
+                            break;
+                        }
+                    } else if let Some(fps) = value.get("rate").and_then(serde_json::Value::as_u64) {
+                        let fps = u16::try_from(fps.min(u64::from(LOG_FPS))).unwrap_or(LOG_FPS);
+                        if view.rate(fps).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Some(Ok(_)) => {}
+            },
+            event = view.next() => match event {
+                ViewEvent::Frame(frame) => {
+                    if !send_json(&mut socket, json!({"frame": frame})).await {
+                        break;
+                    }
+                }
+                ViewEvent::Refused(e) => {
+                    let why = AgentError::Agent(e).user_message();
+                    if !send_json(&mut socket, json!({"warn": why})).await {
+                        break;
+                    }
+                }
+                ViewEvent::Closed => {
+                    send_json(&mut socket, json!({"error": "agent", "message": "connessione all'agent persa"})).await;
+                    break;
+                }
+            },
+            _ = tick.tick() => {
+                if let Some(job) = state.jobs.get(&id) {
+                    let now = Some((job.status, job.exit_code));
+                    if now != seen {
+                        seen = now;
+                        let status = crate::api::status_name(job.status);
+                        if !send_json(&mut socket, json!({"status": status, "exit": job.exit_code})).await {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    view.close().await;
 }
 
 /// `{"resize":{"rows":R,"cols":C}}`, clamped to what the agent accepts.

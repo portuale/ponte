@@ -7,22 +7,279 @@ export function pollInterval(visibleMs = 1000, hiddenMs = 5000) {
   return document.visibilityState === "hidden" ? hiddenMs : visibleMs;
 }
 
+
+/** CSS colour of slot `n` (16..=255) of the xterm palette; 0..=15 use `.ansi-cN`. */
+export function paletteColor(n) {
+  if (n >= 232) {
+    const v = 8 + (n - 232) * 10;
+    return `rgb(${v},${v},${v})`;
+  }
+  const i = n - 16;
+  const level = (k) => (k === 0 ? 0 : 55 + k * 40);
+  return `rgb(${level(Math.floor(i / 36))},${level(Math.floor(i / 6) % 6)},${level(i % 6)})`;
+}
+
+/**
+ * Split a decoded line into display segments. `styles` are the agent's runs
+ * (`start`/`len` count Unicode scalar values, not UTF-16 units); text outside
+ * every run is a segment with no style. The segments always cover the text.
+ */
+export function lineSegments(text, styles = []) {
+  const chars = Array.from(text);
+  const out = [];
+  let at = 0;
+  const push = (from, to, style) => {
+    if (to > from) out.push({ text: chars.slice(from, to).join(""), style });
+  };
+  for (const run of styles) {
+    const start = Math.min(Math.max(run.start, at), chars.length);
+    const end = Math.min(start + run.len, chars.length);
+    push(at, start, null);
+    push(start, end, run);
+    at = Math.max(at, end);
+  }
+  push(at, chars.length, null);
+  return out;
+}
+
+const DEFAULT_FG = { rgb: { r: 209, g: 213, b: 219 } }; // #d1d5db, as in style.css
+const DEFAULT_BG = { rgb: { r: 15, g: 17, b: 21 } }; // #0f1115
+
+/**
+ * A styled run as `{classes, style}` for a `<span>`; null when it has none.
+ * Colours arrive as `{indexed: n}` or `{rgb: {r, g, b}}`; 0..=15 become the
+ * `.ansi-cN` / `.ansi-bgN` classes, anything else an inline colour.
+ */
+export function runLook(run) {
+  if (!run) return null;
+  const classes = [];
+  const style = {};
+  const a = run.attrs ?? {};
+  let fg = run.fg;
+  let bg = run.bg;
+  if (a.reverse) [fg, bg] = [bg ?? DEFAULT_BG, fg ?? DEFAULT_FG];
+  const paint = (color, prop, cls) => {
+    if (!color) return;
+    if (color.indexed !== undefined && color.indexed < 16) {
+      classes.push(`${cls}${color.indexed}`);
+    } else if (color.indexed !== undefined) {
+      style[prop] = paletteColor(color.indexed);
+    } else if (color.rgb) {
+      style[prop] = `rgb(${color.rgb.r},${color.rgb.g},${color.rgb.b})`;
+    }
+  };
+  paint(fg, "color", "ansi-c");
+  paint(bg, "backgroundColor", "ansi-bg");
+  if (a.bold) classes.push("ansi-bold");
+  if (a.dim) classes.push("ansi-dim");
+  if (a.italic) classes.push("ansi-italic");
+  if (a.underline) classes.push("ansi-underline");
+  if (a.strikethrough) classes.push("ansi-strike");
+  if (a.hidden) style.visibility = "hidden";
+  return classes.length || Object.keys(style).length ? { classes, style } : null;
+}
+
 export class PonteLog extends HTMLElement {
   #offset = 0;
   #partial = "";
   #timer = null;
   #done = false;
   #onVis = () => this.#reschedule(0);
+  // Viewer mode (job on the agent): the agent's decoded lines over a WebSocket.
+  #ws = null;
+  #viewing = false;
+  #gotFrame = false;
+  #polling = false;
+  #lh = 20;
+  #rows = 40;
+  #total = 0;
+  #first = 0;
+  #follow = true;
+  #lines = new Map();
+  #spacer = null;
+  #win = null;
+  #sent = "";
+  #moveTimer = null;
+  #observer = null;
+  #visHandler = () => this.#rate();
 
   connectedCallback() {
-    document.addEventListener("visibilitychange", this.#onVis);
     this.setAttribute("role", "log");
-    this.#reschedule(0);
+    const job = this.getAttribute("job");
+    if (job && "WebSocket" in globalThis && !this.hasAttribute("data-poll")) {
+      this.#startViewer(job);
+    } else {
+      this.#startPolling();
+    }
   }
 
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this.#onVis);
+    document.removeEventListener("visibilitychange", this.#visHandler);
     clearTimeout(this.#timer);
+    clearTimeout(this.#moveTimer);
+    this.#observer?.disconnect();
+    this.#viewing = false;
+    this.#ws?.close();
+  }
+
+  #startPolling() {
+    document.addEventListener("visibilitychange", this.#onVis);
+    this.#reschedule(0);
+  }
+
+  /** The agent's own lines (colours, history), scrolled by asking for windows. */
+  #startViewer(job) {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(
+      `${scheme}://${location.host}/ws/log/${encodeURIComponent(job)}?rows=${this.#rows}`,
+    );
+    this.#ws = ws;
+    ws.onmessage = (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.frame) {
+        if (!this.#viewing) this.#enterViewer();
+        this.#frame(msg.frame);
+      } else if (msg.status) {
+        if (["done", "failed", "cancelled"].includes(msg.status)) {
+          this.dispatchEvent(new CustomEvent("ponte-log-done", { bubbles: true }));
+        }
+      } else if (msg.error && !this.#viewing) {
+        this.#fallBack();
+      }
+    };
+    ws.onclose = () => {
+      if (ws === this.#ws && this.isConnected && !this.#viewing) this.#fallBack();
+    };
+    ws.onerror = () => {
+      if (ws === this.#ws && !this.#viewing) this.#fallBack();
+    };
+  }
+
+  #fallBack() {
+    if (this.#done || this.#viewing || this.#polling) return;
+    this.#polling = true;
+    const ws = this.#ws;
+    this.#ws = null;
+    ws?.close();
+    this.#startPolling();
+  }
+
+  #enterViewer() {
+    this.#viewing = true;
+    this.#gotFrame = true;
+    this.textContent = "";
+    this.classList.add("vl");
+    this.#spacer = document.createElement("div");
+    this.#spacer.className = "vl-spacer";
+    this.#win = document.createElement("div");
+    this.#win.className = "vl-win";
+    this.append(this.#spacer, this.#win);
+    const probe = document.createElement("div");
+    probe.className = "ln";
+    probe.textContent = "M";
+    this.#win.append(probe);
+    this.#lh = probe.getBoundingClientRect().height || 20;
+    this.#win.textContent = "";
+    this.#rows = this.#visibleRows();
+    this.addEventListener("scroll", () => this.#scrolled());
+    this.#observer = new ResizeObserver(() => this.#resized());
+    this.#observer.observe(this);
+    document.addEventListener("visibilitychange", this.#visHandler);
+    this.#resized();
+  }
+
+  #visibleRows() {
+    return Math.min(200, Math.max(5, Math.ceil(this.clientHeight / this.#lh) + 2));
+  }
+
+  /** Tell the agent where the window is, once per change. */
+  #move(force = false) {
+    if (this.#ws?.readyState !== WebSocket.OPEN) return;
+    const top = Math.max(0, Math.floor(this.scrollTop / this.#lh));
+    const anchor = this.#follow ? "tail" : { line: top };
+    const key = `${JSON.stringify(anchor)}:${this.#rows}`;
+    if (!force && key === this.#sent) return;
+    this.#sent = key;
+    this.#ws.send(JSON.stringify({ move: { anchor, rows: this.#rows } }));
+  }
+
+  #scrolled() {
+    if (this.#programmatic) return;
+    const atBottom = this.scrollTop + this.clientHeight >= this.scrollHeight - this.#lh * 1.5;
+    this.#follow = atBottom;
+    clearTimeout(this.#moveTimer);
+    this.#moveTimer = setTimeout(() => this.#move(), 60);
+  }
+
+  #resized() {
+    const rows = this.#visibleRows();
+    if (rows !== this.#rows) {
+      this.#rows = rows;
+      this.#move(true);
+    }
+  }
+
+  /** Slow the agent down while the tab is hidden, speed it up on return. */
+  #rate() {
+    if (this.#ws?.readyState !== WebSocket.OPEN) return;
+    const hidden = document.visibilityState === "hidden";
+    this.#ws.send(JSON.stringify({ rate: hidden ? 0 : 4 }));
+    if (!hidden) this.#move(true);
+  }
+
+  #programmatic = false;
+
+  #frame(frame) {
+    this.#total = frame.total_lines;
+    this.#first = frame.first_line;
+    for (const [number, line] of frame.lines) this.#lines.set(number, line);
+    for (const number of this.#lines.keys()) {
+      if (number < this.#first || number >= this.#first + this.#rows + 2) {
+        this.#lines.delete(number);
+      }
+    }
+    this.#paint();
+  }
+
+  #paint() {
+    this.#spacer.style.height = `${this.#total * this.#lh}px`;
+    this.#win.style.top = `${this.#first * this.#lh}px`;
+    const end = Math.min(this.#total, this.#first + this.#rows);
+    const fragment = document.createDocumentFragment();
+    for (let n = this.#first; n < end; n += 1) {
+      const row = document.createElement("div");
+      row.className = "ln";
+      const line = this.#lines.get(n);
+      if (line) {
+        for (const seg of lineSegments(line.text, line.styles)) {
+          const look = runLook(seg.style);
+          if (!look) {
+            row.append(seg.text);
+            continue;
+          }
+          const span = document.createElement("span");
+          span.className = look.classes.join(" ");
+          Object.assign(span.style, look.style);
+          span.textContent = seg.text;
+          row.append(span);
+        }
+      }
+      fragment.append(row);
+    }
+    this.#win.replaceChildren(fragment);
+    if (this.#follow) {
+      this.#programmatic = true;
+      this.scrollTop = this.scrollHeight;
+      requestAnimationFrame(() => {
+        this.#programmatic = false;
+      });
+    }
   }
 
   #reschedule(delay) {

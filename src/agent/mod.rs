@@ -10,6 +10,7 @@ pub mod client;
 pub mod job;
 pub mod link;
 pub mod transport;
+pub mod viewer;
 
 pub use client::{AgentClient, AgentError, AttachOutput, Attached};
 pub use link::{AgentLink, AgentStatus};

@@ -438,6 +438,15 @@ td .badge { white-space: nowrap; }
 .ansi-c0 { color: #6b7280; } .ansi-c1 { color: #f87171; } .ansi-c2 { color: #4ade80; } .ansi-c3 { color: #facc15; }
 .ansi-c4 { color: #60a5fa; } .ansi-c5 { color: #c084fc; } .ansi-c6 { color: #22d3ee; } .ansi-c7 { color: #e5e7eb; }
 .ansi-c8 { color: #9ca3af; } .ansi-c9 { color: #fca5a5; } .ansi-c10 { color: #86efac; } .ansi-c11 { color: #fde68a; }
+ponte-log.vl { position: relative; height: 28rem; max-height: none; padding: 0; overflow-y: auto; overflow-x: auto; }
+.ops-queue-main ponte-log.vl { height: 32rem; }
+.vl-spacer { width: 1px; }
+.vl-win { position: absolute; left: 0; right: 0; padding: 0 1rem; }
+.ansi-dim { opacity: 0.6; } .ansi-italic { font-style: italic; } .ansi-underline { text-decoration: underline; } .ansi-strike { text-decoration: line-through; }
+.ansi-bg0 { background: #6b7280; } .ansi-bg1 { background: #f87171; } .ansi-bg2 { background: #4ade80; } .ansi-bg3 { background: #facc15; }
+.ansi-bg4 { background: #60a5fa; } .ansi-bg5 { background: #c084fc; } .ansi-bg6 { background: #22d3ee; } .ansi-bg7 { background: #e5e7eb; }
+.ansi-bg8 { background: #9ca3af; } .ansi-bg9 { background: #fca5a5; } .ansi-bg10 { background: #86efac; } .ansi-bg11 { background: #fde68a; }
+.ansi-bg12 { background: #93c5fd; } .ansi-bg13 { background: #d8b4fe; } .ansi-bg14 { background: #67e8f9; } .ansi-bg15 { background: #fff; }
 .ansi-c12 { color: #93c5fd; } .ansi-c13 { color: #d8b4fe; } .ansi-c14 { color: #67e8f9; } .ansi-c15 { color: #fff; }
 
 /* P2: elenco in cache. Obsoleto = grigio a basso contrasto + avviso testuale. */
