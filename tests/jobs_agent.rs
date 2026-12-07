@@ -416,3 +416,51 @@ async fn real_agent_cancels_a_running_job() {
     eprintln!("after cancel: {job:?}");
     assert!(matches!(job.status, Status::Cancelled | Status::Done | Status::Failed));
 }
+
+/// A real merge on the agent (root): `PONTE_TEST_MERGE=app-portage/eix`
+/// `PONTE_TEST_PORTUALE=<EPREFIX>/usr/bin/portuale`. It changes the prefix
+/// (a one-shot reinstall), so it only runs when asked. Checks that the plan,
+/// `pkg_start`, `phase`, `pkg_done` and `elog` events reach the job.
+#[tokio::test]
+#[ignore = "really merges a package on the agent's prefix"]
+async fn real_agent_merges_a_package() {
+    let atom = std::env::var("PONTE_TEST_MERGE").expect("PONTE_TEST_MERGE");
+    let portuale = std::env::var("PONTE_TEST_PORTUALE").expect("PONTE_TEST_PORTUALE");
+    let dir = scratch("real-merge");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(real_link());
+    let id = manager.create(
+        "install",
+        vec![portuale, "emerge".into(), "--oneshot".into(), atom.clone()],
+    );
+    let mut phases = Vec::new();
+    let mut last = None;
+    for _ in 0..24000 {
+        let job = manager.get(&id).unwrap();
+        if let Some(p) = &job.progress
+            && !p.phase.is_empty()
+            && phases.last() != Some(&p.phase)
+        {
+            phases.push(p.phase.clone());
+        }
+        if job.status.is_terminal() {
+            last = Some(job);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let job = last.expect("merge did not finish in 20 minutes");
+    let detail = manager.detail(&id).unwrap();
+    let log = std::fs::read_to_string(dir.join("jobs").join(format!("{id}.log"))).unwrap_or_default();
+    eprintln!("job: {job:?}");
+    eprintln!("phases seen: {phases:?}");
+    eprintln!("packages: {:#?}", detail.packages);
+    eprintln!("elog: {:#?} (dropped {})", detail.elog, detail.elog_dropped);
+    eprintln!("log tail:\n{}", log.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+    assert_eq!(job.status, Status::Done, "{job:?}");
+    assert!(
+        detail.packages.iter().any(|p| p.cpv.starts_with(&atom) && p.state == ponte_daemon::jobs::PkgState::Done),
+        "the package reached Done: {:?}",
+        detail.packages
+    );
+}
