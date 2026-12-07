@@ -329,7 +329,10 @@ export class PonteDepgraph extends HTMLElement {
           opacity: 0.18,
         },
       },
-      { selector: ".dim", style: { opacity: 0.12 } },
+      // Packages that do not match stay readable; edges fade further, or the
+      // hairball would come back.
+      { selector: "node.dim", style: { opacity: 0.55 } },
+      { selector: "edge.dim", style: { opacity: 0.07 } },
       { selector: "node.hit", style: { "border-width": 4, "border-color": "#e0a800", opacity: 1 } },
       { selector: "node.sel", style: { "border-width": 4, "border-color": "#111827", opacity: 1 } },
       { selector: "node.nb", style: { opacity: 1 } },
