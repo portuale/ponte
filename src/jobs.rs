@@ -922,15 +922,20 @@ impl JobManager {
     }
 }
 
-/// `sestante qcheck` exits 1 when it *found* modified files: that is its
-/// result, not a failure of the job (exit >= 2 stays a failure).
+/// `sestante qcheck` exits 1 when it *found* modified files, and
+/// `dispatch-conf` / `etc-update` exit 1 when no update is pending: that is
+/// their result, not a failure of the job (exit >= 2 stays a failure).
 fn verdict_exit_is_ok(argv: &[String], exit: Option<i32>) -> bool {
-    // `qcheck` (files changed) and `revdep-rebuild` (broken libraries
-    // found) answer 1 as a verdict; their errors are 2.
+    // `qcheck` (files changed), `revdep-rebuild` (broken libraries found),
+    // `dispatch-conf` and `etc-update` (nothing pending) answer 1 as a
+    // verdict; their errors are 2.
     exit == Some(1)
-        && argv
-            .get(1)
-            .is_some_and(|a| a == "qcheck" || a == "revdep-rebuild")
+        && argv.get(1).is_some_and(|a| {
+            matches!(
+                a.as_str(),
+                "qcheck" | "revdep-rebuild" | "dispatch-conf" | "etc-update"
+            )
+        })
         && argv.first().is_some_and(|p| p.ends_with("sestante"))
 }
 
@@ -1112,6 +1117,20 @@ mod tests {
         let bad = manager.create("t", s(&["false"]));
         wait_terminal(&manager, &bad).await;
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn exit_one_of_the_config_update_tools_is_a_verdict() {
+        let sestante = |applet: &str| s(&["/usr/bin/sestante", applet]);
+        for applet in ["qcheck", "revdep-rebuild", "dispatch-conf", "etc-update"] {
+            assert!(verdict_exit_is_ok(&sestante(applet), Some(1)), "{applet}");
+            assert!(!verdict_exit_is_ok(&sestante(applet), Some(2)), "{applet}");
+        }
+        assert!(!verdict_exit_is_ok(&sestante("euse"), Some(1)));
+        assert!(!verdict_exit_is_ok(
+            &s(&["/usr/bin/other", "dispatch-conf"]),
+            Some(1)
+        ));
     }
 
     #[tokio::test]

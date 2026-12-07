@@ -381,16 +381,28 @@ async fn real_agent_runs_sestante_tools() {
     let dir = scratch("real-sestante");
     let manager = JobManager::new(dir.join("jobs"), 1);
     manager.set_agent(real_link());
-    for argv in [vec!["qcheck", "sys-apps/portage"], vec!["revdep-rebuild", "-p"]] {
+    for argv in [
+        vec!["qcheck", "sys-apps/portage"],
+        vec!["revdep-rebuild", "-p"],
+    ] {
         let mut full = vec![sestante.clone()];
         full.extend(argv.iter().map(|s| (*s).to_owned()));
         let id = manager.create("update", full);
         let job = wait_long(&manager, &id, |j| j.status.is_terminal()).await;
-        let log = std::fs::read_to_string(dir.join("jobs").join(format!("{id}.log")))
-            .unwrap_or_default();
-        eprintln!("{argv:?}: {:?} exit={:?} err={:?} log={} bytes", job.status, job.exit_code, job.error, log.len());
+        let log =
+            std::fs::read_to_string(dir.join("jobs").join(format!("{id}.log"))).unwrap_or_default();
+        eprintln!(
+            "{argv:?}: {:?} exit={:?} err={:?} log={} bytes",
+            job.status,
+            job.exit_code,
+            job.error,
+            log.len()
+        );
         eprintln!("{}", log.lines().take(5).collect::<Vec<_>>().join("\n"));
-        assert!(job.agent_job.is_some(), "{argv:?} reached the agent: {job:?}");
+        assert!(
+            job.agent_job.is_some(),
+            "{argv:?} reached the agent: {job:?}"
+        );
         assert!(!log.is_empty() || job.error.is_some());
     }
 }
@@ -404,8 +416,14 @@ async fn real_agent_cancels_a_running_job() {
     let dir = scratch("real-cancel");
     let manager = JobManager::new(dir.join("jobs"), 1);
     manager.set_agent(real_link());
-    let id = manager.create("update", vec![sestante, "revdep-rebuild".into(), "-p".into()]);
-    let started = wait_long(&manager, &id, |j| j.agent_job.is_some() || j.status.is_terminal()).await;
+    let id = manager.create(
+        "update",
+        vec![sestante, "revdep-rebuild".into(), "-p".into()],
+    );
+    let started = wait_long(&manager, &id, |j| {
+        j.agent_job.is_some() || j.status.is_terminal()
+    })
+    .await;
     eprintln!("started: {started:?}");
     if started.status.is_terminal() {
         eprintln!("the job ended before it could be cancelled (too fast to test)");
@@ -414,7 +432,10 @@ async fn real_agent_cancels_a_running_job() {
     assert!(manager.cancel(&id));
     let job = wait_long(&manager, &id, |j| j.status.is_terminal()).await;
     eprintln!("after cancel: {job:?}");
-    assert!(matches!(job.status, Status::Cancelled | Status::Done | Status::Failed));
+    assert!(matches!(
+        job.status,
+        Status::Cancelled | Status::Done | Status::Failed
+    ));
 }
 
 /// A real merge on the agent (root): `PONTE_TEST_MERGE=app-portage/eix`
@@ -451,16 +472,61 @@ async fn real_agent_merges_a_package() {
     }
     let job = last.expect("merge did not finish in 20 minutes");
     let detail = manager.detail(&id).unwrap();
-    let log = std::fs::read_to_string(dir.join("jobs").join(format!("{id}.log"))).unwrap_or_default();
+    let log =
+        std::fs::read_to_string(dir.join("jobs").join(format!("{id}.log"))).unwrap_or_default();
     eprintln!("job: {job:?}");
     eprintln!("phases seen: {phases:?}");
     eprintln!("packages: {:#?}", detail.packages);
     eprintln!("elog: {:#?} (dropped {})", detail.elog, detail.elog_dropped);
-    eprintln!("log tail:\n{}", log.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+    eprintln!(
+        "log tail:\n{}",
+        log.lines()
+            .rev()
+            .take(25)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
     assert_eq!(job.status, Status::Done, "{job:?}");
     assert!(
-        detail.packages.iter().any(|p| p.cpv.starts_with(&atom) && p.state == ponte_daemon::jobs::PkgState::Done),
+        detail
+            .packages
+            .iter()
+            .any(|p| p.cpv.starts_with(&atom) && p.state == ponte_daemon::jobs::PkgState::Done),
         "the package reached Done: {:?}",
         detail.packages
     );
+}
+
+/// `dispatch-conf` as a real agent job (needs `--allow-root-shell`): with no
+/// pending `._cfg*` files it ends by itself. `PONTE_TEST_SESTANTE=<EPREFIX>/usr/bin/sestante`.
+#[tokio::test]
+#[ignore = "needs a running portuale-agent --allow-root-shell (root)"]
+async fn real_agent_runs_dispatch_conf() {
+    let sestante = std::env::var("PONTE_TEST_SESTANTE").expect("PONTE_TEST_SESTANTE");
+    let dir = scratch("real-dispatch");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agent(real_link());
+    let id = manager.create("interactive", vec![sestante, "dispatch-conf".into()]);
+    let job = wait_long(&manager, &id, |j| j.status.is_terminal()).await;
+    let log =
+        std::fs::read_to_string(dir.join("jobs").join(format!("{id}.log"))).unwrap_or_default();
+    eprintln!("job: {job:?}\nlog:\n{log}");
+    // What the agent itself recorded, raw (also when ponte's copy is empty).
+    let link = real_link();
+    let transport = link.route().unwrap().unwrap();
+    let mut client = transport.connect().await.unwrap();
+    let agent_job = JobId::new(job.agent_job.clone().expect("reached the agent"));
+    let raw = client.log(agent_job.clone(), 0, 65536).await.unwrap();
+    eprintln!(
+        "agent raw log ({} bytes): {:?}",
+        raw.total_bytes,
+        String::from_utf8_lossy(&raw.data)
+    );
+    eprintln!("agent info: {:?}", client.get(agent_job).await.unwrap());
+    assert_eq!(job.error, None, "{job:?}");
+    // Nothing pending: the applet's exit 1 is its verdict, not a failure.
+    assert_eq!(job.status, Status::Done, "{job:?}");
 }
