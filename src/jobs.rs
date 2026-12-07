@@ -283,7 +283,14 @@ impl JobDetail {
                     self.elog.push(ElogMsg {
                         cpv: text("cpv").to_owned(),
                         level: text("level").to_ascii_lowercase(),
-                        msg: text("msg").chars().take(MAX_ELOG_CHARS).collect(),
+                        // Portage's elog text ends with newlines; the page shows
+                        // the message as pre-wrapped text, where they would add
+                        // an empty line after every message.
+                        msg: text("msg")
+                            .trim_end()
+                            .chars()
+                            .take(MAX_ELOG_CHARS)
+                            .collect(),
                     });
                 }
             }
@@ -1004,6 +1011,17 @@ mod tests {
         );
         assert_eq!(d.packages.len(), 3);
         assert_eq!(d.packages[2].outcome, "");
+    }
+
+    #[test]
+    fn elog_message_loses_its_trailing_newlines() {
+        let d = detail_of(&[
+            r#"{"ev":"elog","cpv":"a/b-1","level":"log","msg":"Install more:\n\n"}"#,
+            r#"{"ev":"elog","cpv":"a/b-1","level":"log","msg":"  dev-python/x for y\n"}"#,
+        ]);
+        assert_eq!(d.elog[0].msg, "Install more:");
+        // The indentation of the first line is the message's own.
+        assert_eq!(d.elog[1].msg, "  dev-python/x for y");
     }
 
     #[test]
