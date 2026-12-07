@@ -1,8 +1,8 @@
 {% if jobs.is_empty() %}
-<p>Nessun job in coda.</p>
+<p>{{ crate::i18n::t("Nessun job in coda.") }}</p>
 {% else %}
 <table class="pkg">
-<thead><tr><th>Job</th><th>Tipo</th><th>Stato</th><th>Argv</th><th>Azioni</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Job") }}</th><th>{{ crate::i18n::t("Tipo") }}</th><th>{{ crate::i18n::t("Stato") }}</th><th>Argv</th><th>{{ crate::i18n::t("Azioni") }}</th></tr></thead>
 <tbody>
 {% for job in jobs %}
 <tr>
@@ -11,9 +11,9 @@
 <td>{{ job.status }}{{ job.exit }}</td>
 <td><code>{{ job.argv }}</code></td>
 <td>
-<a href="/queue?job={{ job.id }}">Log</a>
+<a href="/queue?job={{ job.id }}">{{ crate::i18n::t("Log") }}</a>
 {% if job.cancelling %}
-<span title="Il processo termina quando il pacchetto in corso è completo.">annullamento in corso{{ job.cancel_since }}</span>
+<span title="{{ crate::i18n::t("Il processo termina quando il pacchetto in corso è completo.") }}">{{ crate::i18n::t("annullamento in corso") }}{{ job.cancel_since }}</span>
 {% else if job.terminal == false %}
 <form method="post" action="/api/v1/jobs/{{ job.id }}/cancel"
       hx-post="/api/v1/jobs/{{ job.id }}/cancel" hx-swap="none">

@@ -2,43 +2,43 @@
 {% block head %}{% if refresh != "" %}<noscript><meta http-equiv="refresh" content="{{ refresh }}" /></noscript>{% endif %}{% endblock %}
 {% block content %}
 <div class="ops-config">
-<nav aria-label="Sezioni configurazione" class="ops-config-nav">
-<h1>Configurazione</h1>
+<nav aria-label="{{ crate::i18n::t("Sezioni configurazione") }}" class="ops-config-nav">
+<h1>{{ crate::i18n::t("Configurazione") }}</h1>
 <a class="ops-sub{% if world_on %} on{% endif %}" href="/config?s=world">World</a>
-<a class="ops-sub{% if use_on %} on{% endif %}" href="/config?s=use">USE per pacchetto</a>
-<a class="ops-sub{% if keywords_on %} on{% endif %}" href="/config?s=keywords">Keyword accettate</a>
+<a class="ops-sub{% if use_on %} on{% endif %}" href="/config?s=use">{{ crate::i18n::t("USE per pacchetto") }}</a>
+<a class="ops-sub{% if keywords_on %} on{% endif %}" href="/config?s=keywords">{{ crate::i18n::t("Keyword accettate") }}</a>
 <a class="ops-sub{% if mask_on %} on{% endif %}" href="/config?s=mask">Mask / unmask</a>
 <a class="ops-sub{% if news_on %} on{% endif %}" href="/config?s=news">News{% if news_count > 0 %} <span class="ops-n">{{ news_count }}</span>{% endif %}</a>
-<a class="ops-sub{% if files_on %} on{% endif %}" href="/config?s=files">File da aggiornare{% if files_count > 0 %} <span class="ops-n">{{ files_count }}</span>{% endif %}</a>
+<a class="ops-sub{% if files_on %} on{% endif %}" href="/config?s=files">{{ crate::i18n::t("File da aggiornare") }}{% if files_count > 0 %} <span class="ops-n">{{ files_count }}</span>{% endif %}</a>
 <a class="ops-sub{% if make_conf_on %} on{% endif %}" href="/config?s=make-conf">make.conf</a>
-<p class="muted ops-config-note">World e USE per pacchetto si modificano una riga alla volta (modifica atomica del file, registrata come job). Keyword, Mask e make.conf sono in sola lettura; le altre scritture sotto /etc/portage passeranno da portuale-agent.</p>
+<p class="muted ops-config-note">{{ crate::i18n::t("World e USE per pacchetto si modificano una riga alla volta (modifica atomica del file, registrata come job). Keyword, Mask e make.conf sono in sola lettura; le altre scritture sotto /etc/portage passeranno da portuale-agent.") }}</p>
 </nav>
 
 <div class="ops-config-main">
-{% if flash_ok != "" %}<p class="ops-flash-ok" role="status">{{ flash_ok }} · <a href="/queue">vedi coda</a></p>{% endif %}
+{% if flash_ok != "" %}<p class="ops-flash-ok" role="status">{{ flash_ok }} · <a href="/queue">{{ crate::i18n::t("vedi coda") }}</a></p>{% endif %}
 {% if flash_err != "" %}<p class="error" role="alert">{{ flash_err }}</p>{% endif %}
 
 {% if world_on %}
 <section class="plain" aria-label="World">
 <h2>World</h2>
-<p class="muted">I pacchetti che hai chiesto esplicitamente. Tutto il resto è dipendenza e può essere rimosso da depclean.</p>
+<p class="muted">{{ crate::i18n::t("I pacchetti che hai chiesto esplicitamente. Tutto il resto è dipendenza e può essere rimosso da depclean.") }}</p>
 <form method="post" action="/config/world" class="card ops-form">
-<label for="wa">Aggiungi</label>
-<input id="wa" name="add" class="mono" placeholder="categoria/nome" required />
-<button class="btn primary" type="submit">Aggiungi al world</button>
+<label for="wa">{{ crate::i18n::t("Aggiungi") }}</label>
+<input id="wa" name="add" class="mono" placeholder="{{ crate::i18n::t("categoria/nome") }}" required />
+<button class="btn primary" type="submit">{{ crate::i18n::t("Aggiungi al world") }}</button>
 </form>
 <div class="card">
 <table class="pkg">
-<thead><tr><th>Atomo</th><th></th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Atomo") }}</th><th></th></tr></thead>
 <tbody>
-{% if world.is_empty() %}<tr><td colspan="2" class="muted">Il file world è vuoto o non leggibile.</td></tr>{% endif %}
+{% if world.is_empty() %}<tr><td colspan="2" class="muted">{{ crate::i18n::t("Il file world è vuoto o non leggibile.") }}</td></tr>{% endif %}
 {% for w in world %}
 <tr><td class="mono">{{ w.atom }}</td>
 <td class="ops-right">
 {% if w.removable %}
-<form method="post" action="/config/world" class="inline"><input type="hidden" name="remove" value="{{ w.atom }}" /><button class="btn" type="submit" aria-label="Togli {{ w.atom }} dal world">Togli</button></form>
+<form method="post" action="/config/world" class="inline"><input type="hidden" name="remove" value="{{ w.atom }}" /><button class="btn" type="submit" aria-label="{{ crate::i18n::tf("Togli {0} dal world", [&w.atom]) }}">{{ crate::i18n::t("Togli") }}</button></form>
 {% else %}
-<button class="btn" type="button" disabled aria-disabled="true" title="solo atomi categoria/nome">Togli</button>
+<button class="btn" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("solo atomi categoria/nome") }}">{{ crate::i18n::t("Togli") }}</button>
 {% endif %}
 </td></tr>
 {% endfor %}
@@ -49,29 +49,29 @@
 {% endif %}
 
 {% if use_on %}
-<section class="plain" aria-label="USE per pacchetto">
-<h2>USE per pacchetto</h2>
-<p class="muted">Righe di <span class="mono">{{ use_path }}</span>, con il file da cui vengono.</p>
-{% if use_is_dir %}<p class="muted">Il percorso è una directory: qui si leggono le righe, aggiungere e togliere richiede portuale-agent.</p>{% endif %}
+<section class="plain" aria-label="{{ crate::i18n::t("USE per pacchetto") }}">
+<h2>{{ crate::i18n::t("USE per pacchetto") }}</h2>
+<p class="muted">{{ crate::i18n::t("Righe di") }} <span class="mono">{{ use_path }}</span>{{ crate::i18n::t(", con il file da cui vengono.") }}</p>
+{% if use_is_dir %}<p class="muted">{{ crate::i18n::t("Il percorso è una directory: qui si leggono le righe, aggiungere e togliere richiede portuale-agent.") }}</p>{% endif %}
 <form method="post" action="/config/use" class="card ops-form">
-<label for="ua">Pacchetto</label>
-<input id="ua" name="atom" class="mono" placeholder="categoria/nome" required />
-<label for="uf">Flag</label>
+<label for="ua">{{ crate::i18n::t("Pacchetto") }}</label>
+<input id="ua" name="atom" class="mono" placeholder="{{ crate::i18n::t("categoria/nome") }}" required />
+<label for="uf">{{ crate::i18n::t("Flag") }}</label>
 <input id="uf" name="value" class="mono" placeholder="vaapi -vdpau" required />
-<button class="btn primary" type="submit"{% if use_is_dir %} disabled{% endif %}>Aggiungi riga</button>
+<button class="btn primary" type="submit"{% if use_is_dir %} disabled{% endif %}>{{ crate::i18n::t("Aggiungi riga") }}</button>
 </form>
 <div class="card">
 <table class="pkg">
-<thead><tr><th>Atomo</th><th>Flag</th><th>File</th><th></th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Atomo") }}</th><th>Flag</th><th>{{ crate::i18n::t("File") }}</th><th></th></tr></thead>
 <tbody>
-{% if use_rows.is_empty() %}<tr><td colspan="4" class="muted">Nessuna riga.</td></tr>{% endif %}
+{% if use_rows.is_empty() %}<tr><td colspan="4" class="muted">{{ crate::i18n::t("Nessuna riga.") }}</td></tr>{% endif %}
 {% for u in use_rows %}
 <tr><td class="mono">{{ u.atom }}</td><td class="mono">{{ u.flags }}</td><td class="mono muted">{{ u.file }}</td>
 <td class="ops-right">
 {% if u.removable %}
-<form method="post" action="/config/use" class="inline"><input type="hidden" name="atom" value="{{ u.atom }}" /><input type="hidden" name="value" value="{{ u.flags }}" /><input type="hidden" name="remove" value="on" /><button class="btn danger" type="submit" aria-label="Elimina la riga di {{ u.atom }}">Elimina</button></form>
+<form method="post" action="/config/use" class="inline"><input type="hidden" name="atom" value="{{ u.atom }}" /><input type="hidden" name="value" value="{{ u.flags }}" /><input type="hidden" name="remove" value="on" /><button class="btn danger" type="submit" aria-label="{{ crate::i18n::tf("Elimina la riga di {0}", [&u.atom]) }}">{{ crate::i18n::t("Elimina") }}</button></form>
 {% else %}
-<button class="btn danger" type="button" disabled aria-disabled="true" title="atomo non semplice o file in directory">Elimina</button>
+<button class="btn danger" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("atomo non semplice o file in directory") }}">{{ crate::i18n::t("Elimina") }}</button>
 {% endif %}
 </td></tr>
 {% endfor %}
@@ -82,16 +82,16 @@
 {% endif %}
 
 {% if keywords_on %}
-<section class="plain" aria-label="Keyword accettate">
-<h2>Keyword accettate</h2>
-<p class="muted">Righe di <span class="mono">{{ keyword_path }}</span>, in sola lettura.</p>
+<section class="plain" aria-label="{{ crate::i18n::t("Keyword accettate") }}">
+<h2>{{ crate::i18n::t("Keyword accettate") }}</h2>
+<p class="muted">{{ crate::i18n::t("Righe di") }} <span class="mono">{{ keyword_path }}</span>{{ crate::i18n::t(", in sola lettura.") }}</p>
 {% if keyword_present %}
-{% if keyword_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+{% if keyword_is_dir %}<p class="muted">{{ crate::i18n::t("Il percorso è una directory: si leggono i file al suo interno.") }}</p>{% endif %}
 <div class="card">
 <table class="pkg">
-<thead><tr><th>Atomo</th><th>Keyword</th><th>File</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Atomo") }}</th><th>{{ crate::i18n::t("Keyword") }}</th><th>{{ crate::i18n::t("File") }}</th></tr></thead>
 <tbody>
-{% if keyword_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna riga.</td></tr>{% endif %}
+{% if keyword_rows.is_empty() %}<tr><td colspan="3" class="muted">{{ crate::i18n::t("Nessuna riga.") }}</td></tr>{% endif %}
 {% for k in keyword_rows %}
 <tr><td class="mono">{{ k.atom }}</td><td class="mono">{{ k.value }}</td><td class="mono muted">{{ k.file }}</td></tr>
 {% endfor %}
@@ -99,23 +99,23 @@
 </table>
 </div>
 {% else %}
-<p class="ops-empty">file non presente: <span class="mono">{{ keyword_path }}</span>.</p>
+<p class="ops-empty">{{ crate::i18n::t("file non presente:") }} <span class="mono">{{ keyword_path }}</span>.</p>
 {% endif %}
 </section>
 {% endif %}
 
 {% if mask_on %}
-<section class="plain" aria-label="Mask e unmask">
-<h2>Mask e unmask</h2>
-<p class="muted">Righe di <span class="mono">{{ mask_path }}</span> e <span class="mono">{{ unmask_path }}</span>, in sola lettura.</p>
+<section class="plain" aria-label="{{ crate::i18n::t("Mask e unmask") }}">
+<h2>{{ crate::i18n::t("Mask e unmask") }}</h2>
+<p class="muted">{{ crate::i18n::t("Righe di") }} <span class="mono">{{ mask_path }}</span> {{ crate::i18n::t("e") }} <span class="mono">{{ unmask_path }}</span>{{ crate::i18n::t(", in sola lettura.") }}</p>
 <h3>package.mask</h3>
 {% if mask_present %}
-{% if mask_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+{% if mask_is_dir %}<p class="muted">{{ crate::i18n::t("Il percorso è una directory: si leggono i file al suo interno.") }}</p>{% endif %}
 <div class="card">
 <table class="pkg">
-<thead><tr><th>Atomo</th><th>Versione / nota</th><th>File</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Atomo") }}</th><th>{{ crate::i18n::t("Versione / nota") }}</th><th>{{ crate::i18n::t("File") }}</th></tr></thead>
 <tbody>
-{% if mask_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna riga.</td></tr>{% endif %}
+{% if mask_rows.is_empty() %}<tr><td colspan="3" class="muted">{{ crate::i18n::t("Nessuna riga.") }}</td></tr>{% endif %}
 {% for m in mask_rows %}
 <tr><td class="mono">{{ m.atom }}</td><td class="mono">{{ m.value }}</td><td class="mono muted">{{ m.file }}</td></tr>
 {% endfor %}
@@ -123,16 +123,16 @@
 </table>
 </div>
 {% else %}
-<p class="ops-empty">file non presente: <span class="mono">{{ mask_path }}</span>.</p>
+<p class="ops-empty">{{ crate::i18n::t("file non presente:") }} <span class="mono">{{ mask_path }}</span>.</p>
 {% endif %}
 <h3>package.unmask</h3>
 {% if unmask_present %}
-{% if unmask_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+{% if unmask_is_dir %}<p class="muted">{{ crate::i18n::t("Il percorso è una directory: si leggono i file al suo interno.") }}</p>{% endif %}
 <div class="card">
 <table class="pkg">
-<thead><tr><th>Atomo</th><th>Versione / nota</th><th>File</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Atomo") }}</th><th>{{ crate::i18n::t("Versione / nota") }}</th><th>{{ crate::i18n::t("File") }}</th></tr></thead>
 <tbody>
-{% if unmask_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna riga.</td></tr>{% endif %}
+{% if unmask_rows.is_empty() %}<tr><td colspan="3" class="muted">{{ crate::i18n::t("Nessuna riga.") }}</td></tr>{% endif %}
 {% for m in unmask_rows %}
 <tr><td class="mono">{{ m.atom }}</td><td class="mono">{{ m.value }}</td><td class="mono muted">{{ m.file }}</td></tr>
 {% endfor %}
@@ -140,7 +140,7 @@
 </table>
 </div>
 {% else %}
-<p class="ops-empty">file non presente: <span class="mono">{{ unmask_path }}</span>.</p>
+<p class="ops-empty">{{ crate::i18n::t("file non presente:") }} <span class="mono">{{ unmask_path }}</span>.</p>
 {% endif %}
 </section>
 {% endif %}
@@ -149,39 +149,39 @@
 <section class="plain" aria-label="make.conf">
 <h2>make.conf</h2>
 <div class="card">
-<h3>Profilo attivo</h3>
+<h3>{{ crate::i18n::t("Profilo attivo") }}</h3>
 {% if profile_found %}
 <p><span class="mono"><strong>{{ profile_name }}</strong></span> <span class="muted mono">{{ profile_target }}</span></p>
 {% else %}
-<p class="muted">profilo non rilevato (<span class="mono">{{ make_profile_path }}</span> manca o non è un link).</p>
+<p class="muted">{{ crate::i18n::t("profilo non rilevato") }} (<span class="mono">{{ make_profile_path }}</span> {{ crate::i18n::t("manca o non è un link") }}).</p>
 {% endif %}
 {% if !profiles.is_empty() %}
-<details class="ops-profiles"{% if profiles_all %} open{% endif %}><summary>Profili disponibili ({% if profiles_all %}{{ profiles.len() }}, tutte le architetture{% else %}{{ profiles.len() }} di {{ profiles_total }}, arch {{ profiles_arch }}{% endif %}, sola lettura)</summary>
+<details class="ops-profiles"{% if profiles_all %} open{% endif %}><summary>{{ crate::i18n::t("Profili disponibili") }} ({% if profiles_all %}{{ crate::i18n::tf("{0}, tutte le architetture", [&profiles.len()]) }}{% else %}{{ crate::i18n::tf("{0} di {1}, arch {2}", [&profiles.len(), &profiles_total, &profiles_arch]) }}{% endif %}, {{ crate::i18n::t("sola lettura") }})</summary>
 <table class="pkg">
-<thead><tr><th>Profilo</th><th>Arch</th><th>Stato</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Profilo") }}</th><th>Arch</th><th>{{ crate::i18n::t("Stato") }}</th></tr></thead>
 <tbody>
 {% for p in profiles %}
-<tr{% if p.active %} class="ops-profile-on" aria-current="true"{% endif %}><td class="mono">{{ p.name }}{% if p.active %} <strong>(attivo)</strong>{% endif %}</td><td class="mono">{{ p.arch }}</td><td class="muted">{{ p.status }}</td></tr>
+<tr{% if p.active %} class="ops-profile-on" aria-current="true"{% endif %}><td class="mono">{{ p.name }}{% if p.active %} <strong>{{ crate::i18n::t("(attivo)") }}</strong>{% endif %}</td><td class="mono">{{ p.arch }}</td><td class="muted">{{ p.status }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
-<p class="muted">{% if profiles_all %}<a href="/config?s=make-conf">solo arch {{ profiles_arch }}</a>{% else %}<a href="/config?s=make-conf&amp;all=1">mostra tutti ({{ profiles_total }})</a>{% endif %} · Da <span class="mono">profiles.desc</span>; il cambio di profilo si fa con <code class="mono">eselect profile set</code> in un terminale.</p>
+<p class="muted">{% if profiles_all %}<a href="/config?s=make-conf">{{ crate::i18n::tf("solo arch {0}", [&profiles_arch]) }}</a>{% else %}<a href="/config?s=make-conf&amp;all=1">{{ crate::i18n::tf("mostra tutti ({0})", [&profiles_total]) }}</a>{% endif %} · {{ crate::i18n::t("Da") }} <span class="mono">profiles.desc</span>{{ crate::i18n::t("; il cambio di profilo si fa con") }} <code class="mono">eselect profile set</code> {{ crate::i18n::t("in un terminale.") }}</p>
 </details>
 {% endif %}
 </div>
-<h3>Valori effettivi</h3>
+<h3>{{ crate::i18n::t("Valori effettivi") }}</h3>
 <div id="config-effective">{{ effective_html|safe }}</div>
-<h3>File</h3>
-<p class="muted">Variabili di <span class="mono">{{ make_conf_path }}</span>, in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti. Le righe <code class="mono">source</code> sono seguite (5 livelli) con i permessi di ponte; nei percorsi si espandono solo <code class="mono">$VAR</code> e <code class="mono">${VAR}</code> già assegnate, nulla viene eseguito.</p>
+<h3>{{ crate::i18n::t("File") }}</h3>
+<p class="muted">{{ crate::i18n::t("Variabili di") }} <span class="mono">{{ make_conf_path }}</span>{{ crate::i18n::t(", in sola lettura. I valori dei nomi che contengono PASSWORD, TOKEN, SECRET o KEY sono nascosti. Le righe") }} <code class="mono">source</code> {{ crate::i18n::t("sono seguite (5 livelli) con i permessi di ponte; nei percorsi si espandono solo") }} <code class="mono">$VAR</code> {{ crate::i18n::t("e") }} <code class="mono">${VAR}</code> {{ crate::i18n::t("già assegnate, nulla viene eseguito.") }}</p>
 {% for n in make_conf_notes %}<p class="muted ops-note mono">{{ n }}</p>
 {% endfor %}
 {% if make_conf_present %}
-{% if make_conf_is_dir %}<p class="muted">Il percorso è una directory: si leggono i file al suo interno.</p>{% endif %}
+{% if make_conf_is_dir %}<p class="muted">{{ crate::i18n::t("Il percorso è una directory: si leggono i file al suo interno.") }}</p>{% endif %}
 <div class="card">
 <table class="pkg">
-<thead><tr><th>Variabile</th><th>Valore</th><th>File</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Variabile") }}</th><th>{{ crate::i18n::t("Valore") }}</th><th>{{ crate::i18n::t("File") }}</th></tr></thead>
 <tbody>
-{% if make_conf_rows.is_empty() %}<tr><td colspan="3" class="muted">Nessuna variabile.</td></tr>{% endif %}
+{% if make_conf_rows.is_empty() %}<tr><td colspan="3" class="muted">{{ crate::i18n::t("Nessuna variabile.") }}</td></tr>{% endif %}
 {% for v in make_conf_rows %}
 <tr><td class="mono">{{ v.name }}</td><td class="mono{% if v.hidden %} muted{% endif %}">{{ v.value }}</td><td class="mono muted">{{ v.file }}</td></tr>
 {% endfor %}
@@ -189,7 +189,7 @@
 </table>
 </div>
 {% else %}
-<p class="ops-empty">file non presente: <span class="mono">{{ make_conf_path }}</span>.</p>
+<p class="ops-empty">{{ crate::i18n::t("file non presente:") }} <span class="mono">{{ make_conf_path }}</span>.</p>
 {% endif %}
 </section>
 {% endif %}
@@ -199,51 +199,51 @@
 <h2>News</h2>
 {% if news_available %}
 {% if news.is_empty() %}
-<p class="ops-empty">Nessuna news non letta.</p>
+<p class="ops-empty">{{ crate::i18n::t("Nessuna news non letta.") }}</p>
 {% else %}
 <div class="card">
 <ul class="ops-news">
 {% for n in news %}
-<li><strong>{{ n.title }}</strong> <span class="muted">{{ n.date }} · non letta · #{{ n.id }}</span></li>
+<li><strong>{{ n.title }}</strong> <span class="muted">{{ n.date }} · {{ crate::i18n::t("non letta") }} · #{{ n.id }}</span></li>
 {% endfor %}
 </ul>
 </div>
 <p>
-<button class="btn primary" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Segna come letta</button>
-<button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Segna tutte come lette</button>
-<span class="tg tg-soon">richiede portuale-agent</span>
+<button class="btn primary" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Segna come letta") }}</button>
+<button class="btn" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Segna tutte come lette") }}</button>
+<span class="tg tg-soon">{{ crate::i18n::t("richiede portuale-agent") }}</span>
 </p>
-<p class="muted">Per leggere il testo: <code class="mono">eselect news read</code> in un terminale.</p>
+<p class="muted">{{ crate::i18n::t("Per leggere il testo:") }} <code class="mono">eselect news read</code> {{ crate::i18n::t("in un terminale.") }}</p>
 {% endif %}
 {% else %}
-<p class="muted" role="status">News non disponibili: <code class="mono">eselect news</code> non è utilizzabile su questo host.</p>
+<p class="muted" role="status">{{ crate::i18n::t("News non disponibili:") }} <code class="mono">eselect news</code> {{ crate::i18n::t("non è utilizzabile su questo host.") }}</p>
 {% endif %}
 </section>
 {% endif %}
 
 {% if files_on %}
-<section class="plain" aria-label="File da aggiornare">
-<h2>File di configurazione da aggiornare</h2>
-<p class="muted">Un aggiornamento ha portato una nuova versione di un file che avevi modificato (CONFIG_PROTECT).</p>
+<section class="plain" aria-label="{{ crate::i18n::t("File da aggiornare") }}">
+<h2>{{ crate::i18n::t("File di configurazione da aggiornare") }}</h2>
+<p class="muted">{{ crate::i18n::t("Un aggiornamento ha portato una nuova versione di un file che avevi modificato (CONFIG_PROTECT).") }}</p>
 {% if cfg_files.is_empty() %}
-<p class="ops-empty">Nessun file da aggiornare.</p>
+<p class="ops-empty">{{ crate::i18n::t("Nessun file da aggiornare.") }}</p>
 {% endif %}
 {% for f in cfg_files %}
 <article class="card ops-cfg">
 <div class="ops-cfg-head"><span class="mono"><strong>{{ f.target }}</strong></span><span class="muted mono">{{ f.pending }}</span></div>
 {% if f.is_new %}
-<p class="muted">Nuovo file: non esiste ancora una versione tua da confrontare.</p>
+<p class="muted">{{ crate::i18n::t("Nuovo file: non esiste ancora una versione tua da confrontare.") }}</p>
 {% else %}
-<div class="mono ops-diff" role="group" aria-label="Differenze">
+<div class="mono ops-diff" role="group" aria-label="{{ crate::i18n::t("Differenze") }}">
 {% for l in f.diff %}<div class="ops-dl {{ l.cls }}">{{ l.text }}</div>{% endfor %}
-{% if f.diff.is_empty() %}<div class="ops-dl">Nessuna differenza (o diff non disponibile).</div>{% endif %}
+{% if f.diff.is_empty() %}<div class="ops-dl">{{ crate::i18n::t("Nessuna differenza (o diff non disponibile).") }}</div>{% endif %}
 </div>
 {% endif %}
 <div class="ops-actions">
-<button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Tieni il mio</button>
-<button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Usa il nuovo</button>
-<a class="btn" href="/shell">Unisci nel terminale (dispatch-conf)</a>
-<span class="tg tg-soon">richiede portuale-agent</span>
+<button class="btn" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Tieni il mio") }}</button>
+<button class="btn" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Usa il nuovo") }}</button>
+<a class="btn" href="/shell">{{ crate::i18n::t("Unisci nel terminale (dispatch-conf)") }}</a>
+<span class="tg tg-soon">{{ crate::i18n::t("richiede portuale-agent") }}</span>
 </div>
 </article>
 {% endfor %}

@@ -3,11 +3,11 @@
 {% block content %}
 <header class="page-head ops-head">
 <div>
-<h1>Aggiornamenti</h1>
-<p>Piano di <code class="mono">{{ plan_cmd }}</code> · l'elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola</p>
+<h1>{{ crate::i18n::t("Aggiornamenti") }}</h1>
+<p>{{ crate::i18n::t("Piano di") }} <code class="mono">{{ plan_cmd }}</code> · {{ crate::i18n::t("l'elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola") }}</p>
 </div>
 <div class="ops-actions">
-<form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">Sincronizza repository</button></form>
+<form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Sincronizza repository") }}</button></form>
 {% include "updates_apply.html" %}
 </div>
 </header>
@@ -15,9 +15,9 @@
 {% if news_known %}
 {% if news_count > 0 %}
 <div role="status" class="ops-banner">
-<strong>{{ news_count }} news non lette</strong>
-<span>Leggile prima di aggiornare: possono richiedere passi manuali.</span>
-<a href="/config?s=news">Leggi le news</a>
+<strong>{{ crate::i18n::tf("{0} news non lette", [&news_count]) }}</strong>
+<span>{{ crate::i18n::t("Leggile prima di aggiornare: possono richiedere passi manuali.") }}</span>
+<a href="/config?s=news">{{ crate::i18n::t("Leggi le news") }}</a>
 </div>
 {% endif %}
 {% endif %}
@@ -29,20 +29,20 @@
 <input type="hidden" name="opts" value="1" />
 <input type="hidden" name="target" value="world" />
 <fieldset>
-<legend>Opzioni</legend>
+<legend>{{ crate::i18n::t("Opzioni") }}</legend>
 <label class="ops-tog"><input type="checkbox" name="deep" value="on"{% if opts.deep %} checked{% endif %} /> --deep</label>
 <label class="ops-tog"><input type="checkbox" name="newuse" value="on"{% if opts.newuse %} checked{% endif %} /> --newuse</label>
 <label class="ops-tog"><input type="checkbox" name="with_bdeps" value="on"{% if opts.with_bdeps %} checked{% endif %} /> --with-bdeps</label>
-<label class="ops-tog"><input type="checkbox" name="usepkg" value="on"{% if opts.usepkg %} checked{% endif %} /> usa pacchetti binari</label>
+<label class="ops-tog"><input type="checkbox" name="usepkg" value="on"{% if opts.usepkg %} checked{% endif %} /> {{ crate::i18n::t("usa pacchetti binari") }}</label>
 <label class="ops-tog"><input type="checkbox" name="keep_going" value="on"{% if opts.keep_going %} checked{% endif %} /> --keep-going</label>
 <div class="ops-extra">
-<label for="extra">Argomenti extra</label>
-<input id="extra" name="extra" class="mono" value="{{ opts.extra }}" placeholder="es. --exclude dev-lang/rust --jobs 4" autocomplete="off" spellcheck="false"{% if arg_error.is_some() %} aria-invalid="true" aria-describedby="extra-error"{% endif %} />
+<label for="extra">{{ crate::i18n::t("Argomenti extra") }}</label>
+<input id="extra" name="extra" class="mono" value="{{ opts.extra }}" placeholder="{{ crate::i18n::t("es. --exclude dev-lang/rust --jobs 4") }}" autocomplete="off" spellcheck="false"{% if arg_error.is_some() %} aria-invalid="true" aria-describedby="extra-error"{% endif %} />
 </div>
-<button class="btn" type="submit" name="refresh" value="1" formmethod="get" formaction="/updates">Ricalcola</button>
+<button class="btn" type="submit" name="refresh" value="1" formmethod="get" formaction="/updates">{{ crate::i18n::t("Ricalcola") }}</button>
 </fieldset>
 {% if let Some(e) = arg_error %}
-<p id="extra-error" class="error ops-argerr" role="alert">Argomento {{ e.number }}: <mark class="mono">{{ e.token }}</mark> — {{ e.reason }}</p>
+<p id="extra-error" class="error ops-argerr" role="alert">{{ crate::i18n::tf("Argomento {0}:", [&e.number]) }} <mark class="mono">{{ e.token }}</mark> — {{ e.reason }}</p>
 {% endif %}
 </form>
 

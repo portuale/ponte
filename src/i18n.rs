@@ -154,7 +154,10 @@ mod tests {
 
     #[test]
     fn accept_language_picks_first_supported() {
-        assert_eq!(from_accept_language("en-GB,en;q=0.9,it;q=0.8"), Some(Lang::En));
+        assert_eq!(
+            from_accept_language("en-GB,en;q=0.9,it;q=0.8"),
+            Some(Lang::En)
+        );
         assert_eq!(from_accept_language("fr,it;q=0.5"), Some(Lang::It));
         assert_eq!(from_accept_language("fr,de"), None);
     }

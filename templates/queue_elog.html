@@ -1,5 +1,5 @@
 {% if groups.is_empty() %}
-<p class="muted" role="status">Nessun messaggio elog: li producono solo i job che girano sull'agent, quando un pacchetto ne scrive.</p>
+<p class="muted" role="status">{{ crate::i18n::t("Nessun messaggio elog: li producono solo i job che girano sull'agent, quando un pacchetto ne scrive.") }}</p>
 {% else %}
 {% for g in groups %}<section class="card lg-msg {{ g.worst_cls }}">
 <h2 class="mono">{{ g.cpv }}</h2>
@@ -7,5 +7,5 @@
 {% endfor %}
 </section>
 {% endfor %}
-{% if dropped > 0 %}<p class="muted" role="status">Altri {{ dropped }} messaggi non mostrati (se ne tengono al massimo {{ max }}).</p>{% endif %}
+{% if dropped > 0 %}<p class="muted" role="status">{{ crate::i18n::tf("Altri {0} messaggi non mostrati (se ne tengono al massimo {1}).", [&dropped, &max]) }}</p>{% endif %}
 {% endif %}

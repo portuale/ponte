@@ -65,6 +65,11 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/static/depgraph.js",
             get(|| async { asset(JS_TYPE, DEPGRAPH_JS) }),
         )
+        .route("/static/i18n.js", get(|| async { asset(JS_TYPE, I18N_JS) }))
+        .route(
+            "/static/i18n.json",
+            get(|| async { asset("application/json", crate::i18n::en_json()) }),
+        )
         .route(
             "/static/xterm.js",
             get(|| async { asset(JS_TYPE, XTERM_JS) }),
@@ -93,6 +98,7 @@ const SSE_JS: &str = include_str!("../static/htmx-ext-sse.js");
 const JS_TYPE: &str = "application/javascript";
 // App island script + xterm (loaded on `/shell` only); versions in README.
 const PONTE_JS: &str = include_str!("../static/ponte.js");
+const I18N_JS: &str = include_str!("../static/i18n.js");
 const CYTOSCAPE_JS: &str = include_str!("../static/cytoscape.min.js");
 const DEPGRAPH_JS: &str = include_str!("../static/depgraph.js");
 const XTERM_JS: &str = include_str!("../static/xterm.js");

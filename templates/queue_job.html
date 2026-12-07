@@ -1,39 +1,39 @@
 <header class="ops-jobhead card" id="job-head"{% if active %} hx-get="/fragments/queue-job?job={{ id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
 <div class="ops-jobhead-top">
 <div class="ops-jobhead-title">
-<span class="mono ops-jobcmd">{% for (tok, extra) in argv_parts %}{% if !loop.first %} {% endif %}{% if *extra %}<span class="ops-extra" title="argomento extra">{{ tok }}</span>{% else %}{{ tok }}{% endif %}{% endfor %}</span>
-{% if has_extra %}<span class="muted ops-extra-note">Le parti sottolineate vengono dal campo «Argomenti extra».</span>
+<span class="mono ops-jobcmd">{% for (tok, extra) in argv_parts %}{% if !loop.first %} {% endif %}{% if *extra %}<span class="ops-extra" title="{{ crate::i18n::t("argomento extra") }}">{{ tok }}</span>{% else %}{{ tok }}{% endif %}{% endfor %}</span>
+{% if has_extra %}<span class="muted ops-extra-note">{{ crate::i18n::t("Le parti sottolineate vengono dal campo «Argomenti extra».") }}</span>
 {% endif %}
-<span class="muted">job {{ short_id }} · {{ kind }} · creato {{ created }} · <span class="{{ status_cls }}">{{ status_label }}</span></span>
+<span class="muted">{{ crate::i18n::t("job") }} {{ short_id }} · {{ kind }} · {{ crate::i18n::t("creato") }} {{ created }} · <span class="{{ status_cls }}">{{ status_label }}</span></span>
 </div>
 <div class="ops-actions">
 {% if cancelling %}
-<span class="ops-st ops-st-warn" role="status">Annullamento in corso{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</span>
-<button class="btn danger" type="button" disabled aria-disabled="true">Annulla</button>
+<span class="ops-st ops-st-warn" role="status">{{ crate::i18n::t("Annullamento in corso") }}{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</span>
+<button class="btn danger" type="button" disabled aria-disabled="true">{{ crate::i18n::t("Annulla") }}</button>
 {% else if active %}
-<form method="post" action="/queue/{{ id }}/cancel" class="inline"><button class="btn danger" type="submit">Annulla</button></form>
+<form method="post" action="/queue/{{ id }}/cancel" class="inline"><button class="btn danger" type="submit">{{ crate::i18n::t("Annulla") }}</button></form>
 {% endif %}
 {% if can_retry %}
-<form method="post" action="/queue/{{ id }}/retry" class="inline"><button class="btn" type="submit">Ripeti</button></form>
+<form method="post" action="/queue/{{ id }}/retry" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Ripeti") }}</button></form>
 {% endif %}
-{% if attachable %}<a class="btn" href="/shell?job={{ id }}">Apri come terminale</a>{% else %}<button class="btn" type="button" disabled aria-disabled="true" title="disponibile per i job in corso sull'agent">Apri come terminale</button>{% endif %}
-<a class="btn" href="/queue/{{ id }}/log" download>Scarica log</a>
+{% if attachable %}<a class="btn" href="/shell?job={{ id }}">{{ crate::i18n::t("Apri come terminale") }}</a>{% else %}<button class="btn" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("disponibile per i job in corso sull'agent") }}">{{ crate::i18n::t("Apri come terminale") }}</button>{% endif %}
+<a class="btn" href="/queue/{{ id }}/log" download>{{ crate::i18n::t("Scarica log") }}</a>
 </div>
 </div>
 {% if cancelling %}
-<div role="status" class="ops-note ops-note-warn"><strong>Annullamento in corso{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</strong><span>Il processo termina quando il pacchetto in corso è completo.</span></div>
+<div role="status" class="ops-note ops-note-warn"><strong>{{ crate::i18n::t("Annullamento in corso") }}{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</strong><span>{{ crate::i18n::t("Il processo termina quando il pacchetto in corso è completo.") }}</span></div>
 {% endif %}
 {% if running %}
 <div class="ops-progress">
 {% if progress.has %}
-<div role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.pct }}" class="bar"><div style="width: {{ progress.pct }}%"></div></div>
+<div role="progressbar" aria-label="{{ crate::i18n::t("Avanzamento") }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.pct }}" class="bar"><div style="width: {{ progress.pct }}%"></div></div>
 <span class="muted mono">{{ progress.text }}</span>
 {% else %}
-<div role="progressbar" aria-label="Operazione in corso" class="bar indeterminate"><div></div></div>
+<div role="progressbar" aria-label="{{ crate::i18n::t("Operazione in corso") }}" class="bar indeterminate"><div></div></div>
 {% endif %}
 </div>
 {% if progress.question != "" %}
-<div role="group" aria-label="Domanda del job" class="ops-ask">
+<div role="group" aria-label="{{ crate::i18n::t("Domanda del job") }}" class="ops-ask">
 <strong>{{ progress.question }}</strong>
 {% for choice in progress.choices %}<form method="post" action="/queue/{{ id }}/answer" class="inline"><input type="hidden" name="text" value="{{ choice }}"><button class="btn{% if loop.first %} primary{% endif %}" type="submit">{{ choice }}</button></form>
 {% endfor %}
@@ -41,21 +41,21 @@
 {% endif %}
 {% endif %}
 {% if queued %}
-<p class="muted" role="status">In attesa: parte quando il job precedente termina (un job alla volta).</p>
+<p class="muted" role="status">{{ crate::i18n::t("In attesa: parte quando il job precedente termina (un job alla volta).") }}</p>
 {% endif %}
 {% if done %}
 <div role="status" class="ops-note ops-note-ok">
-<strong>Completato</strong><span>exit {{ exit_code }}</span>
-{% if config_link %}<a href="/config?s=files">Aggiorna configurazione</a>{% endif %}
+<strong>{{ crate::i18n::t("Completato") }}</strong><span>{{ crate::i18n::tf("exit {0}", [&exit_code]) }}</span>
+{% if config_link %}<a href="/config?s=files">{{ crate::i18n::t("Aggiorna configurazione") }}</a>{% endif %}
 </div>
 {% endif %}
 {% if failed %}
 <div role="alert" class="ops-note ops-note-ko">
-<strong>Fallito</strong>{% if error != "" %}<span class="mono">non avviato: {{ error }}</span>{% else %}<span>exit {{ exit_code }}</span>{% endif %}
-<button class="btn" type="button" disabled aria-disabled="true" title="richiede portuale-agent">Vai all'errore</button>
+<strong>{{ crate::i18n::t("Fallito") }}</strong>{% if error != "" %}<span class="mono">{{ crate::i18n::t("non avviato:") }} {{ error }}</span>{% else %}<span>{{ crate::i18n::tf("exit {0}", [&exit_code]) }}</span>{% endif %}
+<button class="btn" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Vai all'errore") }}</button>
 </div>
 {% endif %}
 {% if cancelled %}
-<div role="status" class="ops-note"><strong>Annullato</strong></div>
+<div role="status" class="ops-note"><strong>{{ crate::i18n::t("Annullato") }}</strong></div>
 {% endif %}
 </header>

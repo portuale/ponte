@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 // Ponte island shell: small same-origin ES module, no build step.
 // Custom elements: <ponte-log job="ID"> (incremental job log polling) and
 // <ponte-term job="ID"> (xterm on a job of the agent, over /ws/terminal/ID).
@@ -362,7 +364,7 @@ export class PonteTerm extends HTMLElement {
     this.#fit?.fit();
     this.#term = term;
     if (!job) {
-      term.writeln(this.dataset.unavailable ? "Nessun job collegato." : "");
+      term.writeln(this.dataset.unavailable ? t("Nessun job collegato.") : "");
       return;
     }
     this.#bindButtons();
@@ -398,7 +400,7 @@ export class PonteTerm extends HTMLElement {
       this.#closed = true;
       clearTimeout(this.#retry);
       this.#ws?.close();
-      this.#state("scollegato; il processo continua");
+      this.#state(t("scollegato; il processo continua"));
     });
   }
 
@@ -411,15 +413,15 @@ export class PonteTerm extends HTMLElement {
       const b = document.getElementById(id);
       if (b) b.disabled = true;
     }
-    this.#state("sola lettura: un'altra scheda controlla il terminale");
+    this.#state(t("sola lettura: un'altra scheda controlla il terminale"));
     const take = document.createElement("button");
     take.type = "button";
     take.className = "btn dark";
-    take.textContent = "Prendi il controllo";
+    take.textContent = t("Prendi il controllo");
     take.addEventListener("click", () => location.reload());
     const log = document.createElement("ponte-log");
     log.setAttribute("job", job);
-    log.setAttribute("aria-label", "Terminale in sola lettura");
+    log.setAttribute("aria-label", t("Terminale in sola lettura"));
     this.replaceChildren(take, log);
   }
 
@@ -442,7 +444,7 @@ export class PonteTerm extends HTMLElement {
     ws.binaryType = "arraybuffer";
     this.#ws = ws;
     let again = false;
-    this.#state("collegamento…");
+    this.#state(t("collegamento…"));
     ws.onmessage = (event) => {
       if (event.data instanceof ArrayBuffer) {
         this.#term.write(new Uint8Array(event.data));
@@ -462,12 +464,12 @@ export class PonteTerm extends HTMLElement {
         this.#term.focus();
       } else if (msg.end) {
         this.#closed = true;
-        this.#state(`il job è finito (${msg.end})`);
+        this.#state(t("il job è finito ({0})", msg.end));
       } else if (msg.warn) {
         this.#state(msg.warn);
       } else if (msg.error === "waiting") {
         again = true;
-        this.#state("in attesa che il job parta…");
+        this.#state(t("in attesa che il job parta…"));
       } else if (msg.error === "busy") {
         this.#closed = true;
         this.#readOnly(job);
@@ -479,7 +481,7 @@ export class PonteTerm extends HTMLElement {
     ws.onclose = () => {
       if (this.#closed || !this.isConnected) return;
       this.#retry = setTimeout(() => this.#connect(job), again ? 1000 : 3000);
-      if (!again) this.#state("connessione persa, riprovo…");
+      if (!again) this.#state(t("connessione persa, riprovo…"));
     };
   }
 }

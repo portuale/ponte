@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 // Dependency graph of the installed packages (backlog P49).
 //
 // Data: GET /api/v1/depgraph -> { nodes: [{cpv, cp, ver, slot, cluster, sets,
@@ -11,7 +13,10 @@ export const CLUSTER_LABEL = {
   system: "@system",
   profile: "@profile",
   world: "@world",
-  none: "senza set",
+  // A getter: the translation is looked up on each use, not at module load.
+  get none() {
+    return t("senza set");
+  },
 };
 const COLORS = { system: "#0f5c9a", profile: "#7b4fb8", world: "#c46a00", none: "#7a828f" };
 
@@ -148,7 +153,7 @@ export function buildScene(g, { expanded, pinned, hubLimit, limit = 150 }) {
     }
     const m = members(g, c, { hubLimit, limit, pinned });
     const hidden = m.hubs + m.rest;
-    const note = hidden > 0 ? ` · ${m.shown.length} di ${total}` : ` (${total})`;
+    const note = hidden > 0 ? t(" · {0} di {1}", m.shown.length, total) : ` (${total})`;
     nodes.push({ id: `c:${c}`, kind: "group", cluster: c, label: `${CLUSTER_LABEL[c]}${note}`, count: total });
     for (const i of m.shown) {
       shown.add(i);
@@ -217,9 +222,9 @@ export class PonteDepgraph extends HTMLElement {
   #byId = (id) => document.getElementById(id);
 
   connectedCallback() {
-    this.#status("caricamento del grafo…");
+    this.#status(t("caricamento del grafo…"));
     if (typeof globalThis.cytoscape !== "function") {
-      this.#status("libreria del grafo non disponibile");
+      this.#status(t("libreria del grafo non disponibile"));
       return;
     }
     fetch(this.getAttribute("src") ?? "/api/v1/depgraph", { headers: { accept: "application/json" } })
@@ -228,7 +233,7 @@ export class PonteDepgraph extends HTMLElement {
         return res.json();
       })
       .then((data) => this.#start(data))
-      .catch((e) => this.#status(`grafo non disponibile: ${e.message}`));
+      .catch((e) => this.#status(t("grafo non disponibile: {0}", e.message)));
   }
 
   disconnectedCallback() {
@@ -251,7 +256,7 @@ export class PonteDepgraph extends HTMLElement {
     const parts = CLUSTERS.filter((c) => (data.clusters[c] ?? 0) > 0).map(
       (c) => `${CLUSTER_LABEL[c]} ${data.clusters[c]}`,
     );
-    this.#status(`${total} pacchetti · ${data.edges.length} dipendenze · ${parts.join(" · ")}`);
+    this.#status(t("{0} pacchetti · {1} dipendenze · {2}", total, data.edges.length, parts.join(" · ")));
     this.#cy = globalThis.cytoscape({
       container: this,
       elements: [],
@@ -390,8 +395,8 @@ export class PonteDepgraph extends HTMLElement {
         list.append(li);
       }
       const more = this.#hits.size - found.length;
-      if (text.trim() && this.#hits.size === 0) list.append(el("li", { class: "muted" }, "nessun pacchetto trovato"));
-      else if (more > 0) list.append(el("li", { class: "muted small" }, `altri ${more} non elencati`));
+      if (text.trim() && this.#hits.size === 0) list.append(el("li", { class: "muted" }, t("nessun pacchetto trovato")));
+      else if (more > 0) list.append(el("li", { class: "muted small" }, t("altri {0} non elencati", more)));
     }
     this.#paint();
   }
@@ -602,8 +607,8 @@ export class PonteDepgraph extends HTMLElement {
     if (!box) return;
     const g = this.#g;
     box.replaceChildren(el("h2", {}, CLUSTER_LABEL[cluster]));
-    box.append(el("p", { class: "muted" }, `${g.clusters[cluster] ?? 0} pacchetti`));
-    const b = el("button", { type: "button", class: "btn" }, "Comprimi");
+    box.append(el("p", { class: "muted" }, t("{0} pacchetti", g.clusters[cluster] ?? 0)));
+    const b = el("button", { type: "button", class: "btn" }, t("Comprimi"));
     b.addEventListener("click", () => {
       this.#expanded.delete(cluster);
       for (const i of [...this.#pinned]) if (g.nodes[i].cluster === cluster) this.#pinned.delete(i);
@@ -617,7 +622,7 @@ export class PonteDepgraph extends HTMLElement {
     if (!box) return;
     if (idx === null) {
       box.replaceChildren(
-        el("p", { class: "muted" }, "Scegli un pacchetto per vedere cosa richiede, chi lo richiede e perché è installato."),
+        el("p", { class: "muted" }, t("Scegli un pacchetto per vedere cosa richiede, chi lo richiede e perché è installato.")),
       );
       return;
     }
@@ -625,19 +630,24 @@ export class PonteDepgraph extends HTMLElement {
     const node = g.nodes[idx];
     box.replaceChildren(el("h2", { class: "mono" }, node.cp));
     box.append(
-      el("p", { class: "muted" }, `${node.ver}${node.slot ? ` · slot ${node.slot}` : ""} · ${CLUSTER_LABEL[node.cluster]}`),
+      el("p", { class: "muted" }, `${node.ver}${node.slot ? t(" · slot {0}", node.slot) : ""} · ${CLUSTER_LABEL[node.cluster]}`),
     );
-    const link = el("a", { href: `/packages/${node.cp}` }, "Pagina del pacchetto");
+    const link = el("a", { href: `/packages/${node.cp}` }, t("Pagina del pacchetto"));
     box.append(el("p", {}, ""));
     box.lastChild.append(link);
     const why = el("p", {});
     if (path === null) {
-      why.textContent = "Nessun set lo richiede: è un candidato di depclean.";
+      why.textContent = t("Nessun set lo richiede: è un candidato di depclean.");
     } else if (path.length === 1) {
-      why.textContent = `Lo nomina direttamente: ${node.direct.map((s) => CLUSTER_LABEL[s]).join(", ")}.`;
+      why.textContent = t("Lo nomina direttamente: {0}.", node.direct.map((s) => CLUSTER_LABEL[s]).join(", "));
     } else {
       const root = g.nodes[path[path.length - 1]];
-      why.textContent = `Installato perché ${root.cp} (${root.direct.map((s) => CLUSTER_LABEL[s]).join(", ")}) lo richiede, in ${path.length - 1} passi: `;
+      why.textContent = t(
+        "Installato perché {0} ({1}) lo richiede, in {2} passi: ",
+        root.cp,
+        root.direct.map((s) => CLUSTER_LABEL[s]).join(", "),
+        path.length - 1,
+      );
       path
         .slice()
         .reverse()
@@ -646,10 +656,13 @@ export class PonteDepgraph extends HTMLElement {
           why.append(this.#nodeButton(p));
         });
     }
-    box.append(el("h3", {}, "Perché è installato"), why);
+    box.append(el("h3", {}, t("Perché è installato")), why);
     const { needs, needers } = neighbourhood(g, idx, 40);
-    box.append(this.#list(`Richiede (${g.out[idx].length})`, needs), this.#list(`Richiesto da (${g.inn[idx].length})`, needers));
-    const focus = el("button", { type: "button", class: "btn" }, this.#focus === null ? "Solo il vicinato" : "Torna al grafo");
+    box.append(
+      this.#list(t("Richiede ({0})", g.out[idx].length), needs),
+      this.#list(t("Richiesto da ({0})", g.inn[idx].length), needers),
+    );
+    const focus = el("button", { type: "button", class: "btn" }, this.#focus === null ? t("Solo il vicinato") : t("Torna al grafo"));
     focus.addEventListener("click", () => {
       this.#focus = this.#focus === null ? idx : null;
       this.#render(true);
@@ -672,7 +685,7 @@ export class PonteDepgraph extends HTMLElement {
       li.append(this.#nodeButton(i));
       ul.append(li);
     }
-    if (indices.length === 0) ul.append(el("li", { class: "muted" }, "nessuno"));
+    if (indices.length === 0) ul.append(el("li", { class: "muted" }, t("nessuno")));
     wrap.append(ul);
     return wrap;
   }

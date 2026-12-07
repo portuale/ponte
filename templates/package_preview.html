@@ -1,6 +1,6 @@
 {% if boxed %}
 {% if has_preview %}
-{% if preview.is_empty() %}<span class="mono small">niente da fare</span>{% endif %}
+{% if preview.is_empty() %}<span class="mono small">{{ crate::i18n::t("niente da fare") }}</span>{% endif %}
 {% for l in preview %}<span class="mono small">{{ l }}</span>{% endfor %}
 {% else %}
 <span class="muted small">{{ preview_error }}</span>
@@ -8,7 +8,7 @@
 {% else %}
 {% if has_preview %}
 {% if preview.is_empty() %}
-<p class="muted">Niente da fare: già soddisfatto.</p>
+<p class="muted">{{ crate::i18n::t("Niente da fare: già soddisfatto.") }}</p>
 {% else %}
 <pre class="mono preview">{% for l in preview %}{{ l }}
 {% endfor %}</pre>
@@ -16,6 +16,6 @@
 {% else if preview_error != "" %}
 <p class="muted">{{ preview_error }}</p>
 {% else %}
-<p class="muted">Anteprima non disponibile.</p>
+<p class="muted">{{ crate::i18n::t("Anteprima non disponibile.") }}</p>
 {% endif %}
 {% endif %}

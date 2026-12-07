@@ -1,15 +1,15 @@
 {% if available %}
-<p class="muted">Valori visti da Portage (<code class="mono">portageq envvar</code>), in sola lettura; i segreti sono nascosti.{% if has_tokens %} Nelle variabili incrementali i token <span class="tok-conf">in evidenza</span> vengono da make.conf, gli altri dal profilo o dall'ambiente; <span class="tok-off">-flag</span> è un <code class="mono">-flag</code> di make.conf assente dal valore effettivo (il profilo non lo aveva o lo ha già rimosso).{% endif %}</p>
+<p class="muted">{{ crate::i18n::t("Valori visti da Portage") }} (<code class="mono">portageq envvar</code>){{ crate::i18n::t(", in sola lettura; i segreti sono nascosti.") }}{% if has_tokens %} {{ crate::i18n::t("Nelle variabili incrementali i token") }} <span class="tok-conf">{{ crate::i18n::t("in evidenza") }}</span> {{ crate::i18n::t("vengono da make.conf, gli altri dal profilo o dall'ambiente;") }} <span class="tok-off">-flag</span> {{ crate::i18n::t("è un") }} <code class="mono">-flag</code> {{ crate::i18n::t("di make.conf assente dal valore effettivo (il profilo non lo aveva o lo ha già rimosso).") }}{% endif %}</p>
 <div class="card">
 <table class="pkg">
-<thead><tr><th>Variabile</th><th>Valore effettivo</th><th>Origine</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Variabile") }}</th><th>{{ crate::i18n::t("Valore effettivo") }}</th><th>{{ crate::i18n::t("Origine") }}</th></tr></thead>
 <tbody>
 {% for e in rows %}
-<tr><td class="mono">{{ e.name }}</td><td class="mono{% if e.hidden %} muted{% endif %}">{% if e.tokens.is_empty() %}{{ e.value }}{% else %}{% for t in e.tokens %}{% if t.inert %}<span class="tok-off" title="-flag di make.conf assente dal valore effettivo{% if !t.note.is_empty() %}: {{ t.note }}{% endif %}">{{ t.text }}</span>{% else if t.from_make_conf && !t.note.is_empty() %}<span class="tok-conf" title="{{ t.note }}">{{ t.text }}</span>{% else if t.from_make_conf %}<span class="tok-conf">{{ t.text }}</span>{% else %}<span>{{ t.text }}</span>{% endif %} {% endfor %}{% endif %}</td><td class="muted">{{ e.origin }}</td></tr>
+<tr><td class="mono">{{ e.name }}</td><td class="mono{% if e.hidden %} muted{% endif %}">{% if e.tokens.is_empty() %}{{ e.value }}{% else %}{% for t in e.tokens %}{% if t.inert %}<span class="tok-off" title="{{ crate::i18n::t("-flag di make.conf assente dal valore effettivo") }}{% if !t.note.is_empty() %}: {{ t.note }}{% endif %}">{{ t.text }}</span>{% else if t.from_make_conf && !t.note.is_empty() %}<span class="tok-conf" title="{{ t.note }}">{{ t.text }}</span>{% else if t.from_make_conf %}<span class="tok-conf">{{ t.text }}</span>{% else %}<span>{{ t.text }}</span>{% endif %} {% endfor %}{% endif %}</td><td class="muted">{{ e.origin }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
 </div>
 {% else %}
-<p class="muted" role="status">valori effettivi non disponibili.</p>
+<p class="muted" role="status">{{ crate::i18n::t("valori effettivi non disponibili.") }}</p>
 {% endif %}

@@ -1,9 +1,9 @@
 {% if rows.is_empty() %}
-<p class="muted" role="status">Nessun dato per pacchetto: li producono solo i job che girano sull'agent, dopo che portuale ha scritto il piano.</p>
+<p class="muted" role="status">{{ crate::i18n::t("Nessun dato per pacchetto: li producono solo i job che girano sull'agent, dopo che portuale ha scritto il piano.") }}</p>
 {% else %}
 <p class="muted" role="status">{{ summary }}</p>
-<table class="ops-table" aria-label="Pacchetti del job">
-<thead><tr><th>Pacchetto</th><th>Azione</th><th>Stato</th><th>Durata</th></tr></thead>
+<table class="ops-table" aria-label="{{ crate::i18n::t("Pacchetti del job") }}">
+<thead><tr><th>{{ crate::i18n::t("Pacchetto") }}</th><th>{{ crate::i18n::t("Azione") }}</th><th>{{ crate::i18n::t("Stato") }}</th><th>{{ crate::i18n::t("Durata") }}</th></tr></thead>
 <tbody>
 {% for r in rows %}<tr><td class="mono">{{ r.cpv }}</td><td>{{ r.outcome }}</td><td><span class="{{ r.state_cls }}">{{ r.state }}</span></td><td>{{ r.duration }}</td></tr>
 {% endfor %}

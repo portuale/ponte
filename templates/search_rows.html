@@ -1,9 +1,9 @@
 {% if q_empty %}
-<tr><td colspan="4">Digita per cercare (o premi Cerca).</td></tr>
+<tr><td colspan="4">{{ crate::i18n::t("Digita per cercare (o premi Cerca).") }}</td></tr>
 {% elif has_error %}
 <tr><td colspan="4" class="error">{{ error }}</td></tr>
 {% elif rows.is_empty() %}
-<tr><td colspan="4">Nessun risultato.</td></tr>
+<tr><td colspan="4">{{ crate::i18n::t("Nessun risultato.") }}</td></tr>
 {% else %}
 {% for row in rows %}
 <tr>
@@ -13,7 +13,7 @@
 <div class="muted small">{{ row.description }}</div></td>
 <td class="mono small">{{ row.versions }}</td>
 <td class="mono small">{{ row.installed }}</td>
-<td>{% if row.state == "upd" %}<span class="badge b-upd" title="{{ row.title }}">Aggiornabile</span>{% else if row.state == "inst" %}<span class="badge b-ok">Installato</span>{% endif %}</td>
+<td>{% if row.state == "upd" %}<span class="badge b-upd" title="{{ row.title }}">{{ crate::i18n::t("Aggiornabile") }}</span>{% else if row.state == "inst" %}<span class="badge b-ok">{{ crate::i18n::t("Installato") }}</span>{% endif %}</td>
 </tr>
 {% endfor %}
 {% endif %}

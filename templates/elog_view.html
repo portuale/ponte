@@ -2,11 +2,11 @@
 {% block content %}
 <header class="page-head">
 <h1 class="mono">{{ cpv }}</h1>
-<p>Messaggi elog del {{ date }}. <a href="/logs?s=elog">Tutti i messaggi</a></p>
+<p>{{ crate::i18n::tf("Messaggi elog del {0}.", [&date]) }} <a href="/logs?s=elog">{{ crate::i18n::t("Tutti i messaggi") }}</a></p>
 </header>
 {% for b in blocks %}<section class="card lg-msg {{ b.class() }}">
 {% if !b.level.is_empty() %}<h2><span class="badge lg {{ b.class() }}">{{ b.level }}:</span> <span class="mono">{{ b.phase }}</span></h2>{% endif %}
 <pre class="mono lg-body">{{ b.body }}</pre>
 </section>
-{% endfor %}{% if blocks.is_empty() %}<p class="muted">Il file elog è vuoto.</p>{% endif %}
+{% endfor %}{% if blocks.is_empty() %}<p class="muted">{{ crate::i18n::t("Il file elog è vuoto.") }}</p>{% endif %}
 {% endblock %}

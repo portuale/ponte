@@ -14,7 +14,7 @@
 </head>
 <body>
 <div class="layout">
-<nav class="sidebar" aria-label="Navigazione principale">
+<nav class="sidebar" aria-label="{{ crate::i18n::t("Navigazione principale") }}">
 <a class="brand" href="/">
 <svg width="30" height="29" viewBox="0 0 120 118" aria-hidden="true"><path fill="#F2F8FD" fill-rule="evenodd" d="M10 98L10 62Q60 26 110 62L110 98L94 98A34.64 34.64 0 0 0 26 98ZM33 62V57A3 3 0 0 1 39 57V62ZM45 62V57A3 3 0 0 1 51 57V62ZM57 62V57A3 3 0 0 1 63 57V62ZM69 62V57A3 3 0 0 1 75 57V62ZM81 62V57A3 3 0 0 1 87 57V62Z"></path><path fill="none" stroke="#7CC3F0" stroke-width="3.5" stroke-linecap="round" d="M14 106q7-4 14 0t14 0t14 0t14 0t14 0t14 0t14 0M22 113q7-4 14 0t14 0t14 0t14 0t14 0t14 0"></path></svg>
 <span class="brand-text"><span class="brand-name">ponte</span><span class="brand-host">localhost</span></span>
@@ -24,30 +24,30 @@
 {{ crate::i18n::t("Scopri") }}</a>
 <a href="/installed" class="nav{% if active == "installed" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"></path><path d="M4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
-Installati</a>
+{{ crate::i18n::t("Installati") }}</a>
 <a href="/updates" class="nav{% if active == "updates" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"></path><path d="M20 4v5h-5"></path></svg>
-Aggiornamenti</a>
+{{ crate::i18n::t("Aggiornamenti") }}</a>
 <a href="/queue" class="nav{% if active == "queue" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
-Coda</a>
+{{ crate::i18n::t("Coda") }}</a>
 <a href="/config" class="nav{% if active == "config" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
-Configurazione</a>
+{{ crate::i18n::t("Configurazione") }}</a>
 <a href="/tools" class="nav{% if active == "tools" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0 5 5L13 18l-3 3-4-4 3-3 6.5-6.5z"></path><path d="M6 17l1 1"></path></svg>
-Strumenti</a>
+{{ crate::i18n::t("Strumenti") }}</a>
 <a href="/logs" class="nav{% if active == "logs" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h6"></path></svg>
-Log</a>
+{{ crate::i18n::t("Log") }}</a>
 <a href="/shell" class="nav{% if active == "shell" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3M12 15h5"></path></svg>
-Terminale</a>
-<div class="sidebar-status" aria-label="Stato">
+{{ crate::i18n::t("Terminale") }}</a>
+<div class="sidebar-status" aria-label="{{ crate::i18n::t("Stato") }}">
 <div class="sidebar-status-live" hx-get="/fragments/sidebar-status" hx-trigger="load, every 30s" hx-swap="innerHTML">
 <div class="status-line"><span class="dot dot-off" aria-hidden="true"></span><span>portuale-agent: …</span></div>
 <span>eix: …</span>
-<span>ultimo sync: …</span>
+<span>{{ crate::i18n::t("ultimo sync: …") }}</span>
 </div>
 </div>
 </nav>
@@ -55,9 +55,9 @@ Terminale</a>
 <main class="content">
 {% block content %}{% endblock %}
 </main>
-<section id="queue-dock" class="queue-dock" aria-label="Coda operazioni"
+<section id="queue-dock" class="queue-dock" aria-label="{{ crate::i18n::t("Coda operazioni") }}"
          hx-get="/fragments/queue-dock" hx-trigger="load, every 3s" hx-swap="innerHTML">
-<span class="muted">Coda operazioni…</span>
+<span class="muted">{{ crate::i18n::t("Coda operazioni…") }}</span>
 </section>
 </div>
 </div>

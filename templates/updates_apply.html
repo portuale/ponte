@@ -2,28 +2,28 @@
 {% if plan.has_plan %}
 {% if !plan.conflicts.is_empty() %}
 <div class="ops-conflicts" role="alert">
-<strong>{{ plan.conflicts.len() }} conflitti di slot nel piano.</strong>
-<span>{% if plan.aborted == "" %}Il resolver ha trovato comunque un piano completo: l'aggiornamento può partire.{% else %}Il resolver non ha trovato un piano: le righe sotto sono parziali.{% endif %}</span>
+<strong>{{ crate::i18n::tf("{0} conflitti di slot nel piano.", [&plan.conflicts.len()]) }}</strong>
+<span>{% if plan.aborted == "" %}{{ crate::i18n::t("Il resolver ha trovato comunque un piano completo: l'aggiornamento può partire.") }}{% else %}{{ crate::i18n::t("Il resolver non ha trovato un piano: le righe sotto sono parziali.") }}{% endif %}</span>
 <details>
-<summary>Mostra i conflitti</summary>
+<summary>{{ crate::i18n::t("Mostra i conflitti") }}</summary>
 <ul>
-{% for c in plan.conflicts %}<li><span class="mono">{{ c.cp }}:{{ c.slot }}</span> risolto a <span class="mono">{{ c.version }}</span> · atomo in conflitto <span class="mono">{{ c.atom }}</span></li>
+{% for c in plan.conflicts %}<li><span class="mono">{{ c.cp }}:{{ c.slot }}</span> {{ crate::i18n::t("risolto a") }} <span class="mono">{{ c.version }}</span> · {{ crate::i18n::t("atomo in conflitto") }} <span class="mono">{{ c.atom }}</span></li>
 {% endfor %}</ul>
 </details>
 </div>
 {% endif %}
 {% if plan.aborted != "" %}
 <div class="ops-conflicts" role="alert">
-<strong>Nessun piano utilizzabile.</strong>
-<span>Il resolver si è fermato: {{ plan.aborted }}. Le righe sotto sono parziali.</span>
+<strong>{{ crate::i18n::t("Nessun piano utilizzabile.") }}</strong>
+<span>{{ crate::i18n::t("Il resolver si è fermato:") }} {{ plan.aborted }}. {{ crate::i18n::t("Le righe sotto sono parziali.") }}</span>
 </div>
-<button class="btn primary" type="submit" form="updates-opts" disabled title="Il resolver non ha trovato un piano">Aggiorna tutto</button>
+<button class="btn primary" type="submit" form="updates-opts" disabled title="{{ crate::i18n::t("Il resolver non ha trovato un piano") }}">{{ crate::i18n::t("Aggiorna tutto") }}</button>
 {% else if plan.stale %}
-<button class="btn primary" type="submit" form="updates-opts" disabled title="Elenco obsoleto: attendi il ricalcolo">Aggiorna tutto ({{ plan.summary.total }})</button>
+<button class="btn primary" type="submit" form="updates-opts" disabled title="{{ crate::i18n::t("Elenco obsoleto: attendi il ricalcolo") }}">{{ crate::i18n::tf("Aggiorna tutto ({0})", [&plan.summary.total]) }}</button>
 {% else %}
-<button class="btn primary" type="submit" form="updates-opts">Aggiorna tutto ({{ plan.summary.total }})</button>
+<button class="btn primary" type="submit" form="updates-opts">{{ crate::i18n::tf("Aggiorna tutto ({0})", [&plan.summary.total]) }}</button>
 {% endif %}
 {% else %}
-<button class="btn primary" type="submit" form="updates-opts" disabled>Aggiorna tutto</button>
+<button class="btn primary" type="submit" form="updates-opts" disabled>{{ crate::i18n::t("Aggiorna tutto") }}</button>
 {% endif %}
 </div>

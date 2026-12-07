@@ -1,6 +1,6 @@
 <div class="ops-group">
-<h2>Attivo</h2>
-{% if active.is_empty() %}<p class="muted">Nessun job in esecuzione.</p>{% endif %}
+<h2>{{ crate::i18n::t("Attivo") }}</h2>
+{% if active.is_empty() %}<p class="muted">{{ crate::i18n::t("Nessun job in esecuzione.") }}</p>{% endif %}
 {% for j in active %}
 <a class="ops-job{% if j.selected %} on{% endif %}" href="/queue?job={{ j.id }}">
 <span class="mono ops-job-label">{{ j.label }}</span>
@@ -9,8 +9,8 @@
 {% endfor %}
 </div>
 <div class="ops-group">
-<h2>In coda (uno alla volta)</h2>
-{% if queued.is_empty() %}<p class="muted">Nessun job in attesa.</p>{% endif %}
+<h2>{{ crate::i18n::t("In coda (uno alla volta)") }}</h2>
+{% if queued.is_empty() %}<p class="muted">{{ crate::i18n::t("Nessun job in attesa.") }}</p>{% endif %}
 {% for j in queued %}
 <a class="ops-job{% if j.selected %} on{% endif %}" href="/queue?job={{ j.id }}">
 <span class="mono ops-job-label">{{ j.label }}</span>
@@ -19,8 +19,8 @@
 {% endfor %}
 </div>
 <div class="ops-group">
-<h2>Storico</h2>
-{% if history.is_empty() %}<p class="muted">Ancora nessun job concluso.</p>{% endif %}
+<h2>{{ crate::i18n::t("Storico") }}</h2>
+{% if history.is_empty() %}<p class="muted">{{ crate::i18n::t("Ancora nessun job concluso.") }}</p>{% endif %}
 {% for j in history %}
 <a class="ops-job{% if j.selected %} on{% endif %}" href="/queue?job={{ j.id }}">
 <span class="mono ops-job-label">{{ j.label }}</span>

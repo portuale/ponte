@@ -3,27 +3,27 @@
 {% block content %}
 <header class="page-head head-row">
 <div>
-<h1>Scopri</h1>
-<p>Ricerca sull'indice eix</p>
+<h1>{{ crate::i18n::t("Scopri") }}</h1>
+<p>{{ crate::i18n::t("Ricerca sull'indice eix") }}</p>
 </div>
-<button class="btn" type="button" disabled title="richiede portuale-agent">Aggiorna indice (eix-update) · richiede portuale-agent</button>
+<button class="btn" type="button" disabled title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Aggiorna indice (eix-update) · richiede portuale-agent") }}</button>
 </header>
 <form method="get" action="/discover" class="searchbar"
       hx-get="/fragments/search-rows" hx-target="#results" hx-swap="innerHTML">
-<label for="q" class="sr-only">Cerca pacchetti</label>
-<input id="q" name="q" type="search" value="{{ q }}" placeholder="nome, categoria/nome o descrizione" />
-<label class="inline"><input type="checkbox" name="installed_only" value="true" /> solo installati</label>
-<button type="submit">Cerca</button>
+<label for="q" class="sr-only">{{ crate::i18n::t("Cerca pacchetti") }}</label>
+<input id="q" name="q" type="search" value="{{ q }}" placeholder="{{ crate::i18n::t("nome, categoria/nome o descrizione") }}" />
+<label class="inline"><input type="checkbox" name="installed_only" value="true" /> {{ crate::i18n::t("solo installati") }}</label>
+<button type="submit">{{ crate::i18n::t("Cerca") }}</button>
 </form>
 <div class="split">
-<section class="card flush" aria-label="Risultati">
+<section class="card flush" aria-label="{{ crate::i18n::t("Risultati") }}">
 <table class="pkg flat">
-<thead><tr><th>Pacchetto</th><th>Disponibile</th><th>Installato</th><th>Stato</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Pacchetto") }}</th><th>{{ crate::i18n::t("Disponibile") }}</th><th>{{ crate::i18n::t("Installato") }}</th><th>{{ crate::i18n::t("Stato") }}</th></tr></thead>
 <tbody id="results">
 {{ rows|safe }}
 </tbody>
 </table>
 </section>
-<aside id="detail" aria-label="Pacchetto selezionato"><p class="muted">Seleziona un pacchetto per vedere dettagli e anteprima.</p></aside>
+<aside id="detail" aria-label="{{ crate::i18n::t("Pacchetto selezionato") }}"><p class="muted">{{ crate::i18n::t("Seleziona un pacchetto per vedere dettagli e anteprima.") }}</p></aside>
 </div>
 {% endblock %}

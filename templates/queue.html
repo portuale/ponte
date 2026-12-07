@@ -1,24 +1,24 @@
 {% extends "shell.html" %}
 {% block content %}
 <div class="ops-queue">
-<aside aria-label="Job" class="ops-queue-side">
-<h1>Coda</h1>
+<aside aria-label="{{ crate::i18n::t("Job") }}" class="ops-queue-side">
+<h1>{{ crate::i18n::t("Coda") }}</h1>
 <div id="queue-list" hx-get="/fragments/queue-list?job={{ id }}" hx-trigger="every 3s" hx-swap="innerHTML">
 {{ list_html|safe }}
 </div>
 </aside>
-<section id="job" aria-label="Dettaglio job" class="ops-queue-main">
+<section id="job" aria-label="{{ crate::i18n::t("Dettaglio job") }}" class="ops-queue-main">
 {% if missing != "" %}
-<p class="error" role="alert">Job non trovato: <code>{{ missing }}</code>.</p>
+<p class="error" role="alert">{{ crate::i18n::t("Job non trovato:") }} <code>{{ missing }}</code>.</p>
 {% endif %}
 {% if id == "" %}
-<p class="muted">Nessun job selezionato. Le operazioni avviate dalle altre pagine compaiono qui.</p>
+<p class="muted">{{ crate::i18n::t("Nessun job selezionato. Le operazioni avviate dalle altre pagine compaiono qui.") }}</p>
 {% else %}
 {{ job_html|safe }}
-<div role="tablist" aria-label="Viste del job" class="ops-tabs">
-<a class="ops-tab{% if tab == "log" %} on{% endif %}" role="tab" aria-selected="{% if tab == "log" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}">Log</a>
-<a class="ops-tab{% if tab == "packages" %} on{% endif %}" role="tab" aria-selected="{% if tab == "packages" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}&amp;tab=packages">Pacchetti</a>
-<a class="ops-tab{% if tab == "elog" %} on{% endif %}" role="tab" aria-selected="{% if tab == "elog" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}&amp;tab=elog">Messaggi elog</a>
+<div role="tablist" aria-label="{{ crate::i18n::t("Viste del job") }}" class="ops-tabs">
+<a class="ops-tab{% if tab == "log" %} on{% endif %}" role="tab" aria-selected="{% if tab == "log" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}">{{ crate::i18n::t("Log") }}</a>
+<a class="ops-tab{% if tab == "packages" %} on{% endif %}" role="tab" aria-selected="{% if tab == "packages" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}&amp;tab=packages">{{ crate::i18n::t("Pacchetti") }}</a>
+<a class="ops-tab{% if tab == "elog" %} on{% endif %}" role="tab" aria-selected="{% if tab == "elog" %}true{% else %}false{% endif %}" href="/queue?job={{ id }}&amp;tab=elog">{{ crate::i18n::t("Messaggi elog") }}</a>
 </div>
 {% if tab == "packages" %}
 <div id="job-tab" role="tabpanel"{% if live %} hx-get="/fragments/queue-packages?job={{ id }}" hx-trigger="every 2s" hx-swap="innerHTML"{% endif %}>
@@ -29,8 +29,8 @@
 {{ tab_html|safe }}
 </div>
 {% else %}
-<ponte-log job="{{ id }}" aria-label="Output del job"></ponte-log>
-<noscript><p><a href="/queue/{{ id }}/log">Apri il log completo</a> (senza JavaScript il log live non si aggiorna).</p></noscript>
+<ponte-log job="{{ id }}" aria-label="{{ crate::i18n::t("Output del job") }}"></ponte-log>
+<noscript><p><a href="/queue/{{ id }}/log">{{ crate::i18n::t("Apri il log completo") }}</a> ({{ crate::i18n::t("senza JavaScript il log live non si aggiorna") }}).</p></noscript>
 {% endif %}
 {% endif %}
 </section>

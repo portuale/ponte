@@ -2,7 +2,7 @@
 {% block content %}
 <header class="page-head">
 <h1>{{ tool_title }}</h1>
-<p>{{ desc }} <a href="/tools">Tutti gli strumenti</a></p>
+<p>{{ desc }} <a href="/tools">{{ crate::i18n::t("Tutti gli strumenti") }}</a></p>
 </header>
 
 <section class="card">
@@ -13,16 +13,16 @@
 <input type="hidden" name="run" value="1" />
 {% endif %}
 {% if !flags.is_empty() %}
-<label for="tf-flag">Opzione</label>
+<label for="tf-flag">{{ crate::i18n::t("Opzione") }}</label>
 <select id="tf-flag" name="flag" class="mono">
-{% for f in flags %}<option value="{{ f.long }}"{% if flag.as_str() == f.long %} selected{% endif %}>{% if f.long.is_empty() %}(nessuna){% else %}{{ f.long }}{% endif %} — {{ f.desc }}</option>
+{% for f in flags %}<option value="{{ f.long }}"{% if flag.as_str() == f.long %} selected{% endif %}>{% if f.long.is_empty() %}{{ crate::i18n::t("(nessuna)") }}{% else %}{{ f.long }}{% endif %} — {{ f.desc }}</option>
 {% endfor %}</select>
 {% endif %}
 {% if takes_arg %}
-<label for="tf-arg">{% if is_path %}Percorso assoluto{% else %}Pacchetto (categoria/nome){% endif %}</label>
+<label for="tf-arg">{% if is_path %}{{ crate::i18n::t("Percorso assoluto") }}{% else %}{{ crate::i18n::t("Pacchetto (categoria/nome)") }}{% endif %}</label>
 <input id="tf-arg" class="mono" name="arg" value="{{ arg }}"{% if arg_required %} required{% endif %} placeholder="{% if is_path %}/usr/bin/ssh{% else %}app-shells/bash{% endif %}" />
 {% endif %}
-<button class="btn primary" type="submit">{% if long %}Esegui come job{% else %}Esegui{% endif %}</button>
+<button class="btn primary" type="submit">{% if long %}{{ crate::i18n::t("Esegui come job") }}{% else %}{{ crate::i18n::t("Esegui") }}{% endif %}</button>
 </form>
 </section>
 
@@ -31,10 +31,10 @@
 {% when None %}{% endmatch %}
 
 {% match result %}{% when Some with (r) %}
-<section class="card" aria-label="Risultato">
-<p class="mono tool-cmd">$ {{ r.command }} <span class="muted">(uscita {{ r.exit }})</span></p>
+<section class="card" aria-label="{{ crate::i18n::t("Risultato") }}">
+<p class="mono tool-cmd">$ {{ r.command }} <span class="muted">{{ crate::i18n::tf("(uscita {0})", [&r.exit]) }}</span></p>
 <pre class="mono tool-out">{{ r.stdout }}</pre>
-{% if r.truncated %}<p class="muted">Output troncato per la visualizzazione (limite 256 KB).</p>{% endif %}
+{% if r.truncated %}<p class="muted">{{ crate::i18n::t("Output troncato per la visualizzazione (limite 256 KB).") }}</p>{% endif %}
 </section>
 {% when None %}{% endmatch %}
 {% endblock %}

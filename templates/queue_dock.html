@@ -1,14 +1,14 @@
 <div class="dock-job">
 {% if running %}
 <svg class="spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
-{% if cancelling %}<strong class="ops-st ops-st-warn" title="Il processo termina quando il pacchetto in corso è completo.">Annullamento in corso{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</strong>{% else %}<strong>In esecuzione</strong>{% endif %}
+{% if cancelling %}<strong class="ops-st ops-st-warn" title="{{ crate::i18n::t("Il processo termina quando il pacchetto in corso è completo.") }}">{{ crate::i18n::t("Annullamento in corso") }}{% if cancel_since != "" %} ({{ cancel_since }}){% endif %}</strong>{% else %}<strong>{{ crate::i18n::t("In esecuzione") }}</strong>{% endif %}
 <code class="dock-argv">{{ argv }}</code>
 {% else %}
-<strong>Nessuna operazione in corso</strong>
+<strong>{{ crate::i18n::t("Nessuna operazione in corso") }}</strong>
 {% endif %}
 </div>
 <div class="dock-progress">
-{% if running %}{% if progress.has %}<div role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.pct }}" class="bar" title="{{ progress.text }}"><div style="width: {{ progress.pct }}%"></div></div>{% else %}<div role="progressbar" aria-label="Avanzamento" class="bar indeterminate"><div></div></div>{% endif %}{% endif %}
+{% if running %}{% if progress.has %}<div role="progressbar" aria-label="{{ crate::i18n::t("Avanzamento") }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.pct }}" class="bar" title="{{ progress.text }}"><div style="width: {{ progress.pct }}%"></div></div>{% else %}<div role="progressbar" aria-label="{{ crate::i18n::t("Avanzamento") }}" class="bar indeterminate"><div></div></div>{% endif %}{% endif %}
 </div>
-<span class="dock-queued">{{ queued }} in coda</span>
-<a class="dock-open" href="/queue">Apri coda</a>
+<span class="dock-queued">{{ crate::i18n::tf("{0} in coda", [&queued]) }}</span>
+<a class="dock-open" href="/queue">{{ crate::i18n::t("Apri coda") }}</a>

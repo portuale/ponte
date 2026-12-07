@@ -4,27 +4,27 @@
 <input type="hidden" name="exclude" form="updates-opts" value="{{ plan.exclude.join(" ") }}" />
 {% if !plan.exclude.is_empty() %}
 <div class="ops-excluded" role="status">
-<strong>Il piano esclude {{ plan.exclude.len() }} {% if plan.exclude.len() == 1 %}pacchetto{% else %}pacchetti{% endif %}</strong> (<code class="mono">--exclude</code>):
+<strong>{% if plan.exclude.len() == 1 %}{{ crate::i18n::tf("Il piano esclude {0} pacchetto", [&plan.exclude.len()]) }}{% else %}{{ crate::i18n::tf("Il piano esclude {0} pacchetti", [&plan.exclude.len()]) }}{% endif %}</strong> (<code class="mono">--exclude</code>):
 <ul>
-{% for a in plan.exclude %}<li><span class="mono">{{ a }}</span> <button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="remove_exclude" value="{{ a }}" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"remove_exclude": "{{ a }}"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="Riammetti {{ a }}">Riammetti</button></li>
+{% for a in plan.exclude %}<li><span class="mono">{{ a }}</span> <button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="remove_exclude" value="{{ a }}" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"remove_exclude": "{{ a }}"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="{{ crate::i18n::tf("Riammetti {0}", [&a]) }}">{{ crate::i18n::t("Riammetti") }}</button></li>
 {% endfor %}</ul>
 </div>
 {% endif %}
-<div class="ops-tiles" aria-label="Riepilogo del piano">
-<div class="ops-tile"><b>{{ plan.summary.upgrades }}</b><span>aggiornamenti</span></div>
-<div class="ops-tile"><b>{{ plan.summary.news }}</b><span>nuovi pacchetti</span></div>
-<div class="ops-tile"><b>{{ plan.summary.new_slots }}</b><span>nuovo slot</span></div>
-<div class="ops-tile"><b>{{ plan.summary.rebuilds }}</b><span>ricompilazioni (USE cambiate)</span></div>
-<div class="ops-tile"><b>{{ plan.summary.binaries }}</b><span>da binario</span></div>
+<div class="ops-tiles" aria-label="{{ crate::i18n::t("Riepilogo del piano") }}">
+<div class="ops-tile"><b>{{ plan.summary.upgrades }}</b><span>{{ crate::i18n::t("aggiornamenti") }}</span></div>
+<div class="ops-tile"><b>{{ plan.summary.news }}</b><span>{{ crate::i18n::t("nuovi pacchetti") }}</span></div>
+<div class="ops-tile"><b>{{ plan.summary.new_slots }}</b><span>{{ crate::i18n::t("nuovo slot") }}</span></div>
+<div class="ops-tile"><b>{{ plan.summary.rebuilds }}</b><span>{{ crate::i18n::t("ricompilazioni (USE cambiate)") }}</span></div>
+<div class="ops-tile"><b>{{ plan.summary.binaries }}</b><span>{{ crate::i18n::t("da binario") }}</span></div>
 </div>
 
-<section class="ops-plan" aria-label="Piano di aggiornamento">
+<section class="ops-plan" aria-label="{{ crate::i18n::t("Piano di aggiornamento") }}">
 {% if plan.has_plan %}
 {% if plan.rows.is_empty() %}
-<p class="ops-empty">Sistema aggiornato: nessun merge da fare.</p>
+<p class="ops-empty">{{ crate::i18n::t("Sistema aggiornato: nessun merge da fare.") }}</p>
 {% else %}
 <table class="pkg ops-tbl">
-<thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th><th><span class="sr-only">Escludi</span></th></tr></thead>
+<thead><tr><th>#</th><th>{{ crate::i18n::t("Tipo") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th><th>{{ crate::i18n::t("Da") }}</th><th>{{ crate::i18n::t("A") }}</th><th>USE</th><th>{{ crate::i18n::t("Perché") }}</th><th><span class="sr-only">{{ crate::i18n::t("Escludi") }}</span></th></tr></thead>
 <tbody>
 {% for r in plan.rows %}
 <tr>
@@ -35,7 +35,7 @@
 <td class="mono">{{ r.to }}</td>
 <td class="mono"><span class="ops-useadd">{{ r.use_add }}</span> <span class="ops-usedel">{{ r.use_del }}</span></td>
 <td class="ops-why">{{ r.why }}</td>
-<td><button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="add_exclude" value="{{ r.cp }}" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"add_exclude": "{{ r.cp }}"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="Escludi {{ r.cp }} dal piano">Escludi</button></td>
+<td><button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="add_exclude" value="{{ r.cp }}" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"add_exclude": "{{ r.cp }}"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="{{ crate::i18n::tf("Escludi {0} dal piano", [&r.cp]) }}">{{ crate::i18n::t("Escludi") }}</button></td>
 </tr>
 {% endfor %}
 </tbody>
@@ -45,5 +45,5 @@
 <p class="{% if plan.pending %}muted{% else %}error{% endif %} ops-empty">{{ plan.plan_error }}</p>
 {% endif %}
 </section>
-<p class="muted ops-legend">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Il progresso per pacchetto durante l'esecuzione richiede portuale-agent.</p>
+<p class="muted ops-legend">{{ crate::i18n::t("Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Il progresso per pacchetto durante l'esecuzione richiede portuale-agent.") }}</p>
 </div>

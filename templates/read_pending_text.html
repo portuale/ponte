@@ -1,1 +1,1 @@
-Calcolo in corso…{% if progress != "" %} {{ progress }}{% endif %}{% if stderr_line != "" %} · <span class="muted ops-stderr mono">{{ stderr_line }}</span>{% endif %}<noscript> <a href="">Ricarica</a></noscript>
+{{ crate::i18n::t("Calcolo in corso…") }}{% if progress != "" %} {{ progress }}{% endif %}{% if stderr_line != "" %} · <span class="muted ops-stderr mono">{{ stderr_line }}</span>{% endif %}<noscript> <a href="">{{ crate::i18n::t("Ricarica") }}</a></noscript>

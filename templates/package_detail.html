@@ -7,13 +7,13 @@
 <p>{{ description }}</p>
 {% endif %}
 <dl class="facts">
-<div><dt>Installato</dt><dd class="mono">{{ installed }}{% if upgrade_title != "" %} <span class="badge b-upd" title="{{ upgrade_title }}">Aggiornabile</span>{% endif %}</dd></div>
-<div><dt>Migliore disponibile</dt><dd class="mono">{{ best }}</dd></div>
-<div><dt>Nel world</dt><dd>{% if in_world %}sì{% else %}no{% endif %}</dd></div>
+<div><dt>{{ crate::i18n::t("Installato") }}</dt><dd class="mono">{{ installed }}{% if upgrade_title != "" %} <span class="badge b-upd" title="{{ upgrade_title }}">{{ crate::i18n::t("Aggiornabile") }}</span>{% endif %}</dd></div>
+<div><dt>{{ crate::i18n::t("Migliore disponibile") }}</dt><dd class="mono">{{ best }}</dd></div>
+<div><dt>{{ crate::i18n::t("Nel world") }}</dt><dd>{% if in_world %}{{ crate::i18n::t("sì") }}{% else %}{{ crate::i18n::t("no") }}{% endif %}</dd></div>
 </dl>
-<p class="muted small">Versioni: {{ versions }}</p>
+<p class="muted small">{{ crate::i18n::tf("Versioni: {0}", [&versions]) }}</p>
 <div class="cmdbox">
-<span class="muted small">Anteprima (emerge --pretend, senza root)</span>
+<span class="muted small">{{ crate::i18n::t("Anteprima (emerge --pretend, senza root)") }}</span>
 {{ preview_html|safe }}
 </div>
 {% endif %}
@@ -22,13 +22,13 @@
       hx-post="/api/v1/operations/install" hx-swap="none">
 <input type="hidden" name="atom" value="{{ cp }}" />
 <label class="inline"><input type="checkbox" name="usepkg" value="true" /> binpkg</label>
-<button class="btn primary" type="submit">{% if upgrade_title != "" %}Aggiorna{% else if is_installed %}Reinstalla{% else %}Installa{% endif %}</button>
+<button class="btn primary" type="submit">{% if upgrade_title != "" %}{{ crate::i18n::t("Aggiorna") }}{% else if is_installed %}{{ crate::i18n::t("Reinstalla") }}{% else %}{{ crate::i18n::t("Installa") }}{% endif %}</button>
 </form>
 <form method="post" action="/api/v1/operations/remove"
       hx-post="/api/v1/operations/remove" hx-swap="none">
 <input type="hidden" name="atom" value="{{ cp }}" />
-<button class="btn danger" type="submit">Rimuovi</button>
+<button class="btn danger" type="submit">{{ crate::i18n::t("Rimuovi") }}</button>
 </form>
-<a href="/packages/{{ cp }}">Tutti i dettagli</a>
+<a href="/packages/{{ cp }}">{{ crate::i18n::t("Tutti i dettagli") }}</a>
 </div>
 </div>

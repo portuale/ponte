@@ -1,18 +1,18 @@
 {% if error != "" %}
 <p class="error" role="alert">{{ error }}</p>
 {% else if removal.is_empty() %}
-<p>Nessun pacchetto da rimuovere.</p>
+<p>{{ crate::i18n::t("Nessun pacchetto da rimuovere.") }}</p>
 {% else %}
-<p><strong>{{ removal.len() }} pacchetti da rimuovere</strong></p>
+<p><strong>{{ crate::i18n::tf("{0} pacchetti da rimuovere", [&removal.len()]) }}</strong></p>
 <ul class="mono small">
 {% for r in removal %}<li>{{ r.category }}/{{ r.package }}-{{ r.version }}{% if r.slot != "" %} (slot {{ r.slot }}){% endif %}</li>
 {% endfor %}</ul>
 {% if !preserved.is_empty() %}
-<p class="muted small">Librerie preservate: <span class="mono">{{ preserved.join(", ") }}</span></p>
+<p class="muted small">{{ crate::i18n::t("Librerie preservate:") }} <span class="mono">{{ preserved.join(", ") }}</span></p>
 {% endif %}
-<form method="post" action="/api/v1/operations/depclean" class="inline" hx-post="/api/v1/operations/depclean" hx-swap="none" onsubmit="return window.confirm('Eseguire depclean? Rimuove {{ removal.len() }} pacchetti dal sistema.');">
+<form method="post" action="/api/v1/operations/depclean" class="inline" hx-post="/api/v1/operations/depclean" hx-swap="none" onsubmit="return window.confirm('{{ crate::i18n::tf("Eseguire depclean? Rimuove {0} pacchetti dal sistema.", [&removal.len()]) }}');">
 <input type="hidden" name="apply" value="true" />
 <input type="hidden" name="atoms" value="{{ atoms }}" />
-<button class="btn danger" type="submit">Esegui depclean ({{ removal.len() }})</button>
+<button class="btn danger" type="submit">{{ crate::i18n::tf("Esegui depclean ({0})", [&removal.len()]) }}</button>
 </form>
 {% endif %}
