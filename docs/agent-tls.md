@@ -51,11 +51,14 @@ Il listener TCP nasce solo con **socket activation**: l'agent riceve due descrit
 
 ```sh
 T=/tmp/ponte-tls; P=/tmp/ponte-try
-systemd-socket-activate -E EPREFIX=/Portuale -l $P/agent.sock -l 127.0.0.1:47631 --fdname=unix:tcp \
+systemd-socket-activate -E EPREFIX=/Portuale -E "CONFIG_PROTECT=/etc /etc/portage" \
+  -l $P/agent.sock -l 127.0.0.1:47631 --fdname=unix:tcp \
   /Portuale/usr/bin/portuale-agent --jobs-dir $P/jobs --job-scope none \
   --peer-group 100 --allow-root-shell \
   --tls-cert $T/srv.pem --tls-key $T/srv.key --client-ca $T/ca.pem
 ```
+
+L'esempio include `CONFIG_PROTECT` per `dispatch-conf` ed `etc-update` (metti le directory del tuo sistema): l'applet scansiona `$CONFIG_PROTECT` (predefinito `/etc`), **non entra nei symlink a directory** (se `/etc/portage` è un symlink, va nominata a parte) e prende la radice da `--root`/`$ROOT`/`/`, non da `EPREFIX`. L'allowlist dell'agent rifiuta una directory come argomento del job, quindi la variabile è l'unico modo.
 
 `systemd-socket-activate` passa al programma solo le variabili elencate con `-E`: un `export EPREFIX=…` nella shell **non arriva** all'agent, che userebbe il prefisso `/` (e rifiuterebbe `/Portuale/bin/bash -l` con «program not allowed»). Sotto systemd si usa `Environment=EPREFIX=…` nella unit del servizio.
 

@@ -447,6 +447,8 @@ async fn real_agent_cancels_a_running_job() {
 async fn real_agent_merges_a_package() {
     let atom = std::env::var("PONTE_TEST_MERGE").expect("PONTE_TEST_MERGE");
     let portuale = std::env::var("PONTE_TEST_PORTUALE").expect("PONTE_TEST_PORTUALE");
+    // `=cat/pkg-1.0` -> "cat/pkg-1.0"; `cat/pkg` -> "cat/pkg".
+    let cpv_prefix = atom.trim_start_matches('=').to_owned();
     let dir = scratch("real-merge");
     let manager = JobManager::new(dir.join("jobs"), 1);
     manager.set_agent(real_link());
@@ -490,11 +492,21 @@ async fn real_agent_merges_a_package() {
             .join("\n")
     );
     assert_eq!(job.status, Status::Done, "{job:?}");
+    // `PONTE_TEST_EXPECT_ELOG=warn`: a message of that level reached the job.
+    if let Ok(level) = std::env::var("PONTE_TEST_EXPECT_ELOG") {
+        assert!(
+            detail
+                .elog
+                .iter()
+                .any(|m| m.level == level && m.cpv.starts_with(&cpv_prefix)),
+            "elog {level} for {cpv_prefix}: {:?}",
+            detail.elog
+        );
+    }
     assert!(
-        detail
-            .packages
-            .iter()
-            .any(|p| p.cpv.starts_with(&atom) && p.state == ponte_daemon::jobs::PkgState::Done),
+        detail.packages.iter().any(
+            |p| p.cpv.starts_with(&cpv_prefix) && p.state == ponte_daemon::jobs::PkgState::Done
+        ),
         "the package reached Done: {:?}",
         detail.packages
     );
