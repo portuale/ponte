@@ -4,9 +4,9 @@ use std::fmt;
 use std::io;
 
 use portuale_agent_proto::{
-    FrameError, JobId, JobInfo, JobState, LogRequest, LogResponse, ProtocolError, Request,
-    Response, RunRequest, ViewFrame, ViewId, ViewMoveRequest, ViewRateRequest, ViewRequest,
-    decode_json, encode_json, read_frame, write_frame,
+    FrameError, JobEvent, JobId, JobInfo, JobState, LogRequest, LogResponse, MAX_INPUT_BYTES,
+    ProtocolError, Request, Response, RunRequest, ViewFrame, ViewId, ViewMoveRequest,
+    ViewRateRequest, ViewRequest, base64, decode_json, encode_json, read_frame, write_frame,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -64,6 +64,31 @@ impl From<FrameError> for AgentError {
             other => Self::Frame(other),
         }
     }
+}
+
+/// What `attach` found: a live terminal, or a job that is already over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Attached {
+    /// The terminal is attached; raw output follows ([`AttachOutput`]).
+    Screen {
+        /// Terminal height in rows.
+        rows: u16,
+        /// Terminal width in columns.
+        cols: u16,
+        /// The current screen as formatted text, so the client starts right.
+        screen: String,
+    },
+    /// The job was not running: nothing is attached.
+    Ended(JobState),
+}
+
+/// One push on an attached connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttachOutput {
+    /// Raw terminal bytes.
+    Data(Vec<u8>),
+    /// The job ended and the attachment is over.
+    End(JobState),
 }
 
 /// A client bound to one connection. Requests are strictly sequential: each
@@ -184,23 +209,43 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AgentClient<S> {
         }
     }
 
-    /// Send `request`, then read until `is_ack` accepts a response. View
-    /// frames pushed in between are returned, not dropped.
+    /// Send `request`, then read until `is_ack` accepts a response. Every
+    /// response in between goes through `take`: what it keeps is returned,
+    /// anything else is a protocol error.
+    async fn acked_with<T>(
+        &mut self,
+        name: &str,
+        request: Request,
+        is_ack: fn(&Response) -> bool,
+        take: fn(Response) -> Result<T, Box<Response>>,
+    ) -> Result<Vec<T>, AgentError> {
+        self.send(&request).await?;
+        let mut pushed = Vec::new();
+        loop {
+            let response = self.receive().await?;
+            if is_ack(&response) {
+                return Ok(pushed);
+            }
+            match take(response) {
+                Ok(item) => pushed.push(item),
+                Err(other) => return Err(Self::unexpected(name, &other)),
+            }
+        }
+    }
+
+    /// [`Self::acked_with`] for requests that may see view frames pushed
+    /// before the ack: they are returned, not dropped.
     async fn acked(
         &mut self,
         name: &str,
         request: Request,
         is_ack: fn(&Response) -> bool,
     ) -> Result<Vec<ViewFrame>, AgentError> {
-        self.send(&request).await?;
-        let mut pushed = Vec::new();
-        loop {
-            match self.receive().await? {
-                Response::ViewFrame(frame) => pushed.push(frame),
-                other if is_ack(&other) => return Ok(pushed),
-                other => return Err(Self::unexpected(name, &other)),
-            }
-        }
+        self.acked_with(name, request, is_ack, |r| match r {
+            Response::ViewFrame(frame) => Ok(frame),
+            other => Err(Box::new(other)),
+        })
+        .await
     }
 
     /// `view_move`; returns the frames that arrived before the ack.
@@ -231,5 +276,153 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AgentClient<S> {
             matches!(r, Response::ViewClose)
         })
         .await
+    }
+
+    /// `input`: type raw bytes into a running job's terminal (at most
+    /// [`MAX_INPUT_BYTES`]; larger input is refused here, not sent).
+    pub async fn input(&mut self, job: JobId, data: &[u8]) -> Result<(), AgentError> {
+        if data.len() > MAX_INPUT_BYTES {
+            return Err(AgentError::Protocol(format!(
+                "input of {} bytes exceeds the {MAX_INPUT_BYTES} byte limit",
+                data.len()
+            )));
+        }
+        let request = Request::Input {
+            job,
+            data: base64::encode(data),
+        };
+        match self.call(&request).await? {
+            Response::Input { .. } => Ok(()),
+            other => Err(Self::unexpected("input", &other)),
+        }
+    }
+
+    /// `answer`: write one line of text (plus the newline the agent adds)
+    /// to a running job's terminal.
+    pub async fn answer(&mut self, job: JobId, text: impl Into<String>) -> Result<(), AgentError> {
+        match self
+            .call(&Request::Answer {
+                job,
+                text: text.into(),
+            })
+            .await?
+        {
+            Response::Answer { .. } => Ok(()),
+            other => Err(Self::unexpected("answer", &other)),
+        }
+    }
+
+    /// `resize`: change a running job's terminal; returns `(rows, cols)` as
+    /// applied.
+    pub async fn resize(
+        &mut self,
+        job: JobId,
+        rows: u16,
+        cols: u16,
+    ) -> Result<(u16, u16), AgentError> {
+        match self.call(&Request::Resize { job, rows, cols }).await? {
+            Response::Resize { rows, cols, .. } => Ok((rows, cols)),
+            other => Err(Self::unexpected("resize", &other)),
+        }
+    }
+
+    /// `subscribe_events`: from now on the connection also receives job
+    /// events ([`Self::next_event`]), for one job or for all. Use a
+    /// connection of its own for this: events pushed while another request
+    /// waits for its answer would be a protocol error there.
+    pub async fn subscribe_events(&mut self, job: Option<JobId>) -> Result<(), AgentError> {
+        match self.call(&Request::SubscribeEvents { job }).await? {
+            Response::SubscribeEvents => Ok(()),
+            other => Err(Self::unexpected("subscribe_events", &other)),
+        }
+    }
+
+    /// Wait for the next pushed job event. [`JobEvent::Lagged`] means the
+    /// agent cut the subscription: resync with `list` and subscribe again.
+    pub async fn next_event(&mut self) -> Result<JobEvent, AgentError> {
+        match self.receive().await? {
+            Response::Event(event) => Ok(event),
+            other => Err(Self::unexpected("event", &other)),
+        }
+    }
+
+    /// `unsubscribe_events`; returns the events that arrived before the ack.
+    pub async fn unsubscribe_events(&mut self) -> Result<Vec<JobEvent>, AgentError> {
+        self.acked_with(
+            "unsubscribe_events",
+            Request::UnsubscribeEvents,
+            |r| matches!(r, Response::UnsubscribeEvents),
+            |r| match r {
+                Response::Event(event) => Ok(event),
+                other => Err(Box::new(other)),
+            },
+        )
+        .await
+    }
+
+    /// `attach`: take the job's terminal in raw mode. The second client to
+    /// ask for the same job gets [`ProtocolError::Busy`].
+    pub async fn attach(&mut self, job: JobId) -> Result<Attached, AgentError> {
+        match self.call(&Request::Attach { job }).await? {
+            Response::Attach { rows, cols, screen } => Ok(Attached::Screen { rows, cols, screen }),
+            Response::AttachEnd { state } => Ok(Attached::Ended(state)),
+            other => Err(Self::unexpected("attach", &other)),
+        }
+    }
+
+    /// Wait for the next push of an attached terminal.
+    pub async fn next_attach(&mut self) -> Result<AttachOutput, AgentError> {
+        Self::attach_output(self.receive().await?)
+    }
+
+    fn attach_output(response: Response) -> Result<AttachOutput, AgentError> {
+        match response {
+            Response::AttachData { data } => base64::decode(&data)
+                .map(AttachOutput::Data)
+                .map_err(|e| AgentError::Protocol(format!("bad attach data: {e:?}"))),
+            Response::AttachEnd { state } => Ok(AttachOutput::End(state)),
+            other => Err(Self::unexpected("attach output", &other)),
+        }
+    }
+
+    /// `attach_input`: type raw bytes into the attached terminal (at most
+    /// [`MAX_INPUT_BYTES`]); returns the output that arrived before the ack.
+    pub async fn attach_input(&mut self, data: &[u8]) -> Result<Vec<AttachOutput>, AgentError> {
+        if data.len() > MAX_INPUT_BYTES {
+            return Err(AgentError::Protocol(format!(
+                "input of {} bytes exceeds the {MAX_INPUT_BYTES} byte limit",
+                data.len()
+            )));
+        }
+        self.acked_attach(
+            "attach_input",
+            Request::AttachInput {
+                data: base64::encode(data),
+            },
+            |r| matches!(r, Response::Input { .. }),
+        )
+        .await
+    }
+
+    /// `detach`: release the terminal (the job keeps running); returns the
+    /// output that arrived before the ack.
+    pub async fn detach(&mut self) -> Result<Vec<AttachOutput>, AgentError> {
+        self.acked_attach("detach", Request::Detach, |r| matches!(r, Response::Detach))
+            .await
+    }
+
+    async fn acked_attach(
+        &mut self,
+        name: &str,
+        request: Request,
+        is_ack: fn(&Response) -> bool,
+    ) -> Result<Vec<AttachOutput>, AgentError> {
+        let pushed = self
+            .acked_with(name, request, is_ack, |r| match r {
+                Response::AttachData { .. } | Response::AttachEnd { .. } => Ok(r),
+                other => Err(Box::new(other)),
+            })
+            .await?;
+        pushed.into_iter().map(Self::attach_output).collect()
     }
 }

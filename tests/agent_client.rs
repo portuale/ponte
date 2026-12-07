@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ponte_daemon::agent::transport::{ALPN, TlsConfig, connect_tls};
-use ponte_daemon::agent::{AgentClient, AgentError, Transport};
+use ponte_daemon::agent::{AgentClient, AgentError, AttachOutput, Attached, Transport};
 use ponte_daemon::config::AgentConfig;
 use portuale_agent_proto::{
-    Anchor, JobId, JobInfo, JobState, Line, LogResponse, ProtocolError, Request, Response,
-    RunRequest, ViewFrame, ViewId, ViewMode, ViewRequest, decode_json, encode_json, read_frame,
-    write_frame,
+    Anchor, JobEvent, JobId, JobInfo, JobState, Line, LogResponse, ProtocolError, Request,
+    Response, RunRequest, ViewFrame, ViewId, ViewMode, ViewRequest, base64, decode_json,
+    encode_json, read_frame, write_frame,
 };
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
@@ -83,6 +83,55 @@ async fn fake_agent<S: AsyncRead + AsyncWrite + Unpin>(mut s: S) {
             Request::ViewMove(_) => vec![Response::ViewFrame(frame_for(7, 1)), Response::ViewMove],
             Request::ViewRate(_) => vec![Response::ViewRate],
             Request::ViewClose { .. } => vec![Response::ViewClose],
+            Request::Input { job, data } => {
+                if base64::decode(&data).is_ok_and(|b| b == b"\x03q") {
+                    vec![Response::Input { job }]
+                } else {
+                    vec![Response::Error(ProtocolError::Invalid)]
+                }
+            }
+            Request::Answer { job, text } if text == "Yes" => vec![Response::Answer { job }],
+            Request::Answer { .. } => vec![Response::Error(ProtocolError::Invalid)],
+            Request::Resize { job, rows, cols } => vec![Response::Resize { job, rows, cols }],
+            Request::SubscribeEvents { job } => {
+                let mut replies = vec![Response::SubscribeEvents];
+                replies.push(Response::Event(JobEvent::State {
+                    job: job.unwrap_or_else(|| JobId::new("j1")),
+                    state: JobState::Running,
+                }));
+                replies.push(Response::Event(JobEvent::Raw {
+                    job: JobId::new("j1"),
+                    line: "{\"ev\":\"phase\"}".into(),
+                }));
+                replies
+            }
+            Request::UnsubscribeEvents => vec![
+                Response::Event(JobEvent::Lagged),
+                Response::UnsubscribeEvents,
+            ],
+            Request::Attach { job } if job.as_str() == "busy" => {
+                vec![Response::Error(ProtocolError::Busy)]
+            }
+            Request::Attach { job } if job.as_str() == "over" => vec![Response::AttachEnd {
+                state: JobState::Done,
+            }],
+            Request::Attach { .. } => vec![Response::Attach {
+                rows: 24,
+                cols: 80,
+                screen: "$ ".into(),
+            }],
+            Request::AttachInput { data } => vec![
+                Response::AttachData { data },
+                Response::Input {
+                    job: JobId::new("j1"),
+                },
+            ],
+            Request::Detach => vec![
+                Response::AttachEnd {
+                    state: JobState::Running,
+                },
+                Response::Detach,
+            ],
             // Anything else the protocol grows (kill, input, attach,
             // events...): ponte's client does not send it yet (P37b), so
             // the fake agent refuses it instead of pretending to support it.
@@ -537,4 +586,81 @@ async fn bad_tls_files_are_config_errors() {
     tls.ca = write(&dir, "empty.pem", "");
     assert!(matches!(tls.client_config(), Err(AgentError::Config(_))));
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn input_answer_resize() {
+    let (a, b) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(fake_agent(b));
+    let mut c = AgentClient::new(a);
+    c.input("j1".into(), b"\x03q").await.unwrap();
+    assert!(matches!(
+        c.input("j1".into(), b"other").await,
+        Err(AgentError::Agent(ProtocolError::Invalid))
+    ));
+    // Over the limit: refused before it reaches the wire.
+    let big = vec![b'x'; portuale_agent_proto::MAX_INPUT_BYTES + 1];
+    assert!(matches!(
+        c.input("j1".into(), &big).await,
+        Err(AgentError::Protocol(_))
+    ));
+    c.answer("j1".into(), "Yes").await.unwrap();
+    assert!(c.answer("j1".into(), "No").await.is_err());
+    assert_eq!(c.resize("j1".into(), 40, 120).await.unwrap(), (40, 120));
+}
+
+#[tokio::test]
+async fn event_subscription() {
+    let (a, b) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(fake_agent(b));
+    let mut c = AgentClient::new(a);
+    c.subscribe_events(Some("j2".into())).await.unwrap();
+    assert_eq!(
+        c.next_event().await.unwrap(),
+        JobEvent::State {
+            job: "j2".into(),
+            state: JobState::Running
+        }
+    );
+    assert!(matches!(
+        c.next_event().await.unwrap(),
+        JobEvent::Raw { line, .. } if line.contains("phase")
+    ));
+    // Events pushed before the ack are returned, not lost.
+    assert_eq!(
+        c.unsubscribe_events().await.unwrap(),
+        vec![JobEvent::Lagged]
+    );
+}
+
+#[tokio::test]
+async fn attach_roundtrip() {
+    let (a, b) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(fake_agent(b));
+    let mut c = AgentClient::new(a);
+    assert!(matches!(
+        c.attach("busy".into()).await,
+        Err(AgentError::Agent(ProtocolError::Busy))
+    ));
+    assert_eq!(
+        c.attach("over".into()).await.unwrap(),
+        Attached::Ended(JobState::Done)
+    );
+    assert_eq!(
+        c.attach("j1".into()).await.unwrap(),
+        Attached::Screen {
+            rows: 24,
+            cols: 80,
+            screen: "$ ".into()
+        }
+    );
+    // Output pushed before the ack of attach_input comes back with it.
+    assert_eq!(
+        c.attach_input(b"ls\n").await.unwrap(),
+        vec![AttachOutput::Data(b"ls\n".to_vec())]
+    );
+    assert_eq!(
+        c.detach().await.unwrap(),
+        vec![AttachOutput::End(JobState::Running)]
+    );
 }

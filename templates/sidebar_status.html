@@ -1,2 +1,3 @@
+<div class="status-line"><span class="dot{% if !agent_ok %} dot-off{% endif %}" aria-hidden="true"></span><span>{{ agent_text }}</span></div>
 <span{% if !eix_ok %} class="warn"{% endif %}>{{ eix_text }}</span>
 <span>{{ sync_text }}</span>

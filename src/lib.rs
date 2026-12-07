@@ -45,6 +45,8 @@ pub struct AppState {
     pub cache: cache::ReadCache,
     /// Own cache of the `qlop` reads of `/logs`, validated by `stat`.
     pub logs: logs::LogCache,
+    /// Connection settings of the agent and the last probe of it.
+    pub agent: std::sync::Arc<agent::AgentLink>,
 }
 
 impl AppState {
@@ -61,7 +63,16 @@ impl AppState {
             jobs,
             cache,
             logs: logs::LogCache::new(),
+            agent: std::sync::Arc::new(agent::AgentLink::from_env()),
         }
+    }
+
+    /// Use `link` for the agent instead of the `PONTE_AGENT_*` environment
+    /// (tests).
+    #[must_use]
+    pub fn with_agent(mut self, link: agent::AgentLink) -> Self {
+        self.agent = std::sync::Arc::new(link);
+        self
     }
 
     /// Recompute the hot reads in the background after every invalidation,

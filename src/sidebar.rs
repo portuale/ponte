@@ -1,7 +1,7 @@
 //! Sidebar status (eix cache, last sync): read from file metadata only,
 //! no subprocess, so it is cheap enough for the polled fragment on every
-//! page (two `stat` calls and one tiny read). The agent line stays static
-//! until P15/P19.
+//! page (two `stat` calls and one tiny read). The agent line is a probe of
+//! the agent with a few seconds of memory ([`crate::agent::AgentLink`]).
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use askama::Template;
 use axum::{extract::State, response::Html};
 
+use crate::agent::AgentStatus;
 use crate::templates::render_html;
 use crate::{AppState, cache::format_age, installed::parse_stamp, pages_ops::fmt_ts};
 
@@ -71,6 +72,8 @@ fn sync_secs(path: &Path) -> Option<u64> {
 #[derive(Template)]
 #[template(path = "sidebar_status.html")]
 struct SidebarStatusTpl {
+    agent_ok: bool,
+    agent_text: String,
     eix_ok: bool,
     eix_text: String,
     sync_text: String,
@@ -84,9 +87,20 @@ fn now_secs() -> u64 {
 
 pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Html<String> {
     let now = now_secs();
+    let (agent_ok, agent_text) = match state.agent.status().await {
+        AgentStatus::NotConfigured => (false, "portuale-agent non configurato".to_owned()),
+        AgentStatus::Up { jobs: 0, .. } => (true, "portuale-agent raggiungibile".to_owned()),
+        AgentStatus::Up { jobs, active } => (
+            true,
+            format!("portuale-agent raggiungibile · {jobs} job, {active} attivi"),
+        ),
+        AgentStatus::Down(why) => (false, format!("portuale-agent non raggiungibile: {why}")),
+    };
     let eix = mtime_secs(&state.config.eix_cache());
     let sync = sync_secs(&state.config.sync_timestamp());
     Html(render_html(SidebarStatusTpl {
+        agent_ok,
+        agent_text,
         eix_ok: eix.is_some(),
         eix_text: eix.map_or_else(
             || "eix: cache assente".to_owned(),

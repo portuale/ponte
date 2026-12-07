@@ -1,0 +1,94 @@
+//! Is the agent there? One cheap probe (`connect` + `list`) with a short
+//! timeout, remembered for a few seconds so several tabs polling the sidebar
+//! cost one connection, not one each.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use portuale_agent_proto::JobState;
+
+use super::{AgentError, Transport};
+use crate::config::AgentConfig;
+
+/// How long one probe may take, connection and answer together.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long a probe result is reused.
+const PROBE_TTL: Duration = Duration::from_secs(5);
+
+/// What the last probe found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentStatus {
+    /// No `PONTE_AGENT_*` variable is set: ponte runs everything itself.
+    NotConfigured,
+    /// The agent answered `list`.
+    Up {
+        /// Jobs the agent knows about.
+        jobs: usize,
+        /// Of those, queued or running.
+        active: usize,
+    },
+    /// The agent is configured but did not answer (or the configuration is
+    /// unusable); the text says why, for the person reading the sidebar.
+    Down(String),
+}
+
+/// The agent connection settings plus the last probe.
+#[derive(Debug)]
+pub struct AgentLink {
+    transport: Result<Option<Transport>, String>,
+    last: Mutex<Option<(Instant, AgentStatus)>>,
+}
+
+impl AgentLink {
+    /// From the `PONTE_AGENT_*` environment.
+    pub fn from_env() -> Self {
+        Self::from_config(&AgentConfig::from_env())
+    }
+
+    /// From explicit settings (tests).
+    pub fn from_config(config: &AgentConfig) -> Self {
+        Self {
+            transport: Transport::from_config(config).map_err(|e| e.to_string()),
+            last: Mutex::new(None),
+        }
+    }
+
+    /// The transport, when the agent is configured and the settings are
+    /// usable.
+    pub fn transport(&self) -> Option<&Transport> {
+        self.transport.as_ref().ok().and_then(Option::as_ref)
+    }
+
+    /// The last probe if it is recent, else a new one.
+    pub async fn status(&self) -> AgentStatus {
+        let transport = match &self.transport {
+            Ok(Some(t)) => t,
+            Ok(None) => return AgentStatus::NotConfigured,
+            Err(why) => return AgentStatus::Down(why.clone()),
+        };
+        if let Some((at, status)) = self.last.lock().expect("agent probe lock").as_ref()
+            && at.elapsed() < PROBE_TTL
+        {
+            return status.clone();
+        }
+        let status = match tokio::time::timeout(PROBE_TIMEOUT, probe(transport)).await {
+            Ok(Ok(status)) => status,
+            Ok(Err(e)) => AgentStatus::Down(e.to_string()),
+            Err(_) => AgentStatus::Down("nessuna risposta entro 2 s".to_owned()),
+        };
+        *self.last.lock().expect("agent probe lock") = Some((Instant::now(), status.clone()));
+        status
+    }
+}
+
+async fn probe(transport: &Transport) -> Result<AgentStatus, AgentError> {
+    let jobs = transport.connect().await?.list().await?;
+    let active = jobs
+        .iter()
+        .filter(|j| matches!(j.state, JobState::Queued | JobState::Running))
+        .count();
+    Ok(AgentStatus::Up {
+        jobs: jobs.len(),
+        active,
+    })
+}

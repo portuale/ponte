@@ -17,6 +17,8 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
+use ponte_daemon::agent::AgentLink;
+use ponte_daemon::config::AgentConfig;
 use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -48,6 +50,11 @@ impl Drop for TestApp {
 /// file (present) or `/nonexistent` (absent); `None` leaves the env alone
 /// (page shells never read it).
 async fn setup(cache: Option<bool>) -> TestApp {
+    boot(cache, None).await
+}
+
+/// [`setup`] with the agent link replaced (sidebar status tests).
+async fn boot(cache: Option<bool>, agent: Option<AgentLink>) -> TestApp {
     let (lock, saved) = match cache {
         Some(_) => {
             // Recover from poisoning: a failed sibling test panics while
@@ -116,7 +123,12 @@ async fn setup(cache: Option<bool>) -> TestApp {
         .expect("bind ephemeral port");
     let addr = listener.local_addr().expect("local addr");
     tokio::spawn(async move {
-        axum::serve(listener, app(AppState::new(config, jobs)))
+        let state = AppState::new(config, jobs);
+        let state = match agent {
+            Some(link) => state.with_agent(link),
+            None => state,
+        };
+        axum::serve(listener, app(state))
             .await
             .expect("serve test app");
     });
@@ -474,4 +486,83 @@ async fn sidebar_status_missing_files() {
     assert!(html.contains("ultimo sync: sconosciuto"), "{html}");
     let page = get_html(&t.base, "/").await;
     assert!(page.contains("hx-get=\"/fragments/sidebar-status\""));
+}
+
+fn agent_at(socket: std::path::PathBuf) -> AgentLink {
+    AgentLink::from_config(&AgentConfig {
+        socket: Some(socket),
+        ..AgentConfig::default()
+    })
+}
+
+#[tokio::test]
+async fn sidebar_agent_not_configured() {
+    let t = boot(
+        Some(true),
+        Some(AgentLink::from_config(&AgentConfig::default())),
+    )
+    .await;
+    let html = get_html(&t.base, "/fragments/sidebar-status").await;
+    assert!(html.contains("portuale-agent non configurato"), "{html}");
+    assert!(html.contains("dot dot-off"), "{html}");
+}
+
+#[tokio::test]
+async fn sidebar_agent_unreachable() {
+    let missing = std::env::temp_dir().join(format!("ponte-no-agent-{}.sock", std::process::id()));
+    let t = boot(Some(true), Some(agent_at(missing))).await;
+    let html = get_html(&t.base, "/fragments/sidebar-status").await;
+    assert!(html.contains("portuale-agent non raggiungibile"), "{html}");
+    assert!(html.contains("dot dot-off"), "{html}");
+}
+
+#[tokio::test]
+async fn sidebar_agent_up_counts_active_jobs() {
+    use portuale_agent_proto::{JobId, JobInfo, JobState, Request, Response};
+    use portuale_agent_proto::{decode_json, encode_json, read_frame, write_frame};
+    let sock = std::env::temp_dir().join(format!("ponte-agent-up-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&sock);
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let info = |id: &str, state| JobInfo {
+        job: JobId::new(id),
+        state,
+        argv: vec!["/usr/bin/emerge".into()],
+        user_extra: None,
+        cols: 80,
+        rows: 24,
+        created_at_ms: 1,
+        started_at_ms: None,
+        ended_at_ms: None,
+        exit: None,
+        total_lines: 0,
+        last_event: None,
+    };
+    let jobs = vec![
+        info("a", JobState::Running),
+        info("b", JobState::Queued),
+        info("c", JobState::Done),
+    ];
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let jobs = jobs.clone();
+            tokio::spawn(async move {
+                while let Ok(p) = read_frame(&mut s).await {
+                    assert_eq!(decode_json::<Request>(&p).unwrap(), Request::List);
+                    let reply = encode_json(&Response::List { jobs: jobs.clone() }).unwrap();
+                    if write_frame(&mut s, &reply).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    let t = boot(Some(true), Some(agent_at(sock.clone()))).await;
+    let html = get_html(&t.base, "/fragments/sidebar-status").await;
+    assert!(
+        html.contains("portuale-agent raggiungibile · 3 job, 2 attivi"),
+        "{html}"
+    );
+    assert!(!html.contains("dot-off"), "{html}");
+    std::fs::remove_file(sock).ok();
 }

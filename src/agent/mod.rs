@@ -6,7 +6,9 @@
 //! `JobManager` and the UI is P15/P20.
 
 pub mod client;
+pub mod link;
 pub mod transport;
 
-pub use client::{AgentClient, AgentError};
+pub use client::{AgentClient, AgentError, AttachOutput, Attached};
+pub use link::{AgentLink, AgentStatus};
 pub use transport::{AgentIo, Transport};
