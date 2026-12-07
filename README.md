@@ -54,7 +54,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | `PONTE_AGENT_CA` | non impostato | CA (PEM) che firma il certificato del server agent |
 | `PONTE_AGENT_CERT` | non impostato | certificato client (PEM), obbligatorio per l'agent |
 | `PONTE_AGENT_KEY` | non impostato | chiave privata del client (PEM) |
-| `PONTE_AGENT_SERVER_NAME` | host di `PONTE_AGENT_ADDR` | nome da verificare nel certificato del server |
+| `PONTE_AGENT_SERVER_NAME` | host di `PONTE_AGENT_ADDR` | nome da verificare nel certificato del server; come generare i certificati: `docs/agent-tls.md` |
 
 ## systemd
 
