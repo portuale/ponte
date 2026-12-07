@@ -64,7 +64,8 @@ Valutato e scartato per ora: portuale ha ~100 cache globali (`OnceLock`/`LazyLoc
 | **Modifica portuale** | `emerge <atom>`, `--unmerge`, `--depclean`, `--sync`, `--select`/`--deselect` (world) | agent, job in PTY | 2 |
 | **Applet sestante in sola lettura e lunghi** | `revdep-rebuild -p`, `qcheck`, `qtegrity`, `enalyze` | agent o ponte, a seconda della durata | 2 |
 | **Applet sestante che scrivono** | `euse -E/-D -p` (`package.use`), `dispatch-conf`, `etc-update`, `eclean`, `emaint`, `eix-update`, `env-update`, `crossdev`, `catalyst *` | agent, job in PTY | 4+ (in ordine: `euse`, `eix-update`, `eclean`, `dispatch-conf`/`etc-update`, `catalyst`) |
-| **Shell root** | `bash -l` | agent, modalità attach | ultima, solo con `allow_root_shell` nella config dell'agent |
+| **Programma esterno** | `eselect` (`app-admin/eselect`, resta un'applicazione esterna per sempre: né portuale né sestante avranno un applet equivalente) | agent, solo se la sua allowlist ammette un programma esterno per riga (da chiedere a portuale; cambio profilo, P36) | da decidere |
+| **Shell root** | `bash -l` | agent, modalità attach | ultima, solo con il flag `--allow-root-shell` nella unit systemd dell'agent (il file allowlist dell'agent può solo restringere, mai portare flag che allargano); ammessa anche sul socket TLS, con audit su journald (uid o impronta del certificato) |
 
 Verificato: `--pretend` gira da non-root (`privileges.rs` nega solo il merge); `/var/db/pkg` e `world` sono leggibili da tutti.
 
@@ -100,11 +101,12 @@ Socket unix, messaggi con lunghezza in testa (`u32` + payload). Controllo in JSO
 |---|---|
 | `run {argv, user_extra?, cols, rows, env_allow?}` | `{job}` oppure `{error: not_allowed \| invalid \| invalid_arg {index, token, reason}}` (§2.1); il job entra in coda |
 | `list` / `get {job}` | stato, argv, tempi, exit, `total_lines`, ultimo evento; tra gli stati c'è `orphaned` (job ancora in corsa ma output perso dopo un riavvio dell'agent) |
-| `cancel {job}` | solo `^C` nella PTY, come un terminale (deciso 2026-12-03); niente SIGTERM/SIGKILL a tempo. Un job bloccato non si annulla in v0: l'uccisione forzata è un residuo. Un `^C` durante la copia nella radice può oggi lasciare un pacchetto a metà: difetto di portuale, #980 |
-| `input {job, bytes}` | scritto nella PTY |
-| `answer {job, prompt_id, choice}` | l'agent scrive la risposta nella PTY (`Yes\n`) |
-| `resize {job, cols, rows}` | solo dal client che ha lanciato il job |
-| `subscribe_events {job? }` | stream di eventi strutturati + cambi di stato |
+| `cancel {job}` | solo `^C` nella PTY, come un terminale (deciso 2026-12-03); niente SIGTERM/SIGKILL a tempo. Un job bloccato resta tale finché non esce: l'uccisione forzata esiste nell'agent (`kill`) ma ponte non la offre. Un `^C` durante la copia nella radice può oggi lasciare un pacchetto a metà: difetto di portuale, #980 |
+| `kill {job}` | uccisione forzata di tutto il job; l'agent la rifiuta (`refused`) mentre un pacchetto è in merge. **Ponte non la usa** (decisione del proprietario: l'annullamento è solo `cancel`, attesa illimitata, nessun «Forza») |
+| `input {job, data}` | byte (base64, al massimo 4096) scritti nella PTY |
+| `answer {job, text}` | una riga di testo (al massimo 4095 byte) più `\n` scritta nella PTY; niente `prompt_id`: il prompt si legge dagli eventi, la risposta è testo libero (`Yes`) |
+| `resize {job, rows, cols}` | ammesso da qualunque client autenticato (l'agent non sa chi ha lanciato un job: i job sopravvivono alle connessioni); risposta con le dimensioni nuove |
+| `subscribe_events {job?}` / `unsubscribe_events` | la connessione riceve `event` push: `state {job, state}` per i cambi di stato e `raw {job, line}` per le righe di evento che il job scrive su `PORTUALE_EVENT_FD`, tali e quali (i frame delle viste no: per lo schermo c'è `view`). Coda di 64 eventi per connessione: se il client non tiene il passo arriva `lagged` e la sottoscrizione si chiude, il client si risincronizza con `list` e si riabbona |
 
 ### 3.2 Finestre di terminale
 
@@ -114,7 +116,7 @@ Socket unix, messaggi con lunghezza in testa (`u32` + payload). Controllo in JSO
 | `view_move {view, anchor, rows}` | sposta la finestra (scroll nello storico) |
 | `view_rate {view, max_fps}` | cambia frequenza (es. scheda in background: 1 fps; vista nascosta: 0 = solo su richiesta) |
 | `view_close {view}` | |
-| `attach {job}` | modalità raw: byte PTY grezzi in entrambe le direzioni (per shell, `vim` in `dispatch-conf`, `less`) |
+| `attach {job}` / `attach_input {data}` / `detach` | modalità raw: la risposta porta dimensioni e schermo corrente (testo formattato), poi `attach_data {data}` (base64) con i byte PTY grezzi e `attach_end {state}` a fine job; un solo scrittore per job, il secondo riceve `busy`. Per shell, `vim` in `dispatch-conf`, `less` |
 | `log {job, from_byte, len}` | log grezzo, per download |
 
 Frame: `{view, seq, total_lines, first_line, lines: [(n, riga_codificata)], cursor?, mode: tail|fixed}`.
@@ -245,7 +247,7 @@ Repo `portuale`:
 
 ```
 crates/portuale-agent/      binario root: socket, allowlist, jobs, PTY, emulatore, linee, eventi
-crates/portuale-agent-proto/ tipi del protocollo (serde) — dipendenza anche di ponte (git, rev fissata; ponte sale a Rust 1.96.1)
+crates/portuale-agent-proto/ tipi del protocollo (serde) — dipendenza anche di ponte (path dipendente dal repo sorella; ponte segue il pavimento Rust di portuale, oggi 1.98.1)
 crates/<parser emerge>/      tabella e parser delle opzioni di emerge, usato da portuale e dal proto (#981)
 crates/portage-util/ (o crate minimo)  writer eventi PORTUALE_EVENT_FD
 systemd: portuale-agent.socket + portuale-agent.service
@@ -262,7 +264,7 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
    - 4b. **Avanzamento del piano** (§5.1; portuale #977, piano `LLM/02.977-resolver-progress-event.opus.md`): evento `progress` con contatori del resolver; ponte legge lo stream delle letture lente e mostra il frammento `plan-progress`. Misura del costo prima di tenerlo.
 5. **Cache letture + `invalidate`** (fatto per il piano di `/updates`, `src/cache.rs`; l'invalidazione è un polling di mtime ogni 2 s, non inotify; il resto delle letture è P17).
 6. **Applet sestante che scrivono**, uno alla volta: `euse -p` (USE per pacchetto), `eix-update`, `eclean`; poi `attach` + xterm.js per `dispatch-conf`/`etc-update`.
-7. **Shell root** (attach) dietro `allow_root_shell`.
+7. **Shell root** (attach) dietro `--allow-root-shell`.
 8. **catalyst** (job lunghi, multi-fase: eventi per fase).
 9. (da misurare) cache di metadati residente per accelerare il pretend.
 
@@ -273,7 +275,7 @@ Rinomine in ponte: `banchina-daemon` → `ponte-daemon` (fatto; il binario diven
 | D1 | Ruolo banchina | ✅ eliminato: `ponte` unico server web, non-root |
 | D2 | Frontend | ✅ HTMX + isole JS (viewer righe + xterm.js solo per attach) |
 | D3 | Eventi da portuale/sestante | ✅ canale opt-in su fd |
-| D4 | Shell root nel browser | ✅ sì, dietro flag dell'agent |
+| D4 | Shell root nel browser | ✅ sì, dietro il flag `--allow-root-shell` nella unit systemd dell'agent |
 | D5 | Elevazione | ✅ `portuale-agent` root socket-activated, processo nuovo per comando |
 | D5b | Chi tiene il terminale | ✅ l'agent (PTY, log, emulatore, indice righe); ponte chiede finestre |
 | D5c | sestante | ✅ prima applet in sola lettura, poi quelle che scrivono |

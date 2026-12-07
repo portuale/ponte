@@ -2,7 +2,7 @@
 name = "ponte-daemon"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.98.1"
 description = "Root axum daemon wrapping the read-only portuale CLI (HTMX UI + JSON API)"
 license = "MIT"
 

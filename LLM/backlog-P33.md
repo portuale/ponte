@@ -4,8 +4,9 @@ Status: DONE 2026-12-04 (branch main; era: OPEN). Residuo in P36 (solo cambio pr
 
 ## Cosa manca
 
-- Nessun cambio di profilo: richiede portuale-agent (nessun `eselect` nei
-  binari portuale/sestante). Residuo P36 (non serve file dedicato).
+- Nessun cambio di profilo: `eselect` resta per sempre un'applicazione
+  esterna (nessun applet in portuale/sestante), quindi l'agent dovrebbe
+  ammettere `eselect profile set` come programma esterno. Residuo P36 (non serve file dedicato).
 
 ## Fatto
 
