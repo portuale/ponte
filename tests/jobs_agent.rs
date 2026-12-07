@@ -530,3 +530,55 @@ async fn real_agent_runs_dispatch_conf() {
     // Nothing pending: the applet's exit 1 is its verdict, not a failure.
     assert_eq!(job.status, Status::Done, "{job:?}");
 }
+
+/// `dispatch-conf` with a pending update, driven through `attach` the way the
+/// terminal page does: the prompt appears, `u` (use new) is typed, the
+/// protected file takes the new content and the job ends `Done`. The owner
+/// creates `<ETC>/ponte-probe.conf` ("old") and `<ETC>/._cfg0000_ponte-probe.conf`
+/// ("new") first; `PONTE_TEST_ETC=/Portuale/etc`, `PONTE_TEST_SESTANTE=…`.
+#[tokio::test]
+#[ignore = "needs a running portuale-agent --allow-root-shell (root) and a pending ._cfg file"]
+async fn real_agent_dispatch_conf_applies_a_pending_update() {
+    use ponte_daemon::agent::attach::{AttachEvent, AttachSession};
+    let sestante = std::env::var("PONTE_TEST_SESTANTE").expect("PONTE_TEST_SESTANTE");
+    let etc = PathBuf::from(std::env::var("PONTE_TEST_ETC").expect("PONTE_TEST_ETC"));
+    let target = etc.join("ponte-probe.conf");
+    assert_eq!(std::fs::read_to_string(&target).unwrap().trim(), "old");
+    let dir = scratch("real-dispatch-pending");
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    let link = real_link();
+    manager.set_agent(link.clone());
+    let id = manager.create("interactive", vec![sestante, "dispatch-conf".into()]);
+    let started = wait_long(&manager, &id, |j| {
+        j.agent_job.is_some() || j.status.is_terminal()
+    })
+    .await;
+    let agent_job = started.agent_job.clone().expect("reached the agent");
+    let transport = link.route().unwrap().unwrap();
+    let (mut term, _) = AttachSession::open(transport, JobId::new(agent_job))
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    let mut answered = false;
+    for _ in 0..200 {
+        if let Ok(AttachEvent::Data(b)) =
+            tokio::time::timeout(Duration::from_millis(100), term.next()).await
+        {
+            seen.extend(b);
+        }
+        if !answered && String::from_utf8_lossy(&seen).contains("[u]se new") {
+            term.input(b"u\n").await.unwrap();
+            answered = true;
+        }
+        if manager.get(&id).unwrap().status.is_terminal() {
+            break;
+        }
+    }
+    eprintln!("screen:\n{}", String::from_utf8_lossy(&seen));
+    assert!(answered, "the prompt never appeared");
+    let job = wait_long(&manager, &id, |j| j.status.is_terminal()).await;
+    eprintln!("job: {job:?}");
+    assert_eq!(job.status, Status::Done, "{job:?}");
+    assert_eq!(std::fs::read_to_string(&target).unwrap().trim(), "new");
+    assert!(!etc.join("._cfg0000_ponte-probe.conf").exists());
+}
