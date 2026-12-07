@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod cli;
 pub mod config;
 pub mod depgraph;
+pub mod i18n;
 pub mod eix;
 pub mod events;
 pub mod installed;
@@ -134,6 +135,7 @@ pub fn app(state: AppState) -> Router {
         .merge(depgraph::router())
         .merge(tools::router())
         .merge(logs::router())
+        .layer(axum::middleware::from_fn(i18n::layer))
         .with_state(state)
 }
 
