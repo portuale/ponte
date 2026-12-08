@@ -51,7 +51,7 @@
 </div>
 </div>
 <label class="lang-pick">{{ crate::i18n::t("Lingua") }}
-<select aria-label="{{ crate::i18n::t("Lingua") }}" onchange="var u=new URL(location.href);u.searchParams.set('lang',this.value);location.href=u.href">
+<select aria-label="{{ crate::i18n::t("Lingua") }}" onchange="var u=new window.URL(location.href);u.searchParams.set('lang',this.value);location.href=u.href">
 {% for (code, name) in crate::i18n::Lang::all() %}<option value="{{ code }}"{% if crate::i18n::is_current(code) %} selected{% endif %}>{{ name }}</option>
 {% endfor %}</select></label>
 </nav>
