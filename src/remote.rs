@@ -1,0 +1,326 @@
+//! Costruttore dell'argv `mrg --remote-*` per i client registrati.
+//!
+//! Solo composizione di stringhe: nessun comando viene eseguito qui e
+//! nessun valore del registro raggiunge mai una shell. Ogni opzione esce
+//! in un solo token (`--opzione=valore`) così un valore con spazi resta
+//! un unico argomento di `execve`.
+
+use crate::clients::{Client, StrictHostKey};
+use crate::validate;
+
+/// `--remote-*` di connessione per il client, in ordine fisso.
+///
+/// Sempre `--remote-hostname=<host>` per primo; poi, solo se presenti,
+/// le altre opzioni nell'ordine della definizione di `mrg` usata da ponte.
+/// `--remote-require-ledger-match` è una flag nuda, solo se richiesta.
+pub fn connection_args(c: &Client) -> Vec<String> {
+    let mut out = vec![format!("--remote-hostname={}", c.host)];
+    if let Some(user) = &c.user {
+        out.push(format!("--remote-user={user}"));
+    }
+    if let Some(port) = c.port {
+        out.push(format!("--remote-port={port}"));
+    }
+    if let Some(key_file) = &c.key_file {
+        out.push(format!("--remote-key-file={key_file}"));
+    }
+    if let Some(timeout) = c.timeout {
+        out.push(format!("--remote-timeout={timeout}"));
+    }
+    if let Some(strict) = &c.strict_host_key {
+        let value = match strict {
+            StrictHostKey::AcceptNew => "accept-new",
+            StrictHostKey::Yes => "yes",
+            StrictHostKey::No => "no",
+        };
+        out.push(format!("--remote-strict-host-key-checking={value}"));
+    }
+    if let Some(skew) = c.max_clock_skew {
+        out.push(format!("--remote-max-clock-skew={skew}"));
+    }
+    if let Some(root) = &c.root {
+        out.push(format!("--remote-root={root}"));
+    }
+    if let Some(etc) = &c.etc_portage {
+        out.push(format!("--remote-etc-portage={etc}"));
+    }
+    if let Some(vdb) = &c.vdb {
+        out.push(format!("--remote-vdb={vdb}"));
+    }
+    if let Some(edb) = &c.edb {
+        out.push(format!("--remote-edb={edb}"));
+    }
+    if let Some(dir) = &c.portuale_dir {
+        out.push(format!("--remote-portuale-dir={dir}"));
+    }
+    if let Some(ssh_args) = &c.ssh_args {
+        out.push(format!("--remote-ssh-args={ssh_args}"));
+    }
+    if let Some(binary) = &c.portuale_binary {
+        out.push(format!("--remote-portuale-binary={binary}"));
+    }
+    if c.require_ledger_match {
+        out.push("--remote-require-ledger-match".to_owned());
+    }
+    out
+}
+
+/// `program` (`[<portuale>, mrg]`) + installazione binaria remota.
+///
+/// `program` resta intatto in testa, poi `--getbinpkgonly`, poi
+/// [`connection_args`], poi `--keep-going` solo se richiesto, poi gli
+/// atomi validati con [`validate::validate_atom`].
+pub fn install_argv(
+    program: &[String],
+    c: &Client,
+    atoms: &[String],
+    keep_going: bool,
+) -> Result<Vec<String>, String> {
+    let mut checked = Vec::with_capacity(atoms.len());
+    for atom in atoms {
+        checked.push(validate::validate_atom(atom)?);
+    }
+    let mut argv: Vec<String> = program.to_vec();
+    argv.push("--getbinpkgonly".to_owned());
+    argv.extend(connection_args(c));
+    if keep_going {
+        argv.push("--keep-going".to_owned());
+    }
+    argv.extend(checked);
+    Ok(argv)
+}
+
+/// `program` + solo connessione: il preflight senza atomi.
+///
+/// Niente `--remote-binpkg` (quello impacchetta un singolo file) e niente
+/// `--pretend` (ignorerebbe `--remote-*`).
+pub fn check_argv(program: &[String], c: &Client) -> Vec<String> {
+    let mut argv: Vec<String> = program.to_vec();
+    argv.extend(connection_args(c));
+    argv
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clients::{Placement, Side};
+
+    fn minimal(host: &str) -> Client {
+        Client {
+            name: "client-01".to_owned(),
+            agent: "default".to_owned(),
+            host: host.to_owned(),
+            user: None,
+            port: None,
+            key_file: None,
+            strict_host_key: None,
+            root: None,
+            etc_portage: None,
+            vdb: None,
+            edb: None,
+            portuale_dir: None,
+            ssh_args: None,
+            portuale_binary: None,
+            timeout: None,
+            max_clock_skew: None,
+            require_ledger_match: false,
+            note: None,
+            last_check: None,
+        }
+    }
+
+    fn full() -> Client {
+        Client {
+            name: "client-01".to_owned(),
+            agent: "default".to_owned(),
+            host: "client-01.example.lan".to_owned(),
+            user: Some("root".to_owned()),
+            port: Some(2222),
+            key_file: Some("/root/.ssh/id_ed25519".to_owned()),
+            strict_host_key: Some(StrictHostKey::AcceptNew),
+            root: Some("/".to_owned()),
+            etc_portage: Some(Placement {
+                side: Side::Server,
+                path: "/srv/etc-portage".to_owned(),
+            }),
+            vdb: Some(Placement {
+                side: Side::Server,
+                path: "/srv/vdb".to_owned(),
+            }),
+            edb: Some(Placement {
+                side: Side::Server,
+                path: "/srv/edb".to_owned(),
+            }),
+            portuale_dir: Some("/opt/portuale".to_owned()),
+            ssh_args: Some("-o A=b".to_owned()),
+            portuale_binary: Some("/usr/bin/portuale".to_owned()),
+            timeout: Some(30),
+            max_clock_skew: Some(60),
+            require_ledger_match: true,
+            note: None,
+            last_check: None,
+        }
+    }
+
+    fn program() -> Vec<String> {
+        vec!["/usr/bin/portuale".to_owned(), "mrg".to_owned()]
+    }
+
+    #[test]
+    fn minimal_client_only_hostname() {
+        let args = connection_args(&minimal("client-01.example.lan"));
+        assert_eq!(args, vec!["--remote-hostname=client-01.example.lan"]);
+    }
+
+    #[test]
+    fn full_client_emits_every_option_once_in_fixed_order() {
+        let args = connection_args(&full());
+        assert_eq!(
+            args,
+            vec![
+                "--remote-hostname=client-01.example.lan",
+                "--remote-user=root",
+                "--remote-port=2222",
+                "--remote-key-file=/root/.ssh/id_ed25519",
+                "--remote-timeout=30",
+                "--remote-strict-host-key-checking=accept-new",
+                "--remote-max-clock-skew=60",
+                "--remote-root=/",
+                "--remote-etc-portage=server:/srv/etc-portage",
+                "--remote-vdb=server:/srv/vdb",
+                "--remote-edb=server:/srv/edb",
+                "--remote-portuale-dir=/opt/portuale",
+                "--remote-ssh-args=-o A=b",
+                "--remote-portuale-binary=/usr/bin/portuale",
+                "--remote-require-ledger-match",
+            ]
+        );
+    }
+
+    #[test]
+    fn values_with_spaces_stay_one_token() {
+        let mut c = minimal("h");
+        c.ssh_args = Some("-o A=b".to_owned());
+        let args = connection_args(&c);
+        assert_eq!(args.len(), 2, "hostname più una sola opzione: {args:?}");
+        assert_eq!(args[1], "--remote-ssh-args=-o A=b");
+    }
+
+    #[test]
+    fn require_ledger_match_is_a_bare_flag() {
+        let mut on = minimal("h");
+        on.require_ledger_match = true;
+        let args = connection_args(&on);
+        assert!(
+            args.contains(&"--remote-require-ledger-match".to_owned()),
+            "flag presente: {args:?}"
+        );
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.starts_with("--remote-require-ledger-match=")),
+            "mai in forma --flag=valore: {args:?}"
+        );
+        let off = minimal("h");
+        assert!(
+            !off.require_ledger_match
+                && !connection_args(&off)
+                    .iter()
+                    .any(|a| a.contains("require-ledger-match")),
+            "assente quando false"
+        );
+    }
+
+    #[test]
+    fn placement_displayed_as_side_colon_path() {
+        let mut c = minimal("h");
+        c.etc_portage = Some(Placement {
+            side: Side::Client,
+            path: "/etc/portage".to_owned(),
+        });
+        c.vdb = Some(Placement {
+            side: Side::Server,
+            path: "/srv/vdb".to_owned(),
+        });
+        let args = connection_args(&c);
+        assert!(
+            args.contains(&"--remote-etc-portage=client:/etc/portage".to_owned()),
+            "{args:?}"
+        );
+        assert!(
+            args.contains(&"--remote-vdb=server:/srv/vdb".to_owned()),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn install_argv_has_getbinpkgonly_before_remote_options() {
+        let c = minimal("h.example");
+        let argv = install_argv(&program(), &c, &["sys-apps/portage".to_owned()], false)
+            .expect("atomo valido");
+        assert_eq!(argv[0], "/usr/bin/portuale");
+        assert_eq!(argv[1], "mrg");
+        assert_eq!(argv[2], "--getbinpkgonly", "subito dopo il programma");
+        assert_eq!(argv[3], "--remote-hostname=h.example");
+        assert_eq!(argv.last().unwrap(), "sys-apps/portage");
+    }
+
+    #[test]
+    fn keep_going_only_when_requested() {
+        let c = minimal("h");
+        let atoms = ["sys-apps/portage".to_owned()];
+        let with = install_argv(&program(), &c, &atoms, true).expect("valido");
+        assert_eq!(
+            with,
+            vec![
+                "/usr/bin/portuale",
+                "mrg",
+                "--getbinpkgonly",
+                "--remote-hostname=h",
+                "--keep-going",
+                "sys-apps/portage",
+            ]
+        );
+        let without = install_argv(&program(), &c, &atoms, false).expect("valido");
+        assert!(
+            !without.contains(&"--keep-going".to_owned()),
+            "assente senza richiesta: {without:?}"
+        );
+    }
+
+    #[test]
+    fn bad_atom_is_rejected() {
+        let c = minimal("h");
+        let err = install_argv(&program(), &c, &["; rm -rf /".to_owned()], false)
+            .expect_err("atomo con metacaratteri rifiutato");
+        assert!(err.contains("invalid atom"), "messaggio utile: {err}");
+    }
+
+    #[test]
+    fn check_argv_has_no_atoms() {
+        let c = full();
+        let argv = check_argv(&program(), &c);
+        let mut expected = program();
+        expected.extend(connection_args(&c));
+        assert_eq!(argv, expected);
+        assert!(
+            !argv.iter().any(|a| a == "--remote-binpkg"),
+            "mai --remote-binpkg nudo: {argv:?}"
+        );
+    }
+
+    #[test]
+    fn pretend_never_emitted() {
+        let c = full();
+        let install =
+            install_argv(&program(), &c, &["sys-apps/portage".to_owned()], true).expect("valido");
+        for argv in [connection_args(&c), install, check_argv(&program(), &c)] {
+            assert!(
+                !argv
+                    .iter()
+                    .any(|a| a == "--pretend" || a.starts_with("--pretend=")),
+                "nessun --pretend: {argv:?}"
+            );
+        }
+    }
+}
