@@ -1698,3 +1698,42 @@ mea7554d3ed080247 = ~testing
 
 # it: Lingua
 mf9fa830649a3450b = Language
+
+# it: agent non valido: usa solo minuscole, cifre, - e _ (max 32 caratteri)
+mb1d896a36c9d7172 = invalid agent: use only lowercase letters, digits, - and _ (max 32 characters)
+
+# it: argomenti ssh non validi: senza newline
+mc6164b2b46d13fe0 = invalid ssh arguments: no newlines
+
+# it: argomenti ssh troppo lunghi: max 512 caratteri
+m606ba6420e82eaeb = ssh arguments too long: max 512 characters
+
+# it: host non valido: 1-253 caratteri tra lettere, cifre, punti, trattini e due punti, senza spazi, non cominciare per - o .
+mfc66a9982ddcad9d = invalid host: 1-253 characters of letters, digits, dots, hyphens and colons, no spaces, must not start with - or .
+
+# it: lato non valido: usa client: o server:
+mf0f624d4e5cb4775 = invalid side: use client: or server:
+
+# it: nome non valido: usa solo minuscole, cifre, - e _ (max 32 caratteri)
+m765dba64fb078230 = invalid name: use only lowercase letters, digits, - and _ (max 32 characters)
+
+# it: nota troppo lunga: max 500 caratteri
+mc94fcf6cefe47a2a = note too long: max 500 characters
+
+# it: percorso non valido: non finire con //
+m4dce06ae1906b3d8 = invalid path: must not end with //
+
+# it: percorso non valido: usa un percorso assoluto senza newline
+mc720cf579b06b79e = invalid path: use an absolute path without newlines
+
+# it: porta non valida: usa un valore tra 1 e 65535
+mfbffaa2256552815 = invalid port: use a value between 1 and 65535
+
+# it: scarto massimo orologio non valido: usa un valore tra 0 e 86400
+m713ce140259b4139 = invalid max clock skew: use a value between 0 and 86400
+
+# it: timeout non valido: usa un valore tra 1 e 600
+m82a9bf5529e501b8 = invalid timeout: use a value between 1 and 600
+
+# it: utente non valido: usa solo minuscole, cifre, - e _ (max 32 caratteri)
+me48255f5df6ddbdc = invalid user: use only lowercase letters, digits, - and _ (max 32 characters)

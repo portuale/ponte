@@ -9,6 +9,7 @@ pub mod api;
 pub mod cache;
 pub mod catalog;
 pub mod cli;
+pub mod clients;
 pub mod config;
 pub mod depgraph;
 pub mod eix;
