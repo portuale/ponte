@@ -523,3 +523,88 @@ async fn cancel_of_finished_job_leaves_cancel_fields_empty() {
     assert!(job["cancel_requested_at"].is_null());
     assert_eq!(job["cancelling"], false);
 }
+
+#[test]
+fn old_job_json_without_new_fields_still_loads() {
+    let old =
+        r#"{"id":"X","kind":"sync","argv":["p"],"status":"done","exit_code":0,"created_at":1}"#;
+    let job: ponte_daemon::jobs::Job = serde_json::from_str(old).expect("old file loads");
+    assert_eq!(job.target_host, None);
+    assert_eq!(job.batch_id, None);
+    assert_eq!(job.id, "X");
+}
+
+#[tokio::test]
+async fn new_fields_roundtrip() {
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "ponte-remote-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("test dir");
+    let manager = JobManager::new(dir, 1);
+    let id = manager.create_remote(
+        "install",
+        vec!["true".to_owned()],
+        Some("client-a".to_owned()),
+        Some("batch-1".to_owned()),
+    );
+    let job = manager.get(&id).expect("job exists");
+    assert_eq!(job.target_host, Some("client-a".to_owned()));
+    assert_eq!(job.batch_id, Some("batch-1".to_owned()));
+    let json = serde_json::to_string(&job).expect("serializes");
+    assert!(json.contains("\"target_host\":\"client-a\""), "{json}");
+    assert!(json.contains("\"batch_id\":\"batch-1\""), "{json}");
+    let back: ponte_daemon::jobs::Job = serde_json::from_str(&json).expect("reloads");
+    assert_eq!(back.target_host, Some("client-a".to_owned()));
+    assert_eq!(back.batch_id, Some("batch-1".to_owned()));
+}
+
+#[tokio::test]
+async fn new_fields_absent_in_json_when_none() {
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "ponte-remote-plain-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("test dir");
+    let manager = JobManager::new(dir, 1);
+    let id = manager.create("sync", vec!["true".to_owned()]);
+    let job = manager.get(&id).expect("job exists");
+    assert_eq!(job.target_host, None);
+    assert_eq!(job.batch_id, None);
+    let value = serde_json::to_value(&job).expect("to value");
+    assert!(value.get("target_host").is_none(), "{value}");
+    assert!(value.get("batch_id").is_none(), "{value}");
+}
+
+#[tokio::test]
+async fn existing_create_with_extra_unchanged() {
+    let dir: PathBuf = std::env::temp_dir().join(format!(
+        "ponte-remote-extra-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("test dir");
+    let manager = JobManager::new(dir, 1);
+    let id = manager.create_with_extra(
+        "update",
+        vec!["p".to_owned(), "emerge".to_owned()],
+        Some(vec![1]),
+    );
+    let job = manager.get(&id).expect("job exists");
+    assert_eq!(job.kind, "update");
+    assert_eq!(job.argv, vec!["p".to_owned(), "emerge".to_owned()]);
+    assert_eq!(job.user_extra, Some(vec![1]));
+    assert_eq!(job.target_host, None);
+    assert_eq!(job.batch_id, None);
+}

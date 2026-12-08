@@ -333,6 +333,12 @@ pub struct Job {
     /// The job's id on the agent, once it has one: what a terminal attaches to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_job: Option<String>,
+    /// Remote client this job runs against, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_host: Option<String>,
+    /// Batch this job belongs to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_id: Option<String>,
 }
 
 /// Internal record: the served snapshot plus the cancel signal for a
@@ -469,6 +475,52 @@ impl JobManager {
                         cancelling: false,
                         progress: None,
                         agent_job: None,
+                        target_host: None,
+                        batch_id: None,
+                    },
+                    detail: JobDetail::default(),
+                    cancel_tx: None,
+                    cancel_requested: false,
+                    seq,
+                },
+            );
+            inner.queue.push_back(id.clone());
+        }
+        self.pump();
+        id
+    }
+
+    /// Like `create`, recording the remote client and batch the job belongs to.
+    pub fn create_remote(
+        &self,
+        kind: impl Into<String>,
+        argv: Vec<String>,
+        target_host: Option<String>,
+        batch_id: Option<String>,
+    ) -> String {
+        let id = Ulid::new().to_string();
+        {
+            let mut inner = self.inner.lock().expect("jobs lock");
+            let seq = inner.next_seq;
+            inner.next_seq += 1;
+            inner.jobs.insert(
+                id.clone(),
+                Record {
+                    job: Job {
+                        id: id.clone(),
+                        kind: kind.into(),
+                        argv,
+                        user_extra: None,
+                        status: Status::Queued,
+                        exit_code: None,
+                        error: None,
+                        created_at: Self::now_secs(),
+                        cancel_requested_at: None,
+                        cancelling: false,
+                        progress: None,
+                        agent_job: None,
+                        target_host,
+                        batch_id,
                     },
                     detail: JobDetail::default(),
                     cancel_tx: None,
@@ -510,6 +562,8 @@ impl JobManager {
                     cancelling: false,
                     progress: None,
                     agent_job: None,
+                    target_host: None,
+                    batch_id: None,
                 },
                 detail: JobDetail::default(),
                 cancel_tx: None,
