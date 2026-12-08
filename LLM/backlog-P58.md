@@ -6,3 +6,4 @@ Prima versione sul testo (`portuale-remote: <stage> <rc>`, `>>> Remote summary`)
 
 - Una tabella unica codice → messaggio → rimedio, tradotta con `t()`.
 - Test con log di esempio presi da run veri.
+- Host-key cambiata: portuale non la rileva (nessuna corrispondenza in `remote/*.rs`) e #1027 S0 deve decidere se leggere lo stderr di ssh o togliere il motivo. Fino ad allora ponte cerca il messaggio di ssh (`REMOTE HOST IDENTIFICATION HAS CHANGED`) nel log; se #1027 toglie il motivo, la ricerca nel log resta.
