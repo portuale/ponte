@@ -6,6 +6,7 @@
 pub mod agent;
 pub mod ansi;
 pub mod api;
+pub mod batches;
 pub mod cache;
 pub mod catalog;
 pub mod cli;
@@ -49,6 +50,8 @@ pub struct AppState {
     pub jobs: JobManager,
     /// Registro dei client remoti su file (P52).
     pub clients: clients::ClientStore,
+    /// Gestore dei lotti multi-host (P55).
+    pub batches: batches::BatchManager,
     /// Cache of slow reads (`/updates` plan), see [`cache`].
     pub cache: cache::ReadCache,
     /// Own cache of the `qlop` reads of `/logs`, validated by `stat`.
@@ -62,10 +65,15 @@ impl AppState {
     /// daemon calls [`AppState::start_watcher`] after building it.
     pub fn new(config: Config, jobs: JobManager) -> Self {
         let cache = cache::ReadCache::new();
-        // A finished write job changed the system: do not wait for the
-        // watcher's poll (backlog P17).
-        let on_finish = cache.clone();
-        jobs.set_on_finish(move || on_finish.invalidate());
+        // Un job finito invalida la cache e applica «ferma il lotto al
+        // primo errore»: un solo aggancio per entrambi.
+        let batches = batches::BatchManager::new(jobs.clone(), config.batches_dir());
+        let cache_hook = cache.clone();
+        let batches_hook = batches.clone();
+        jobs.set_on_finish(move || {
+            cache_hook.invalidate();
+            batches_hook.handle_finish();
+        });
         let agent = std::sync::Arc::new(agent::AgentLink::from_env());
         jobs.set_agent(agent.clone());
         let clients = clients::ClientStore::open(config.clients_file.clone());
@@ -73,6 +81,7 @@ impl AppState {
             config,
             jobs,
             clients,
+            batches,
             cache,
             logs: logs::LogCache::new(),
             agent,

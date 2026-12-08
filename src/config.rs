@@ -15,7 +15,8 @@ const DEFAULT_JOB_DIR: &str = "/run/ponte/jobs";
 /// Sestante `eix-update` cache location (`eix_update::default_file`, `/` root).
 const DEFAULT_SYNC_TIMESTAMP: &str = "/var/db/repos/gentoo/metadata/timestamp.chk";
 const DEFAULT_EIX_CACHE: &str = "/var/cache/eix/portage.eix";
-const DEFAULT_CLIENTS_FILE: &str = "/var/lib/ponte/clients.json";
+/// Directory di stato (`clients.json` e `batches/`).
+const DEFAULT_STATE_DIR: &str = "/var/lib/ponte";
 
 /// Daemon configuration sourced from the environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +107,29 @@ fn path_or(var: &str, default: &str) -> PathBuf {
 }
 
 impl Config {
+    /// Directory di stato (`PONTE_STATE_DIR`, default `/var/lib/ponte`).
+    pub fn state_dir_from_env() -> PathBuf {
+        env::var("PONTE_STATE_DIR")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_STATE_DIR))
+    }
+
+    /// Directory dei lotti: `PONTE_STATE_DIR/batches`, oppure la
+    /// `batches/` accanto a `clients.json` quando `PONTE_STATE_DIR`
+    /// non e` impostato (cosi` i test con un registro temporaneo
+    /// restano ermetici).
+    pub fn batches_dir(&self) -> PathBuf {
+        if let Some(state) = env::var("PONTE_STATE_DIR").ok().filter(|v| !v.is_empty()) {
+            return PathBuf::from(state).join("batches");
+        }
+        if let Some(parent) = self.clients_file.parent() {
+            return parent.join("batches");
+        }
+        PathBuf::from(DEFAULT_STATE_DIR).join("batches")
+    }
+
     /// Read configuration from the environment, applying spec defaults.
     /// Unparseable `PONTE_MAX_JOBS` falls back to the default (never panics).
     pub fn from_env() -> Self {
@@ -140,7 +164,13 @@ impl Config {
             make_conf: path_or("PONTE_MAKE_CONF", "/etc/portage/make.conf"),
             make_profile: path_or("PONTE_MAKE_PROFILE", "/etc/portage/make.profile"),
             log_dir: path_or("PONTE_LOG_DIR", "/var/log/portage"),
-            clients_file: path_or("PONTE_CLIENTS_FILE", DEFAULT_CLIENTS_FILE),
+            clients_file: match env::var("PONTE_CLIENTS_FILE")
+                .ok()
+                .filter(|v| !v.is_empty())
+            {
+                Some(p) => PathBuf::from(p),
+                None => Self::state_dir_from_env().join("clients.json"),
+            },
         }
     }
 
@@ -200,6 +230,7 @@ mod tests {
         "PONTE_MAKE_PROFILE",
         "PONTE_LOG_DIR",
         "PONTE_CLIENTS_FILE",
+        "PONTE_STATE_DIR",
         "PONTE_AGENT_SOCKET",
         "PONTE_AGENT_ADDR",
         "PONTE_AGENT_CA",
