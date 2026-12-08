@@ -84,6 +84,15 @@ pub const OPENAPI_JSON: &str = r#"{
     "/api/v1/config/make-conf": {
       "get": {"summary": "make.conf variables (file or make.conf/ directory, following source/. lines up to 5 levels deep; `file` is the origin file): { path, present, variables: [{ name, value, file, hidden }], profile: { name, target } | null (make.profile symlink), effective_available, effective: [{ name, value, hidden, from_make_conf, matches_make_conf, source_file?, tokens?: [{ token, from_make_conf }] (USE, FEATURES, L10N, PYTHON_TARGETS, VIDEO_CARDS, INPUT_DEVICES, RUBY_TARGETS only) }] (portageq envvar, fixed variable list) }; secret values are replaced with a placeholder"}
     },
+    "/api/v1/clients": {
+      "get": {"summary": "List registered remote clients: { clients, count } (never launches commands)"},
+      "post": {"summary": "Register a remote client (201 with the client; 422 invalid { error: { code, message, fields: [{ field, message }] } }, 409 duplicate)"}
+    },
+    "/api/v1/clients/{name}": {
+      "get": {"summary": "One registered client by name (404 not_found)"},
+      "put": {"summary": "Replace a registered client (404 not_found, 422 invalid, 409 duplicate)"},
+      "delete": {"summary": "Delete a registered client (404 not_found)"}
+    },
     "/api/v1/jobs": {
       "get": {"summary": "All jobs, oldest first"}
     },

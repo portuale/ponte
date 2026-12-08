@@ -73,6 +73,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .route("/api/v1/config/unmask", get(config_unmask_get))
         .route("/api/v1/config/make-conf", get(config_make_conf_get))
+        .route("/api/v1/clients", get(clients_list).post(clients_create))
+        .route(
+            "/api/v1/clients/{name}",
+            get(client_get).put(client_put).delete(client_delete),
+        )
         .route("/api/v1/jobs", get(jobs_list))
         .route("/api/v1/jobs/{id}", get(job_get))
         .route("/api/v1/jobs/{id}/cancel", post(job_cancel))
@@ -1652,6 +1657,135 @@ async fn config_mask(
         body,
     )
     .await
+}
+
+/// 422 for a client the registry refuses: `{ error: { code: "invalid",
+/// message, fields: [{ field, message }] } }` (one entry per rejected
+/// field, messages in Italian like the page errors).
+fn invalid_client(errs: Vec<crate::clients::FieldError>) -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({ "error": {
+            "code": "invalid",
+            "message": "invalid client",
+            "fields": errs.iter().map(|e| json!({
+                "field": e.field,
+                "message": e.message,
+            })).collect::<Vec<_>>(),
+        } })),
+    )
+}
+
+/// Store failure that is neither invalid, duplicate nor missing (I/O or an
+/// unreadable schema the registry refuses to overwrite).
+fn store_io(message: String) -> (StatusCode, Json<Value>) {
+    error("store_error", message, StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// `GET /api/v1/clients` → `{ clients, count }`, sorted by name. No
+/// command is launched: the registry is only read.
+async fn clients_list(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let clients = state.clients.list();
+    (
+        StatusCode::OK,
+        Json(json!({ "clients": clients, "count": clients.len() })),
+    )
+}
+
+/// `POST /api/v1/clients` → 201 with the registered client. `Invalid`
+/// maps to 422 `invalid` (with per-field names), a taken name to 409
+/// `duplicate`. No command is launched.
+async fn clients_create(
+    State(state): State<AppState>,
+    JsonOrForm(body): JsonOrForm<crate::clients::Client>,
+) -> (StatusCode, Json<Value>) {
+    match state.clients.create(body.clone()) {
+        Ok(()) => (
+            StatusCode::CREATED,
+            Json(serde_json::to_value(body).unwrap_or(Value::Null)),
+        ),
+        Err(crate::clients::StoreError::Invalid(errs)) => invalid_client(errs),
+        Err(crate::clients::StoreError::Duplicate) => error(
+            "duplicate",
+            format!("client {} already exists", body.name),
+            StatusCode::CONFLICT,
+        ),
+        Err(crate::clients::StoreError::NotFound) => error(
+            "not_found",
+            format!("client {} not found", body.name),
+            StatusCode::NOT_FOUND,
+        ),
+        Err(crate::clients::StoreError::Io(message)) => store_io(message),
+    }
+}
+
+/// `GET /api/v1/clients/{name}` → the client, or 404 `not_found`.
+async fn client_get(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> (StatusCode, Json<Value>) {
+    match state.clients.get(&name) {
+        Some(client) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(client).unwrap_or(Value::Null)),
+        ),
+        None => error(
+            "not_found",
+            format!("client {name} not found"),
+            StatusCode::NOT_FOUND,
+        ),
+    }
+}
+
+/// `PUT /api/v1/clients/{name}` → 200 with the replaced client. The body
+/// carries the full client (rename by sending another `name` is allowed);
+/// unknown names are 404 `not_found`, taken ones 409 `duplicate`.
+async fn client_put(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    JsonOrForm(body): JsonOrForm<crate::clients::Client>,
+) -> (StatusCode, Json<Value>) {
+    match state.clients.update(&name, body.clone()) {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(body).unwrap_or(Value::Null)),
+        ),
+        Err(crate::clients::StoreError::Invalid(errs)) => invalid_client(errs),
+        Err(crate::clients::StoreError::Duplicate) => error(
+            "duplicate",
+            format!("client {} already exists", body.name),
+            StatusCode::CONFLICT,
+        ),
+        Err(crate::clients::StoreError::NotFound) => error(
+            "not_found",
+            format!("client {name} not found"),
+            StatusCode::NOT_FOUND,
+        ),
+        Err(crate::clients::StoreError::Io(message)) => store_io(message),
+    }
+}
+
+/// `DELETE /api/v1/clients/{name}` → 200 `{ name }`; unknown names are
+/// 404 `not_found`.
+async fn client_delete(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> (StatusCode, Json<Value>) {
+    match state.clients.delete(&name) {
+        Ok(()) => (StatusCode::OK, Json(json!({ "name": name }))),
+        Err(crate::clients::StoreError::Invalid(errs)) => invalid_client(errs),
+        Err(crate::clients::StoreError::Duplicate) => error(
+            "duplicate",
+            format!("client {name} already exists"),
+            StatusCode::CONFLICT,
+        ),
+        Err(crate::clients::StoreError::NotFound) => error(
+            "not_found",
+            format!("client {name} not found"),
+            StatusCode::NOT_FOUND,
+        ),
+        Err(crate::clients::StoreError::Io(message)) => store_io(message),
+    }
 }
 
 /// `GET /api/v1/jobs` → all jobs, oldest first.
