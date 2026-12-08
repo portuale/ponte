@@ -52,9 +52,11 @@ Queste regole vanno **copiate in `LLM/opencode/context.md`** (fetta S00, testo i
 
 `ponte-impl` e `ponte-ro` sono già scritti (2026-12-08): non hanno `model:` nel frontmatter, il modello lo passa il driver. Sono scritti apposta per ponte; gli agenti `muse-spark*` e `ds-flash*` parlano di portuale/pmtest e **non** vanno usati su ponte. `ponte-ro` nega `edit` e `write` e limita `bash` a git di lettura, `cat`/`ls`/`grep`/`rg`/`wc` e `cargo test --offline`.
 
-Da verificare una volta, prima di S00 (due minuti):
-1. `opencode run --help`: nomi dei flag per agente e modello, e che `--model` sovrascriva l'assenza di `model:` (se il modello non cambia, servono quattro file: `ponte-impl-muse`, `ponte-impl-ds`, `ponte-ro-muse`, `ponte-ro-ds`, identici salvo `model:`).
-2. I permessi sono nel formato a mappa `permission:` (come gli agenti `codebase-memory*`); i vecchi agenti usano una lista `permissions:`. Prova: `opencode run --agent ponte-ro "crea il file /tmp/opencode/x"` deve essere rifiutato, e `git commit` con `ponte-impl` pure. Se non lo è, il formato non è applicato: si dice al proprietario prima di eseguire qualunque fetta.
+Verificato il 2026-12-08 su opencode 2.4.4 con `deepseek-v4.1-flash` (stessa logica dei permessi per entrambi i modelli):
+- `--agent`, `--model` e `--auto` esistono; `--model` funziona con agenti senza `model:`. Il driver usa `--auto` (approva solo ciò che non è negato esplicitamente).
+- `ponte-ro`: `touch` e `sed -i` rifiutati («Permission denied: shell»), nessuno strumento di scrittura disponibile, `git diff` e `cargo test --offline` consentiti. **I comandi composti** (pipe, `;`, `echo`) sono valutati pezzo per pezzo: ogni pezzo deve essere nell'elenco (`tail`/`head` sì, `echo` no). Il revisore non deve concatenare con `echo`.
+- `ponte-impl`: `git commit`, `git push`, `cargo update` rifiutati; scrittura file, `cargo` e `git status` consentiti.
+- `LLM/tools/gate.sh` non esiste ancora (lo crea S00), come atteso.
 
 Perché incrociare: un modello rilegge male il proprio codice; l'altro trova più facilmente test vuoti, firme diverse dalla fetta e testi non tradotti. Il revisore **non modifica nulla**: riporta difetti numerati.
 
@@ -354,7 +356,7 @@ Scheletro: i flag di `opencode run` vanno verificati con `opencode run --help` e
 # uso: run-slice.sh S05 opencode-go/muse-spark-1.3-contributor opencode-go/deepseek-v4.1-flash   (modello implementatore, modello revisore)
 set -u
 SLICE=$1; IA=ponte-impl; IM=$2; RA=ponte-ro; RM=$3
-OC=(opencode run)                  # verifica: opencode run --help
+OC=(opencode run --auto)           # flag verificati su opencode 2.4.4: --agent, --model, --auto (senza --auto un permesso «ask» blocca il run)
 AGENT_FLAG=--agent; MODEL_FLAG=--model
 cd /home/vivo/repo/PORTUALE/ponte
 SF=LLM/opencode/slices/$SLICE.md
