@@ -35,7 +35,7 @@ pub struct SlotUpgrade {
 impl SlotUpgrade {
     /// Explanation for the badge `title`, e.g. `slot 3.11: 3.11.8 → 3.11.9`.
     pub fn describe(&self) -> String {
-        format!("slot {}: {} → {}", self.slot, self.from, self.to)
+        crate::i18n::tf("slot {0}: {1} → {2}", &[&self.slot, &self.from, &self.to])
     }
 }
 
@@ -54,8 +54,10 @@ pub fn upgrade_title(upgrades: &[SlotUpgrade], in_plan: Option<bool>) -> String 
     let text = describe_upgrades(upgrades);
     match in_plan {
         _ if text.is_empty() => text,
-        Some(true) => format!("{text} (nel piano di aggiornamento)"),
-        Some(false) => format!("{text} (non nel piano corrente: bloccato o escluso)"),
+        Some(true) => crate::i18n::tf("{0} (nel piano di aggiornamento)", &[&text]),
+        Some(false) => {
+            crate::i18n::tf("{0} (non nel piano corrente: bloccato o escluso)", &[&text])
+        }
         None => text,
     }
 }

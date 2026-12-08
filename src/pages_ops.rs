@@ -154,7 +154,7 @@ impl From<&InvalidArg> for ArgErrView {
 struct PlanRow {
     n: usize,
     code: &'static str,
-    title: &'static str,
+    title: String,
     cp: String,
     from: String,
     to: String,
@@ -173,16 +173,16 @@ struct PlanSummary {
     total: usize,
 }
 
-fn outcome_code(e: &pretend::Entry) -> (&'static str, &'static str) {
+fn outcome_code(e: &pretend::Entry) -> (&'static str, String) {
     match e.outcome.as_str() {
-        "upgrade" => ("U", "aggiornamento"),
-        "new" if e.new_slot => ("NS", "nuovo slot"),
-        "new" => ("N", "nuovo"),
-        "reinstall" => ("R", "ricompilazione"),
-        "downgrade" => ("D", "downgrade"),
-        "already_installed" => ("=", "già installato"),
-        "no_visible_candidate" => ("?", "nessun candidato visibile"),
-        _ => ("?", "esito sconosciuto"),
+        "upgrade" => ("U", crate::i18n::t("aggiornamento")),
+        "new" if e.new_slot => ("NS", crate::i18n::t("nuovo slot")),
+        "new" => ("N", crate::i18n::t("nuovo")),
+        "reinstall" => ("R", crate::i18n::t("ricompilazione")),
+        "downgrade" => ("D", crate::i18n::t("downgrade")),
+        "already_installed" => ("=", crate::i18n::t("già installato")),
+        "no_visible_candidate" => ("?", crate::i18n::t("nessun candidato visibile")),
+        _ => ("?", crate::i18n::t("esito sconosciuto")),
     }
 }
 
@@ -208,8 +208,11 @@ fn plan_rows(entries: Vec<pretend::Entry>) -> (Vec<PlanRow>, PlanSummary) {
             "@world".to_owned()
         } else if let Some(first) = e.required_by.first() {
             match e.required_by.len() {
-                1 => format!("dipendenza di {first}"),
-                n => format!("dipendenza di {first} e altri {}", n - 1),
+                1 => crate::i18n::tf("dipendenza di {0}", &[first]),
+                n => crate::i18n::tf(
+                    "dipendenza di {0} {1}",
+                    &[first, &crate::i18n::tn("e {0} altro", "e {0} altri", (n - 1) as i64)],
+                ),
             }
         } else {
             "—".to_owned()
@@ -297,7 +300,7 @@ struct PlanView {
 #[derive(Template)]
 #[template(path = "updates.html")]
 struct UpdatesPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     opts: OptsView,
     arg_error: Option<ArgErrView>,
@@ -352,11 +355,11 @@ fn plan_argv(state: &AppState, tail: &[String]) -> Vec<String> {
 
 fn plan_from_result(result: &cache::ReadResult) -> Result<Plan, String> {
     match result {
-        Err(e) => Err(format!("backend non disponibile: {e}")),
+        Err(e) => Err(crate::i18n::tf("backend non disponibile: {0}", &[e])),
         Ok(out) => match pretend::parse_entries(&out.stdout) {
             Ok(entries) => Ok((entries, pretend::slot_conflict_list(&out.stdout))),
-            Err(_) if out.exit != 0 => Err(format!("pretend fallito (exit {})", out.exit)),
-            Err(e) => Err(format!("output pretend illeggibile: {e}")),
+            Err(_) if out.exit != 0 => Err(crate::i18n::tf("pretend fallito (exit {0})", &[&out.exit])),
+            Err(e) => Err(crate::i18n::tf("output pretend illeggibile: {0}", &[&e])),
         },
     }
 }
@@ -414,7 +417,7 @@ pub(crate) fn progress_parts(view: &cache::View) -> (String, Option<u32>) {
             p.summary(),
             p.restart_fraction().map(|f| (f * 100.0).round() as u32),
         ),
-        (None, Some(secs)) => (format!("In corso da {secs} s"), None),
+        (None, Some(secs)) => (crate::i18n::tf("In corso da {0} s", &[&secs]), None),
         (None, None) => (String::new(), None),
     }
 }
@@ -446,26 +449,30 @@ async fn plan_view(state: &AppState, opts: &UpdateOpts, force: bool, oob: bool) 
             progress_bar,
             stderr_line: stderr_line_of(&view),
             exclude: opts.exclude.clone(),
-            status: "Calcolo del piano in corso…".to_owned(),
+            status: crate::i18n::t("Calcolo del piano in corso…"),
             ..plan_view_error(
-                "Il primo calcolo del piano può richiedere diversi secondi.".to_owned(),
+                crate::i18n::t("Il primo calcolo del piano può richiedere diversi secondi."),
                 oob,
             )
         };
     };
     let age = cache::format_age(value.age_secs());
     let status = if view.fresh {
-        format!("Piano calcolato {age} fa.")
+        crate::i18n::tf("Piano calcolato {0} fa.", &[&age])
     } else if view.other_argv {
-        format!(
-            "Elenco calcolato {age} fa con altre opzioni (`{}`): obsoleto, ricalcolo in corso…",
-            display_argv(&value.argv)
+        crate::i18n::tf(
+            "Elenco calcolato {0} fa con altre opzioni (`{1}`): obsoleto, ricalcolo in corso…",
+            &[&age, &display_argv(&value.argv)],
         )
     } else if force {
-        format!("Ricalcolo richiesto: elenco di {age} fa, ricalcolo in corso…")
+        crate::i18n::tf(
+            "Ricalcolo richiesto: elenco di {0} fa, ricalcolo in corso…",
+            &[&age],
+        )
     } else {
-        format!(
-            "Elenco di {age} fa: il sistema è cambiato dopo il calcolo, obsoleto. Ricalcolo in corso…"
+        crate::i18n::tf(
+            "Elenco di {0} fa: il sistema è cambiato dopo il calcolo, obsoleto. Ricalcolo in corso…",
+            &[&age],
         )
     };
     let (has_plan, plan_error, entries, conflicts) = match plan_from_result(&value.result) {
@@ -515,7 +522,7 @@ async fn render_updates(
             PlanView {
                 exclude: opts.exclude.clone(),
                 ..plan_view_error(
-                    "Piano non ricalcolato: correggi gli argomenti extra.".to_owned(),
+                    crate::i18n::t("Piano non ricalcolato: correggi gli argomenti extra."),
                     false,
                 )
             },
@@ -529,7 +536,7 @@ async fn render_updates(
         crate::templates::refresh_content("/updates", &p, plan.pending || plan.stale)
     });
     render_html(UpdatesPage {
-        title: "Aggiornamenti",
+        title: crate::i18n::t("Aggiornamenti"),
         active: "updates",
         opts: OptsView::from(&opts),
         arg_error,
@@ -557,7 +564,7 @@ async fn fragment_updates_plan(
             PlanView {
                 exclude: o.exclude,
                 ..plan_view_error(
-                    format!("Argomento {}: {} — {}", e.index + 1, e.token, e.reason),
+                    crate::i18n::tf("Argomento {0}: {1} — {2}", &[&(e.index + 1), &e.token, &e.reason]),
                     true,
                 )
             }
@@ -683,13 +690,13 @@ async fn updates_sync(State(state): State<AppState>) -> Response {
 // Coda
 // ---------------------------------------------------------------------
 
-fn status_view(s: Status) -> (&'static str, &'static str) {
+fn status_view(s: Status) -> (String, &'static str) {
     match s {
-        Status::Queued => ("in attesa", "ops-st ops-st-q"),
-        Status::Running => ("in esecuzione", "ops-st ops-st-run"),
-        Status::Done => ("completato", "ops-st ops-st-ok"),
-        Status::Failed => ("fallito", "ops-st ops-st-ko"),
-        Status::Cancelled => ("annullato", "ops-st ops-st-q"),
+        Status::Queued => (crate::i18n::t("in attesa"), "ops-st ops-st-q"),
+        Status::Running => (crate::i18n::t("in esecuzione"), "ops-st ops-st-run"),
+        Status::Done => (crate::i18n::t("completato"), "ops-st ops-st-ok"),
+        Status::Failed => (crate::i18n::t("fallito"), "ops-st ops-st-ko"),
+        Status::Cancelled => (crate::i18n::t("annullato"), "ops-st ops-st-q"),
     }
 }
 
@@ -697,19 +704,19 @@ fn status_view(s: Status) -> (&'static str, &'static str) {
 pub(crate) fn since_label(since: u64, now: u64) -> String {
     let d = now.saturating_sub(since);
     if d < 60 {
-        format!("da {d} s")
+        crate::i18n::tf("da {0} s", &[&d])
     } else if d < 3600 {
-        format!("da {} min", d / 60)
+        crate::i18n::tf("da {0} min", &[&(d / 60)])
     } else {
-        format!("da {} h", d / 3600)
+        crate::i18n::tf("da {0} h", &[&(d / 3600)])
     }
 }
 
 /// Status badge of a job: a running job being cancelled is shown as such,
 /// not as plain «in esecuzione» (the status itself stays `running`).
-fn job_status_view(job: &Job) -> (&'static str, &'static str) {
+fn job_status_view(job: &Job) -> (String, &'static str) {
     if job.status == Status::Running && job.cancelling {
-        ("annullamento in corso", "ops-st ops-st-warn")
+        (crate::i18n::t("annullamento in corso"), "ops-st ops-st-warn")
     } else {
         status_view(job.status)
     }
@@ -718,7 +725,7 @@ fn job_status_view(job: &Job) -> (&'static str, &'static str) {
 struct JobItem {
     id: String,
     label: String,
-    status_label: &'static str,
+    status_label: String,
     status_cls: &'static str,
     meta: String,
     selected: bool,
@@ -731,7 +738,7 @@ fn job_item(job: &Job, selected: &str) -> JobItem {
             .cancel_requested_at
             .map(|at| since_label(at, crate::jobs::JobManager::now_secs()))
             .unwrap_or_default(),
-        (Status::Failed, Some(code)) => format!("{} · exit {code}", fmt_ts(job.created_at)),
+        (Status::Failed, Some(code)) => crate::i18n::tf("{0} · exit {1}", &[&fmt_ts(job.created_at), &code]),
         _ => fmt_ts(job.created_at),
     };
     JobItem {
@@ -820,7 +827,7 @@ pub(crate) fn progress_view(job: &Job) -> ProgressView {
     let of = if p.of > 0 { p.of } else { p.total.unwrap_or(0) };
     let mut text = String::new();
     if p.n > 0 {
-        text = format!("pacchetto {} di {}", p.n, p.of.max(p.n));
+        text = crate::i18n::tf("pacchetto {0} di {1}", &[&p.n, &p.of.max(p.n)]);
         if !p.cpv.is_empty() {
             text.push_str(&format!(" · {}", p.cpv));
         }
@@ -828,14 +835,26 @@ pub(crate) fn progress_view(job: &Job) -> ProgressView {
             text.push_str(&format!(" · {}", p.phase));
         }
         if let Some(f) = &p.fetch {
-            text.push_str(&format!(" · scarico {} {}", f.file, human_bytes(f.bytes)));
-            if let Some(total) = f.total {
-                text.push_str(&format!(" di {}", human_bytes(total)));
-            }
+            let bytes = human_bytes(f.bytes);
+            let fetch = match f.total {
+                Some(total) => crate::i18n::tf(
+                    "scarico {0} {1} di {2}",
+                    &[&f.file, &bytes, &human_bytes(total)],
+                ),
+                None => crate::i18n::tf("scarico {0} {1}", &[&f.file, &bytes]),
+            };
+            text.push_str(&format!(" · {fetch}"));
         }
-        text.push_str(&format!(" · {} completati", p.done));
+        text.push_str(&format!(
+            " · {}",
+            crate::i18n::tf("{0} completati", &[&p.done])
+        ));
     } else if let Some(total) = p.total {
-        text = format!("piano di {total} pacchetti");
+        text = crate::i18n::tn(
+            "piano di {0} pacchetto",
+            "piano di {0} pacchetti",
+            i64::from(total),
+        );
     }
     let (question, choices) = p
         .prompt
@@ -860,7 +879,7 @@ struct QueueJobTpl {
     argv_parts: Vec<(String, bool)>,
     has_extra: bool,
     kind: String,
-    status_label: &'static str,
+    status_label: String,
     status_cls: &'static str,
     created: String,
     exit_code: String,
@@ -922,7 +941,7 @@ fn render_queue_job(job: &Job) -> String {
 
 struct PkgView {
     cpv: String,
-    outcome: &'static str,
+    outcome: String,
     state: String,
     state_cls: &'static str,
     duration: String,
@@ -935,13 +954,13 @@ struct QueuePackagesTpl {
     summary: String,
 }
 
-fn outcome_label(outcome: &str) -> &'static str {
+fn outcome_label(outcome: &str) -> String {
     match outcome {
-        "new" => "nuovo",
-        "upgrade" => "aggiornamento",
-        "downgrade" => "downgrade",
-        "reinstall" => "ricompilazione",
-        _ => "",
+        "new" => crate::i18n::t("nuovo"),
+        "upgrade" => crate::i18n::t("aggiornamento"),
+        "downgrade" => crate::i18n::t("downgrade"),
+        "reinstall" => crate::i18n::t("ricompilazione"),
+        _ => String::new(),
     }
 }
 
@@ -954,23 +973,23 @@ fn render_queue_packages(state: &AppState, id: &str) -> String {
         .iter()
         .map(|p| {
             let (label, cls) = match &p.state {
-                PkgState::Pending => ("in attesa".to_owned(), "ops-st ops-st-q"),
+                PkgState::Pending => (crate::i18n::t("in attesa"), "ops-st ops-st-q"),
                 PkgState::Running(phase) => {
                     running += 1;
                     let label = if phase.is_empty() {
-                        "in corso".to_owned()
+                        crate::i18n::t("in corso")
                     } else {
-                        format!("in corso · {phase}")
+                        crate::i18n::tf("in corso · {0}", &[phase])
                     };
                     (label, "ops-st ops-st-run")
                 }
                 PkgState::Done => {
                     done += 1;
-                    ("completato".to_owned(), "ops-st ops-st-ok")
+                    (crate::i18n::t("completato"), "ops-st ops-st-ok")
                 }
                 PkgState::Failed => {
                     failed += 1;
-                    ("fallito".to_owned(), "ops-st ops-st-ko")
+                    (crate::i18n::t("fallito"), "ops-st ops-st-ko")
                 }
             };
             PkgView {
@@ -983,8 +1002,12 @@ fn render_queue_packages(state: &AppState, id: &str) -> String {
         })
         .collect();
     let summary = format!(
-        "{} pacchetti · {done} completati · {running} in corso · {failed} falliti",
-        rows.len()
+        "{} · {}",
+        crate::i18n::tn("{0} pacchetto", "{0} pacchetti", rows.len() as i64),
+        crate::i18n::tf(
+            "{0} completati · {1} in corso · {2} falliti",
+            &[&done, &running, &failed]
+        )
     );
     render_html(QueuePackagesTpl { rows, summary })
 }
@@ -1074,7 +1097,7 @@ async fn fragment_queue_packages(
         Some(_) => Html(render_queue_packages(&state, &id)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Html("<p class=\"error\">Job non trovato.</p>".to_owned()),
+            Html(format!("<p class=\"error\">{}</p>", crate::i18n::t("Job non trovato."))),
         )
             .into_response(),
     }
@@ -1089,7 +1112,7 @@ async fn fragment_queue_elog(
         Some(_) => Html(render_queue_elog(&state, &id)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Html("<p class=\"error\">Job non trovato.</p>".to_owned()),
+            Html(format!("<p class=\"error\">{}</p>", crate::i18n::t("Job non trovato."))),
         )
             .into_response(),
     }
@@ -1098,7 +1121,7 @@ async fn fragment_queue_elog(
 #[derive(Template)]
 #[template(path = "queue.html")]
 struct QueuePage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     list_html: String,
     job_html: String,
@@ -1147,7 +1170,7 @@ async fn queue_page(
         tab,
         tab_html,
         live,
-        title: "Coda",
+        title: crate::i18n::t("Coda"),
         active: "queue",
         list_html: render_queue_list(&state, &selected),
         job_html: job.as_ref().map(render_queue_job).unwrap_or_default(),
@@ -1178,7 +1201,7 @@ async fn fragment_queue_job(
         Some(job) => Html(render_queue_job(&job)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Html("<p class=\"error\">Job non trovato.</p>".to_owned()),
+            Html(format!("<p class=\"error\">{}</p>", crate::i18n::t("Job non trovato."))),
         )
             .into_response(),
     }
@@ -1188,7 +1211,7 @@ async fn queue_cancel(State(state): State<AppState>, Path(id): Path<String>) -> 
     if state.jobs.get(&id).is_none() {
         return (
             StatusCode::NOT_FOUND,
-            Html("<p>Job non trovato.</p>".to_owned()),
+            Html(format!("<p>{}</p>", crate::i18n::t("Job non trovato."))),
         )
             .into_response();
     }
@@ -1212,10 +1235,12 @@ async fn queue_answer(
         Ok(()) => Redirect::to(&format!("/queue?job={id}")).into_response(),
         Err(e) => {
             let (status, axum::Json(body)) = crate::api::answer_response(&id, Err(e));
-            let message = body["error"]["message"].as_str().unwrap_or("errore");
+            let message = body["error"]["message"]
+                .as_str()
+                .map_or_else(|| crate::i18n::t("errore"), str::to_owned);
             (
                 status,
-                Html(format!("<p class=\"error\">{}</p>", escape_html(message))),
+                Html(format!("<p class=\"error\">{}</p>", escape_html(&message))),
             )
                 .into_response()
         }
@@ -1228,14 +1253,14 @@ async fn queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> R
     let Some(job) = state.jobs.get(&id) else {
         return (
             StatusCode::NOT_FOUND,
-            Html("<p>Job non trovato.</p>".to_owned()),
+            Html(format!("<p>{}</p>", crate::i18n::t("Job non trovato."))),
         )
             .into_response();
     };
     if !can_retry(&job) {
         return (
             StatusCode::CONFLICT,
-            Html("<p>Questo job non si può ripetere.</p>".to_owned()),
+            Html(format!("<p>{}</p>", crate::i18n::t("Questo job non si può ripetere."))),
         )
             .into_response();
     }
@@ -1247,7 +1272,7 @@ async fn queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> R
 
 async fn queue_log(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let Some(path) = state.jobs.log_path(&id) else {
-        return (StatusCode::NOT_FOUND, "job non trovato\n").into_response();
+        return (StatusCode::NOT_FOUND, format!("{}\n", crate::i18n::t("job non trovato"))).into_response();
     };
     let bytes = std::fs::read(path).unwrap_or_default();
     (
@@ -1382,7 +1407,7 @@ struct CfgFile {
 #[derive(Template)]
 #[template(path = "config.html")]
 struct ConfigPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     world_on: bool,
     use_on: bool,
@@ -1570,17 +1595,17 @@ const CONFIG_PAGE_WAIT: Duration = Duration::from_millis(300);
 /// Italian origin of an effective value.
 fn effective_origin(e: &crate::profile::EffectiveVar) -> String {
     if !e.from_make_conf {
-        return "dal profilo/ambiente".to_owned();
+        return crate::i18n::t("dal profilo/ambiente");
     }
     let base = if e.matches_make_conf {
-        "make.conf"
+        "make.conf".to_owned()
     } else {
-        "make.conf, combinato con profilo/ambiente"
+        crate::i18n::t("make.conf, combinato con profilo/ambiente")
     };
     match e.source_file.as_deref() {
         // The main file is already named «make.conf».
-        Some(f) if f != "make.conf" => format!("{base} ({f})"),
-        _ => base.to_owned(),
+        Some(f) if f != "make.conf" => crate::i18n::tf("{0} ({1})", &[&base, &f]),
+        _ => base,
     }
 }
 
@@ -1774,7 +1799,7 @@ async fn render_config(
         .collect();
 
     render_html(ConfigPage {
-        title: "Configurazione",
+        title: crate::i18n::t("Configurazione"),
         active: "config",
         world_on: section == Section::World,
         use_on: section == Section::Use,
@@ -1840,8 +1865,7 @@ fn api_message(body: &Value) -> String {
     body.get("error")
         .and_then(|e| e.get("message"))
         .and_then(Value::as_str)
-        .unwrap_or("operazione rifiutata")
-        .to_owned()
+        .map_or_else(|| crate::i18n::t("operazione rifiutata"), str::to_owned)
 }
 
 /// Turn an API answer into the flash message and the page status.
@@ -1874,8 +1898,8 @@ async fn config_world_post(
     let add = form.get("add").cloned();
     let remove = form.get("remove").cloned();
     let ok_msg = match (&add, &remove) {
-        (Some(a), _) if !a.trim().is_empty() => format!("Aggiunto al world: {}", a.trim()),
-        (_, Some(r)) if !r.trim().is_empty() => format!("Tolto dal world: {}", r.trim()),
+        (Some(a), _) if !a.trim().is_empty() => crate::i18n::tf("Aggiunto al world: {0}", &[&a.trim()]),
+        (_, Some(r)) if !r.trim().is_empty() => crate::i18n::tf("Tolto dal world: {0}", &[&r.trim()]),
         _ => String::new(),
     };
     let (status, body) = api::config_world(
@@ -1900,16 +1924,11 @@ async fn config_use_post(
     let atom = form.get("atom").cloned().unwrap_or_default();
     let value = form.get("value").cloned().unwrap_or_default();
     let removing = form.get("remove").is_some_and(|v| v == "on" || v == "true");
-    let ok_msg = format!(
-        "{} {} {}",
-        if removing {
-            "Eliminata la riga"
-        } else {
-            "Aggiunta la riga"
-        },
-        atom.trim(),
-        value.trim()
-    );
+    let ok_msg = if removing {
+        crate::i18n::tf("Eliminata la riga {0} {1}", &[&atom.trim(), &value.trim()])
+    } else {
+        crate::i18n::tf("Aggiunta la riga {0} {1}", &[&atom.trim(), &value.trim()])
+    };
     let body = api::ConfigValueBody {
         atom,
         value,

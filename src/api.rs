@@ -79,7 +79,18 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/jobs/{id}/answer", post(job_answer))
         .route("/api/v1/jobs/{id}/log", get(job_log))
         .route("/api/v1/events", get(events))
+        .layer(axum::middleware::from_fn(italian_api))
         .with_state(state)
+}
+
+/// Middleware of the `/api/v1` routes: the JSON `message` fields are part of
+/// the API contract, so they stay in Italian whatever the request language
+/// (the page code translates the same messages with `crate::i18n::t`).
+pub(crate) async fn italian_api(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    crate::i18n::with_lang(crate::i18n::Lang::IT, next.run(req)).await
 }
 
 fn error(code: &str, message: String, status: StatusCode) -> (StatusCode, Json<Value>) {

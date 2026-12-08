@@ -88,13 +88,19 @@ fn now_secs() -> u64 {
 pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Html<String> {
     let now = now_secs();
     let (agent_ok, agent_text) = match state.agent.status().await {
-        AgentStatus::NotConfigured => (false, "portuale-agent non configurato".to_owned()),
-        AgentStatus::Up { jobs: 0, .. } => (true, "portuale-agent raggiungibile".to_owned()),
+        AgentStatus::NotConfigured => (false, crate::i18n::t("portuale-agent non configurato")),
+        AgentStatus::Up { jobs: 0, .. } => (true, crate::i18n::t("portuale-agent raggiungibile")),
         AgentStatus::Up { jobs, active } => (
             true,
-            format!("portuale-agent raggiungibile · {jobs} job, {active} attivi"),
+            crate::i18n::tf(
+                "portuale-agent raggiungibile · {0} job, {1} attivi",
+                &[&jobs, &active],
+            ),
         ),
-        AgentStatus::Down(why) => (false, format!("portuale-agent non raggiungibile: {why}")),
+        AgentStatus::Down(why) => (
+            false,
+            crate::i18n::tf("portuale-agent non raggiungibile: {0}", &[&why]),
+        ),
     };
     let eix = mtime_secs(&state.config.eix_cache());
     let sync = sync_secs(&state.config.sync_timestamp());
@@ -103,16 +109,15 @@ pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Ht
         agent_text,
         eix_ok: eix.is_some(),
         eix_text: eix.map_or_else(
-            || "eix: cache assente".to_owned(),
-            |t| format!("eix: aggiornata il {}", fmt_ts(t)),
+            || crate::i18n::t("eix: cache assente"),
+            |t| crate::i18n::tf("eix: aggiornata il {0}", &[&fmt_ts(t)]),
         ),
         sync_text: sync.map_or_else(
-            || "ultimo sync: sconosciuto".to_owned(),
+            || crate::i18n::t("ultimo sync: sconosciuto"),
             |t| {
-                format!(
-                    "ultimo sync: {} ({} fa)",
-                    fmt_ts(t),
-                    format_age(now.saturating_sub(t))
+                crate::i18n::tf(
+                    "ultimo sync: {0} ({1} fa)",
+                    &[&fmt_ts(t), &format_age(now.saturating_sub(t))],
                 )
             },
         ),

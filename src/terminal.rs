@@ -70,7 +70,10 @@ fn same_origin(headers: &HeaderMap) -> bool {
 fn forbidden() -> Response {
     (
         StatusCode::FORBIDDEN,
-        Html("<p class=\"error\">Richiesta da un'altra origine rifiutata.</p>".to_owned()),
+        Html(format!(
+            "<p class=\"error\">{}</p>",
+            crate::i18n::t("Richiesta da un'altra origine rifiutata.")
+        )),
     )
         .into_response()
 }
@@ -84,7 +87,7 @@ struct TermJob {
 #[derive(Template)]
 #[template(path = "terminal.html")]
 struct TerminalPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     agent_up: bool,
     agent_text: String,
@@ -104,8 +107,11 @@ async fn page(
 async fn render_page(state: &AppState, selected: &str, notice: &str) -> Html<String> {
     let (agent_up, agent_text) = match state.agent.status().await {
         AgentStatus::Up { .. } => (true, String::new()),
-        AgentStatus::NotConfigured => (false, "portuale-agent non configurato".to_owned()),
-        AgentStatus::Down(why) => (false, format!("portuale-agent non raggiungibile: {why}")),
+        AgentStatus::NotConfigured => (false, crate::i18n::t("portuale-agent non configurato")),
+        AgentStatus::Down(why) => (
+            false,
+            crate::i18n::tf("portuale-agent non raggiungibile: {0}", &[&why]),
+        ),
     };
     let mut jobs = Vec::new();
     let mut job_label = String::new();
@@ -140,7 +146,7 @@ async fn render_page(state: &AppState, selected: &str, notice: &str) -> Html<Str
         selected.to_owned()
     };
     Html(render_html(TerminalPage {
-        title: "Terminale",
+        title: crate::i18n::t("Terminale"),
         active: "shell",
         agent_up,
         agent_text,
@@ -154,9 +160,13 @@ async fn render_page(state: &AppState, selected: &str, notice: &str) -> Html<Str
 /// A job that needs the agent: refuse to start it anywhere else.
 async fn start_interactive(state: &AppState, kind: &str, argv: Vec<String>) -> Response {
     if !matches!(state.agent.route(), Ok(Some(_))) {
-        return render_page(state, "", "Serve portuale-agent: non è configurato.")
-            .await
-            .into_response();
+        return render_page(
+            state,
+            "",
+            &crate::i18n::t("Serve portuale-agent: non è configurato."),
+        )
+        .await
+        .into_response();
     }
     let id = state.jobs.create(kind, argv);
     Redirect::to(&format!("/shell?job={id}")).into_response()
@@ -196,8 +206,8 @@ async fn start_program(
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
             Html(format!(
-                "<p class=\"error\">Programma non ammesso: {}</p>",
-                escape_html(&form.program)
+                "<p class=\"error\">{}</p>",
+                crate::i18n::tf("Programma non ammesso: {0}", &[&escape_html(&form.program)])
             )),
         )
             .into_response();

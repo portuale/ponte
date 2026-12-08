@@ -166,7 +166,7 @@ pub(crate) fn eix_cache_error(state: &AppState) -> Option<String> {
     if std::fs::metadata(state.config.eix_cache()).is_ok() {
         None
     } else {
-        Some("eix cache mancante: run eix-update".to_owned())
+        Some(crate::i18n::t("eix cache mancante: run eix-update"))
     }
 }
 
@@ -351,7 +351,7 @@ async fn render_search_rows(
         .await
     {
         Ok(Ok(out)) => out,
-        Ok(Err(e)) => return search_error(format!("backend non disponibile: {e}")),
+        Ok(Err(e)) => return search_error(crate::i18n::tf("backend non disponibile: {0}", &[&e])),
         Err(view) => {
             let url = format!(
                 "/fragments/search-rows?q={}&installed_only={installed_only}&limit={limit}",
@@ -361,11 +361,11 @@ async fn render_search_rows(
         }
     };
     if out.exit != 0 {
-        return search_error(format!("eix fallito (exit {})", out.exit));
+        return search_error(crate::i18n::tf("eix fallito (exit {0})", &[&out.exit]));
     }
     let mut items = match eix::parse_search(&out.stdout) {
         Ok(items) => items,
-        Err(e) => return search_error(format!("output eix illeggibile: {e}")),
+        Err(e) => return search_error(crate::i18n::tf("output eix illeggibile: {0}", &[&e])),
     };
     if installed_only {
         items.retain(|item| !item.installed.is_empty());
@@ -445,7 +445,7 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         Ok(Ok(out)) => out,
         Ok(Err(e)) => {
             tpl.has_error = true;
-            tpl.error = format!("backend non disponibile: {e}");
+            tpl.error = crate::i18n::tf("backend non disponibile: {0}", &[&e]);
             return render_html(tpl);
         }
         Err(view) => {
@@ -455,7 +455,7 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
     };
     if out.exit != 0 {
         tpl.has_error = true;
-        tpl.error = format!("eix fallito (exit {})", out.exit);
+        tpl.error = crate::i18n::tf("eix fallito (exit {0})", &[&out.exit]);
         return render_html(tpl);
     }
     match eix::parse_detail(&out.stdout, cp) {
@@ -673,7 +673,7 @@ async fn render_installed_rows(state: &AppState) -> String {
             return render_html(InstalledRowsTpl {
                 rows: Vec::new(),
                 has_error: true,
-                error: format!("backend non disponibile: {e}"),
+                error: crate::i18n::tf("backend non disponibile: {0}", &[&e]),
             });
         }
     };
@@ -681,7 +681,7 @@ async fn render_installed_rows(state: &AppState) -> String {
         return render_html(InstalledRowsTpl {
             rows: Vec::new(),
             has_error: true,
-            error: format!("eix fallito (exit {})", out.exit),
+            error: crate::i18n::tf("eix fallito (exit {0})", &[&out.exit]),
         });
     }
     let world = crate::catalog::world_set(state);
@@ -729,7 +729,7 @@ async fn render_installed_rows(state: &AppState) -> String {
         Err(e) => render_html(InstalledRowsTpl {
             rows: Vec::new(),
             has_error: true,
-            error: format!("output eix illeggibile: {e}"),
+            error: crate::i18n::tf("output eix illeggibile: {0}", &[&e]),
         }),
     }
 }
@@ -778,14 +778,16 @@ async fn render_depclean_preview(state: &AppState, raw_atoms: &str) -> String {
             atoms: atoms.join(" "),
         }),
         Ok(Err(api::DepcleanError::Spawn(e))) => {
-            render_html(fail(format!("backend non disponibile: {e}")))
+            render_html(fail(crate::i18n::tf("backend non disponibile: {0}", &[&e])))
         }
-        Ok(Err(api::DepcleanError::Failed { exit, .. })) => {
-            render_html(fail(format!("depclean --pretend fallito (exit {exit})")))
-        }
-        Ok(Err(api::DepcleanError::Parse(e))) => {
-            render_html(fail(format!("output depclean illeggibile: {e}")))
-        }
+        Ok(Err(api::DepcleanError::Failed { exit, .. })) => render_html(fail(crate::i18n::tf(
+            "depclean --pretend fallito (exit {0})",
+            &[&exit],
+        ))),
+        Ok(Err(api::DepcleanError::Parse(e))) => render_html(fail(crate::i18n::tf(
+            "output depclean illeggibile: {0}",
+            &[&e],
+        ))),
     }
 }
 
@@ -802,7 +804,7 @@ async fn fragment_depclean_preview(
 #[derive(Template)]
 #[template(path = "discover.html")]
 struct DiscoverPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     q: String,
     rows: String,
@@ -822,7 +824,7 @@ async fn discover(
     let rows = render_search_rows(&state, &q, installed_only, 50).await;
     let refresh = refresh_content("/discover", &params, is_pending(&rows));
     Html(render_html(DiscoverPage {
-        title: "Discover",
+        title: crate::i18n::t("Discover"),
         active: "discover",
         q,
         rows,
@@ -833,7 +835,7 @@ async fn discover(
 #[derive(Template)]
 #[template(path = "installed.html")]
 struct InstalledPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     rows: String,
     /// Atoms typed in the depclean box, and its preview when requested.
@@ -861,7 +863,7 @@ async fn installed(
         is_pending(&rows) || is_pending(&depclean),
     );
     Html(render_html(InstalledPage {
-        title: "Installate",
+        title: crate::i18n::t("Installate"),
         active: "installed",
         rows,
         depclean_atoms,
@@ -915,13 +917,13 @@ async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
 #[derive(Template)]
 #[template(path = "tools.html")]
 struct ToolsPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
 }
 
 async fn tools() -> Html<String> {
     Html(render_html(ToolsPage {
-        title: "Strumenti",
+        title: crate::i18n::t("Strumenti"),
         active: "tools",
     }))
 }

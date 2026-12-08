@@ -373,14 +373,14 @@ pub fn router() -> Router<AppState> {
 #[derive(Template)]
 #[template(path = "graph.html")]
 struct GraphPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
 }
 
 /// `GET /graph`: the page; the graph itself loads from the API.
 async fn page() -> Html<String> {
     Html(crate::templates::render_html(GraphPage {
-        title: "Grafo delle dipendenze",
+        title: crate::i18n::t("Grafo delle dipendenze"),
         active: "installed",
     }))
 }

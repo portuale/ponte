@@ -72,18 +72,18 @@ impl Progress {
     /// The restart part only appears when there is a budget.
     pub fn summary(&self) -> String {
         let phase = match self.phase.as_str() {
-            "index" => "Caricamento degli indici".to_owned(),
-            "order" => "Ordinamento del merge".to_owned(),
-            _ => format!("{} pacchetti analizzati", thousands(self.nodes)),
+            "index" => crate::i18n::t("Caricamento degli indici"),
+            "order" => crate::i18n::t("Ordinamento del merge"),
+            _ => crate::i18n::tf("{0} pacchetti analizzati", &[&thousands(self.nodes)]),
         };
-        let mut s = format!("{phase} · {} dipendenze", thousands(self.deps));
+        let mut s = crate::i18n::tf("{0} · {1} dipendenze", &[&phase, &thousands(self.deps)]);
         if self.max_restarts > 0 {
-            s.push_str(&format!(
-                " · riavvio {} di {}",
-                self.restarts, self.max_restarts
+            s.push_str(&crate::i18n::tf(
+                " · riavvio {0} di {1}",
+                &[&self.restarts, &self.max_restarts],
             ));
         }
-        s.push_str(&format!(" · {} s", self.elapsed_ms / 1000));
+        s.push_str(&crate::i18n::tf(" · {0} s", &[&(self.elapsed_ms / 1000)]));
         s
     }
 }

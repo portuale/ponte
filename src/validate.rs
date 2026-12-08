@@ -150,11 +150,10 @@ impl InvalidArg {
 
     /// Human message for the UI and the API `message` field.
     pub fn message(&self) -> String {
-        format!(
-            "argomento {} ({:?}) non valido: {}",
-            self.index + 1,
-            self.token,
-            self.reason
+        let token = format!("{:?}", self.token);
+        crate::i18n::tf(
+            "argomento {0} ({1}) non valido: {2}",
+            &[&(self.index + 1), &token, &self.reason],
         )
     }
 }
@@ -188,7 +187,7 @@ pub fn split_words(text: &str) -> Result<Vec<String>, InvalidArg> {
                             return Err(InvalidArg::new(
                                 tokens.len(),
                                 &cur,
-                                "apice singolo non chiuso",
+                                crate::i18n::t("apice singolo non chiuso"),
                             ));
                         }
                     }
@@ -211,7 +210,7 @@ pub fn split_words(text: &str) -> Result<Vec<String>, InvalidArg> {
                             return Err(InvalidArg::new(
                                 tokens.len(),
                                 &cur,
-                                "doppio apice non chiuso",
+                                crate::i18n::t("doppio apice non chiuso"),
                             ));
                         }
                     }
@@ -225,7 +224,7 @@ pub fn split_words(text: &str) -> Result<Vec<String>, InvalidArg> {
                         return Err(InvalidArg::new(
                             tokens.len(),
                             &cur,
-                            "backslash finale senza carattere",
+                            crate::i18n::t("backslash finale senza carattere"),
                         ));
                     }
                 }
@@ -239,7 +238,7 @@ pub fn split_words(text: &str) -> Result<Vec<String>, InvalidArg> {
             return Err(InvalidArg::new(
                 MAX_EXTRA_TOKENS,
                 "",
-                format!("troppi argomenti (massimo {MAX_EXTRA_TOKENS})"),
+                crate::i18n::tf("troppi argomenti (massimo {0})", &[&MAX_EXTRA_TOKENS]),
             ));
         }
     }
@@ -250,7 +249,7 @@ pub fn split_words(text: &str) -> Result<Vec<String>, InvalidArg> {
         return Err(InvalidArg::new(
             MAX_EXTRA_TOKENS,
             "",
-            format!("troppi argomenti (massimo {MAX_EXTRA_TOKENS})"),
+            crate::i18n::tf("troppi argomenti (massimo {0})", &[&MAX_EXTRA_TOKENS]),
         ));
     }
     Ok(tokens)
@@ -351,27 +350,37 @@ const GOVERNED_SHORT: &[char] = &['a', 'p'];
 /// Options that move the target system.
 const TARGET_LONG: &[&str] = &["root", "config-root", "sysroot", "prefix", "eroot", "broot"];
 
-const CLASS_REASON: &str = "cambia il tipo di comando (per --sync, --unmerge, --depclean, --config esistono azioni dedicate)";
-const GOVERNED_REASON: &str = "opzione gestita da ponte, non modificabile qui";
-const TARGET_REASON: &str = "sposta il sistema bersaglio: non ammessa";
+fn class_reason() -> String {
+    crate::i18n::t(
+        "cambia il tipo di comando (per --sync, --unmerge, --depclean, --config esistono azioni dedicate)",
+    )
+}
 
-fn long_reason(name: &str) -> Option<&'static str> {
+fn governed_reason() -> String {
+    crate::i18n::t("opzione gestita da ponte, non modificabile qui")
+}
+
+fn target_reason() -> String {
+    crate::i18n::t("sposta il sistema bersaglio: non ammessa")
+}
+
+fn long_reason(name: &str) -> Option<String> {
     if CLASS_LONG.contains(&name) {
-        Some(CLASS_REASON)
+        Some(class_reason())
     } else if GOVERNED_LONG.contains(&name) {
-        Some(GOVERNED_REASON)
+        Some(governed_reason())
     } else if TARGET_LONG.contains(&name) {
-        Some(TARGET_REASON)
+        Some(target_reason())
     } else {
         None
     }
 }
 
-fn short_reason(c: char) -> Option<&'static str> {
+fn short_reason(c: char) -> Option<String> {
     if CLASS_SHORT.contains(&c) {
-        Some(CLASS_REASON)
+        Some(class_reason())
     } else if GOVERNED_SHORT.contains(&c) {
-        Some(GOVERNED_REASON)
+        Some(governed_reason())
     } else {
         None
     }
@@ -405,23 +414,36 @@ fn validate_set(s: &str) -> bool {
 
 fn check_value(val: Val, name: &str, value: &str) -> Result<(), String> {
     match val {
-        Val::None => Err(format!("--{name} non accetta un valore")),
-        Val::Atom => validate_atom(value)
-            .map(|_| ())
-            .map_err(|_| format!("--{name} richiede un atomo categoria/pacchetto valido")),
+        Val::None => Err(crate::i18n::tf("--{0} non accetta un valore", &[&name])),
+        Val::Atom => validate_atom(value).map(|_| ()).map_err(|_| {
+            crate::i18n::tf(
+                "--{0} richiede un atomo categoria/pacchetto valido",
+                &[&name],
+            )
+        }),
         Val::Int { max, .. } => match value.parse::<u32>() {
             Ok(n) if (1..=max).contains(&n) => Ok(()),
-            _ => Err(format!("--{name} richiede un intero tra 1 e {max}")),
+            _ => Err(crate::i18n::tf(
+                "--{0} richiede un intero tra 1 e {1}",
+                &[&name, &max],
+            )),
         },
         Val::Float => match value.parse::<f64>() {
             Ok(n) if n.is_finite() && n > 0.0 => Ok(()),
-            _ => Err(format!("--{name} richiede un numero positivo")),
+            _ => Err(crate::i18n::tf(
+                "--{0} richiede un numero positivo",
+                &[&name],
+            )),
         },
         Val::Enum(options) => {
             if options.contains(&value) {
                 Ok(())
             } else {
-                Err(format!("--{name} richiede uno tra: {}", options.join(", ")))
+                let list = options.join(", ");
+                Err(crate::i18n::tf(
+                    "--{0} richiede uno tra: {1}",
+                    &[&name, &list],
+                ))
             }
         }
     }
@@ -436,24 +458,34 @@ pub fn validate_update_argv(tokens: &[String]) -> Result<(), InvalidArg> {
     while i < tokens.len() {
         let tok = tokens[i].as_str();
         if tok.len() > MAX_TOKEN_LEN {
-            return Err(InvalidArg::new(i, &tok[..32], "token troppo lungo"));
+            return Err(InvalidArg::new(
+                i,
+                &tok[..32],
+                crate::i18n::t("token troppo lungo"),
+            ));
         }
         if tok.chars().any(char::is_control) {
             return Err(InvalidArg::new(
                 i,
                 tok,
-                "caratteri di controllo non ammessi",
+                crate::i18n::t("caratteri di controllo non ammessi"),
             ));
         }
         if tok.contains([';', '|', '&', '>', '<', '$', '`', '(', ')']) {
             return Err(InvalidArg::new(
                 i,
                 tok,
-                "metacarattere di shell: non c'è nessuna shell, il carattere resta letterale e non è ammesso",
+                crate::i18n::t(
+                    "metacarattere di shell: non c'è nessuna shell, il carattere resta letterale e non è ammesso",
+                ),
             ));
         }
         if tok == "--" || tok == "-" {
-            return Err(InvalidArg::new(i, tok, "separatore non ammesso"));
+            return Err(InvalidArg::new(
+                i,
+                tok,
+                crate::i18n::t("separatore non ammesso"),
+            ));
         }
         if let Some(rest) = tok.strip_prefix("--") {
             let (name, inline) = match rest.split_once('=') {
@@ -467,7 +499,7 @@ pub fn validate_update_argv(tokens: &[String]) -> Result<(), InvalidArg> {
                 return Err(InvalidArg::new(
                     i,
                     tok,
-                    "opzione sconosciuta per questo comando",
+                    crate::i18n::t("opzione sconosciuta per questo comando"),
                 ));
             };
             match (inline, spec.val) {
@@ -491,7 +523,7 @@ pub fn validate_update_argv(tokens: &[String]) -> Result<(), InvalidArg> {
                         return Err(InvalidArg::new(
                             i,
                             tok,
-                            format!("--{name} richiede un valore"),
+                            crate::i18n::tf("--{0} richiede un valore", &[&name]),
                         ));
                     };
                     check_value(val, name, next).map_err(|r| InvalidArg::new(i + 1, next, r))?;
@@ -510,7 +542,7 @@ pub fn validate_update_argv(tokens: &[String]) -> Result<(), InvalidArg> {
                     return Err(InvalidArg::new(
                         i,
                         tok,
-                        format!("opzione corta sconosciuta: -{c}"),
+                        crate::i18n::tf("opzione corta sconosciuta: -{0}", &[&c]),
                     ));
                 };
                 if let Val::Int { .. } = spec.val {
@@ -535,17 +567,21 @@ pub fn validate_update_argv(tokens: &[String]) -> Result<(), InvalidArg> {
             return Err(InvalidArg::new(
                 i,
                 tok,
-                "assegnazione d'ambiente non ammessa nel campo (niente VAR=valore)",
+                crate::i18n::t("assegnazione d'ambiente non ammessa nel campo (niente VAR=valore)"),
             ));
         } else if tok.starts_with('@') {
             if !validate_set(tok) {
-                return Err(InvalidArg::new(i, tok, "set non valido (atteso @nome)"));
+                return Err(InvalidArg::new(
+                    i,
+                    tok,
+                    crate::i18n::t("set non valido (atteso @nome)"),
+                ));
             }
         } else if let Err(e) = validate_atom(tok) {
             return Err(InvalidArg::new(
                 i,
                 tok,
-                format!("atteso un'opzione, un atomo o un @set ({e})"),
+                crate::i18n::tf("atteso un'opzione, un atomo o un @set ({0})", &[&e]),
             ));
         }
         i += 1;

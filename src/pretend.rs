@@ -129,20 +129,18 @@ pub fn abort_reason(stdout: &str) -> Option<String> {
             .unwrap_or_default()
     };
     Some(match text("reason") {
-        Some("masked-dep") => format!(
-            "dipendenza mascherata {} (richiesta da {})",
-            text("atom").unwrap_or("?"),
-            text("parent").unwrap_or("?")
+        Some("masked-dep") => crate::i18n::tf(
+            "dipendenza mascherata {0} (richiesta da {1})",
+            &[&text("atom").unwrap_or("?"), &text("parent").unwrap_or("?")],
         ),
-        Some("unsatisfied-atom") => format!(
-            "dipendenza non soddisfacibile {} (richiesta da {})",
-            text("atom").unwrap_or("?"),
-            text("parent").unwrap_or("?")
+        Some("unsatisfied-atom") => crate::i18n::tf(
+            "dipendenza non soddisfacibile {0} (richiesta da {1})",
+            &[&text("atom").unwrap_or("?"), &text("parent").unwrap_or("?")],
         ),
-        Some("unserializable-cycle") => format!("ciclo non ordinabile: {}", members()),
-        Some("virtual-cycle") => format!("ciclo tra virtual: {}", members()),
+        Some("unserializable-cycle") => crate::i18n::tf("ciclo non ordinabile: {0}", &[&members()]),
+        Some("virtual-cycle") => crate::i18n::tf("ciclo tra virtual: {0}", &[&members()]),
         Some(other) => other.to_owned(),
-        None => "il resolver si è fermato".to_owned(),
+        None => crate::i18n::t("il resolver si è fermato"),
     })
 }
 

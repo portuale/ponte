@@ -1218,3 +1218,480 @@ ma8e04494c04cb202 = { $a0 }, all architectures
 
 # it: è un
 m8a9b040497b9b9d9 = is a
+
+# it:  (mostrate le prime {0}: troncato)
+mf12edae02b6e2b89 = { " (showing the first " }{ $a0 }{ ": truncated)" }
+
+# it:  · riavvio {0} di {1}
+m0046625c00e62daa = { " · restart " }{ $a0 }{ " of " }{ $a1 }
+
+# it:  · {0} s
+m427f6bff26f05f37 = { " · " }{ $a0 }{ " s" }
+
+# it: --{0} non accetta un valore
+mfc8ffec32f6cdf5b = --{ $a0 } does not take a value
+
+# it: --{0} richiede un atomo categoria/pacchetto valido
+mcb3d667980820177 = --{ $a0 } requires a valid category/package atom
+
+# it: --{0} richiede un intero tra 1 e {1}
+mcc2b312cdd62dffa = --{ $a0 } requires an integer between 1 and { $a1 }
+
+# it: --{0} richiede un numero positivo
+m5adec94781313cfc = --{ $a0 } requires a positive number
+
+# it: --{0} richiede un valore
+m7a1e5f8a4ac741f6 = --{ $a0 } requires a value
+
+# it: --{0} richiede uno tra: {1}
+mb383b667341df654 = --{ $a0 } requires one of: { $a1 }
+
+# it: ; ricerca limitata ai primi 1 MB del file (troncato)
+m2c5f59d360374853 = ; search limited to the first 1 MB of the file (truncated)
+
+# it: A quale pacchetto appartiene un file.
+m2c2b0ac4a811d517 = Which package owns a file.
+
+# it: Aggiunta la riga {0} {1}
+mbb711528b1763c50 = Added line { $a0 } { $a1 }
+
+# it: Aggiunto al world: {0}
+m87a7662baf0121b4 = Added to world: { $a0 }
+
+# it: Argomento {0}: {1} — {2}
+m52aa87d291997d1a = Argument { $a0 }: { $a1 } — { $a2 }
+
+# it: Calcolo del piano in corso…
+mdf97b64746f7e233 = Computing the plan…
+
+# it: Caricamento degli indici
+m53b40ad3922f6fe2 = Loading indexes
+
+# it: Discover
+m2d6a5f1d98d0738e = Discover
+
+# it: Elenco calcolato {0} fa con altre opzioni (`{1}`): obsoleto, ricalcolo in corso…
+mcc14d97b3bc2b61a = List computed { $a0 } ago with other options (`{ $a1 }`): obsolete, recomputing…
+
+# it: Elenco di {0} fa: il sistema è cambiato dopo il calcolo, obsoleto. Ricalcolo in corso…
+m66981893cdacea3b = List from { $a0 } ago: the system changed after it was computed, obsolete. Recomputing…
+
+# it: Eliminata la riga {0} {1}
+meab8ea60c4e45c1a = Removed line { $a0 } { $a1 }
+
+# it: File installati da un pacchetto, o i pacchetti installati che corrispondono.
+mc8ba6bb993c7d3d0 = Installed files of a package, or the installed packages that match.
+
+# it: Il primo calcolo del piano può richiedere diversi secondi.
+mbcd963ccda475981 = The first plan computation can take several seconds.
+
+# it: In corso da {0} s
+m9c8b4a0f8498db6c = Running for { $a0 } s
+
+# it: Installate
+m59a63826ea8a8800 = Installed
+
+# it: Job non trovato.
+md309efd8455a3a4e = Job not found.
+
+# it: Messaggi elog di tutte le installazioni.
+m06ab2a3691334bc9 = Elog messages of all installations.
+
+# it: Mostrato solo il primo MB del file (troncato); {0} righe.
+mad19a5f0ac0a8160 = Showing only the first MB of the file (truncated); { $a0 } lines.
+
+# it: Ordinamento del merge
+m201f5eb85c826166 = Sorting the merge
+
+# it: Pacchetti installati che dipendono da un pacchetto.
+mb1cd7bc96218b29e = Installed packages that depend on a package.
+
+# it: Piano calcolato {0} fa.
+m347adddc61c89145 = Plan computed { $a0 } ago.
+
+# it: Piano non ricalcolato: correggi gli argomenti extra.
+md08424bb0b226a04 = Plan not recomputed: fix the extra arguments.
+
+# it: Programma non ammesso: {0}
+m9911b02f5f55d87f = Program not allowed: { $a0 }
+
+# it: Questo job non si può ripetere.
+ma308482e58205142 = This job cannot be repeated.
+
+# it: Ricalcolo richiesto: elenco di {0} fa, ricalcolo in corso…
+m97a6a0c081c84a26 = Recomputation requested: list from { $a0 } ago, recomputing…
+
+# it: Richiesta da un'altra origine rifiutata.
+m6ce1f37904cf140e = Request from another origin refused.
+
+# it: Serve portuale-agent: non è configurato.
+m03776cbef8bdfc97 = portuale-agent is needed: it is not configured.
+
+# it: Storico e durata delle compilazioni.
+m31d290892f7437f4 = History and duration of builds.
+
+# it: Tolto dal world: {0}
+m67363dd72b44a7b0 = Removed from world: { $a0 }
+
+# it: Ultime {0} righe (il file è più lungo).
+mfc49eaf8206cd72f = Last { $a0 } lines (the file is longer).
+
+# it: aggiornamento
+m5bf1d38b497062ea = update
+
+# it: annullato
+m9e1cb76b59fcfa17 = cancelled
+
+# it: anteprima fallita (exit {0})
+m3ffc8360992eac90 = preview failed (exit { $a0 })
+
+# it: anteprima non disponibile: {0}
+m4d65ee332612b283 = preview unavailable: { $a0 }
+
+# it: apice singolo non chiuso
+m8aceb15cc8b696a4 = unclosed single quote
+
+# it: applet sconosciuto
+m597ecde4ef9fcdc4 = unknown applet
+
+# it: argomento {0} ({1}) non valido: {2}
+m613d4cf8d0ed1e19 = argument { $a0 } ({ $a1 }) invalid: { $a2 }
+
+# it: assegnazione d'ambiente non ammessa nel campo (niente VAR=valore)
+m4e4c8bc336ed5702 = environment assignment not allowed in this field (no VAR=value)
+
+# it: atteso un'opzione, un atomo o un @set ({0})
+mb44bd1ed3f691f2d = expected an option, an atom or an @set ({ $a0 })
+
+# it: backend non disponibile: {0}
+m13366fa422d4f9c2 = backend unavailable: { $a0 }
+
+# it: backslash finale senza carattere
+md8418ee94872e33c = trailing backslash with no character
+
+# it: cambia il tipo di comando (per --sync, --unmerge, --depclean, --config esistono azioni dedicate)
+m641850189f036cf0 = changes the type of command (--sync, --unmerge, --depclean, --config have dedicated actions)
+
+# it: caratteri di controllo non ammessi
+m00b8bfb2efcb2327 = control characters not allowed
+
+# it: ciclo non ordinabile: {0}
+m50c633daf44ebabf = unorderable cycle: { $a0 }
+
+# it: ciclo tra virtual: {0}
+m50c1d001aa79772b = cycle between virtuals: { $a0 }
+
+# it: compilazioni in corso
+mb40c7f390b4b005e = builds in progress
+
+# it: completato
+m203e132891f82f4b = completed
+
+# it: cpv {0} non valido
+m48c56a304dd7ca98 = cpv { $a0 } invalid
+
+# it: da {0} h
+m2833c92a5da128cc = { $a0 } h ago
+
+# it: da {0} min
+m852d7711294c5100 = { $a0 } min ago
+
+# it: da {0} s
+m2833e42a5da156ad = { $a0 } s ago
+
+# it: dal profilo/ambiente
+m88b6bb94d7c17b45 = from profile/environment
+
+# it: data {0} non valida
+mcba60f0d51122f01 = date { $a0 } invalid
+
+# it: depclean --pretend fallito (exit {0})
+m3aab818269b6b66d = depclean --pretend failed (exit { $a0 })
+
+# it: dipendenza di {0}
+m575eb35cc955eef2 = dependency of { $a0 }
+
+# it: dipendenza di {0} {1}
+ma0a13afd58d2907d = dependency of { $a0 } { $a1 }
+
+# it: dipendenza mascherata {0} (richiesta da {1})
+ma9e26b3e5b319115 = masked dependency { $a0 } (required by { $a1 })
+
+# it: dipendenza non soddisfacibile {0} (richiesta da {1})
+m92b4a28f19532016 = unsatisfiable dependency { $a0 } (required by { $a1 })
+
+# it: directory dei log non leggibile: {0}
+m725c14448f18f69b = log directory not readable: { $a0 }
+
+# it: doppio apice non chiuso
+mdd4003eacda1b232 = unclosed double quote
+
+# it: downgrade
+m351c8d84b1e1e6c4 = downgrade
+
+# it: durata di ogni compilazione
+m0b65029f24f5ded2 = duration of each build
+
+# it: durata media per pacchetto
+ma0ee6bfa290dc0e8 = average duration per package
+
+# it: e {0} altro
+m84a458885e6d911e =
+    { $a0 ->
+        [one] and { $a0 } other
+       *[other] and { $a0 } others
+    }
+
+# it: eix cache mancante: run eix-update
+m992c25cdd9ff49a1 = eix cache missing: run eix-update
+
+# it: eix fallito (exit {0})
+mb01cc78e0baf7011 = eix failed (exit { $a0 })
+
+# it: eix: aggiornata il {0}
+m4540670c4012264f = eix: updated on { $a0 }
+
+# it: eix: cache assente
+m5bb49e3ef882463e = eix: cache missing
+
+# it: elogv: uscita con codice {0}
+mbc2efbc13ed76384 = elogv: exited with code { $a0 }
+
+# it: equery uses fallito (exit {0})
+m16bec621c58e2dbe = equery uses failed (exit { $a0 })
+
+# it: errore
+mc7f6224f397265bc = error
+
+# it: escluso
+m7a7e9c352a8e14e3 = excluded
+
+# it: esito sconosciuto
+m6be40e2b5c24f6ec = unknown outcome
+
+# it: fallito
+m6de2b51c69f78446 = failed
+
+# it: file installati dal pacchetto
+mefa9919ad796f196 = installed files of the package
+
+# it: flag effettive non disponibili: {0}
+mb69f26ef4f43a22e = effective flags unavailable: { $a0 }
+
+# it: flag non valida
+m0ed48edc08291b15 = invalid flag
+
+# it: già installato
+m9bcfbce12b5cde11 = already installed
+
+# it: il pacchetto non ha flag USE
+m7a02dfb125151c74 = the package has no USE flags
+
+# it: il resolver si è fermato
+mc873ac67d85cc52f = the resolver stopped
+
+# it: in attesa
+m5a2f11752b2a3544 = waiting
+
+# it: in corso
+m33420946f33016dc = running
+
+# it: in corso · {0}
+mc4997147d37ff741 = running · { $a0 }
+
+# it: in esecuzione
+mbcd8545aa85b8928 = running
+
+# it: job non trovato
+macc0e02e11db3af4 = job not found
+
+# it: la ricerca non può iniziare con '-'
+m4dcbf2a98fb3e2a4 = the search cannot start with '-'
+
+# it: livello {0} non valido (all, warn, error, qa)
+m5218137843431018 = level { $a0 } invalid (all, warn, error, qa)
+
+# it: log non trovato
+m65ec311fa80af1ad = log not found
+
+# it: make.conf, combinato con profilo/ambiente
+m34433def26a3136e = make.conf, combined with profile/environment
+
+# it: metacarattere di shell: non c'è nessuna shell, il carattere resta letterale e non è ammesso
+m2b012a20f0fbd9d4 = shell metacharacter: there is no shell, the character stays literal and is not allowed
+
+# it: nessun candidato visibile
+mf32e3ccf012b0ad1 = no visible candidate
+
+# it: nome {0} non valido
+m229b65eeeda5c4b8 = name { $a0 } invalid
+
+# it: non keyword
+m54563cc4e3e669ef = not keyworded
+
+# it: nuovo
+m44696e9a3fb9dc16 = new
+
+# it: operazione rifiutata
+m7118bc51010af3ec = operation rejected
+
+# it: opzione corta sconosciuta: -{0}
+ma4a00fc6300ac3bc = unknown short option: -{ $a0 }
+
+# it: opzione gestita da ponte, non modificabile qui
+mea8b76d6a8139ce1 = option managed by ponte, cannot be changed here
+
+# it: opzione sconosciuta per questo comando
+mc6437f1bd0a63cf7 = unknown option for this command
+
+# it: opzione {0} non ammessa
+m8449e74c01f36f71 = option { $a0 } not allowed
+
+# it: output depclean illeggibile: {0}
+mcaa4d58c4b47d51d = unreadable depclean output: { $a0 }
+
+# it: output eix illeggibile: {0}
+m090425c1e9b16cb1 = unreadable eix output: { $a0 }
+
+# it: output pretend illeggibile: {0}
+m2cf01030965e258f = unreadable pretend output: { $a0 }
+
+# it: pacchetti installati che corrispondono
+m998e70f523879d70 = installed packages that match
+
+# it: pacchetto {0} di {1}
+mce137a2f838c215e = package { $a0 } of { $a1 }
+
+# it: percorso non valido: caratteri di controllo
+m1624b8ef37cf33c6 = invalid path: control characters
+
+# it: percorso non valido: troppo lungo
+m9f13705e977b7a0b = invalid path: too long
+
+# it: percorso non valido: vuoto
+me20899d6221a5b09 = invalid path: empty
+
+# it: percorso {0} non valido: '..' non ammesso
+m5413fb9ca8c9c2e6 = path { $a0 } invalid: '..' not allowed
+
+# it: percorso {0} non valido: deve essere assoluto
+m01997c95c3c70d55 = path { $a0 } invalid: must be absolute
+
+# it: piano di {0} pacchetto
+me2d5c14129340680 =
+    { $a0 ->
+        [one] plan of { $a0 } package
+       *[other] plan of { $a0 } packages
+    }
+
+# it: portuale-agent non configurato
+m825b8f5663fca745 = portuale-agent not configured
+
+# it: portuale-agent non raggiungibile: {0}
+m137eee0aa55ed48d = portuale-agent unreachable: { $a0 }
+
+# it: portuale-agent raggiungibile
+me05073d7c4ee33ac = portuale-agent reachable
+
+# it: portuale-agent raggiungibile · {0} job, {1} attivi
+mc11d20fc6a125b74 = portuale-agent reachable · { $a0 } jobs, { $a1 } active
+
+# it: pretend fallito (exit {0})
+m994ce4dfecb8d4ab = pretend failed (exit { $a0 })
+
+# it: questo strumento non accetta argomenti
+m2afde73e2d28a131 = this tool does not take arguments
+
+# it: ricerca non valida: caratteri ammessi A-Z a-z 0-9 + _ . / : -
+m4314c608b3d4fa08 = invalid search: allowed characters A-Z a-z 0-9 + _ . / : -
+
+# it: ricerca non valida: caratteri di controllo
+m460963cfea8f5b6c = invalid search: control characters
+
+# it: ricerca troppo lunga (max {0})
+m3b81f354c1cb2c02 = search too long (max { $a0 })
+
+# it: ricompilazione
+mca5201b5e2862f28 = rebuild
+
+# it: rimozioni
+m12fc6fb730ae627f = removals
+
+# it: scarico {0} {1}
+m9b676a06eb51ebbc = downloading { $a0 } { $a1 }
+
+# it: scarico {0} {1} di {2}
+m4f51dda769931a0b = downloading { $a0 } { $a1 } of { $a2 }
+
+# it: separatore non ammesso
+m761be739410c05fb = separator not allowed
+
+# it: set non valido (atteso @nome)
+mcae351711629e6f9 = invalid set (expected @name)
+
+# it: slot {0}: {1} → {2}
+m18be9b795132aa9e = slot { $a0 }: { $a1 } → { $a2 }
+
+# it: solo l'ultima esecuzione di emerge
+md37915e280edd6c7 = only the last emerge run
+
+# it: sposta il sistema bersaglio: non ammessa
+m97672f24b5647c8e = moves the target system: not allowed
+
+# it: stabile
+m142afb66465664fb = stable
+
+# it: token troppo lungo
+mbe5d4c7d2702d78b = token too long
+
+# it: troppi argomenti (massimo {0})
+me53f488e6b411f33 = too many arguments (max { $a0 })
+
+# it: ultimo sync: sconosciuto
+m87623d51931da1f1 = last sync: unknown
+
+# it: ultimo sync: {0} ({1} fa)
+m9fda8dc695487cf1 = last sync: { $a0 } ({ $a1 } ago)
+
+# it: uscita con codice {0}
+m18d3e4f5ba027ae1 = exited with code { $a0 }
+
+# it: {0} (nel piano di aggiornamento)
+m16e442175ecf715c = { $a0 } (in the update plan)
+
+# it: {0} (non nel piano corrente: bloccato o escluso)
+m8f1cb702961bb195 = { $a0 } (not in the current plan: blocked or excluded)
+
+# it: {0} ({1})
+m1321086d621687b3 = { $a0 } ({ $a1 })
+
+# it: {0} completati
+m037c2f73f8ecca8b = { $a0 } completed
+
+# it: {0} completati · {1} in corso · {2} falliti
+mad703e35b83d794e = { $a0 } completed · { $a1 } running · { $a2 } failed
+
+# it: {0} pacchetti analizzati
+m0f955d919078600b = { $a0 } packages analysed
+
+# it: {0} pacchetto
+mf5d94de78129b48e =
+    { $a0 ->
+        [one] { $a0 } package
+       *[other] { $a0 } packages
+    }
+
+# it: {0} righe corrispondenti a {1}
+mf915cb35a2c66889 = { $a0 } matching lines for { $a1 }
+
+# it: {0} righe.
+mfcc1ebb8aa0afb86 = { $a0 } lines.
+
+# it: {0} · exit {1}
+m9fbd5decd071af5b = { $a0 } · exit { $a1 }
+
+# it: {0} · {1} dipendenze
+m7046275209432185 = { $a0 } · { $a1 } dependencies
+
+# it: ~testing
+mea7554d3ed080247 = ~testing

@@ -181,8 +181,14 @@ pub fn router() -> Router<AppState> {
         .route("/logs", get(logs_page))
         .route("/logs/elog", get(elog_view))
         .route("/logs/build", get(build_view))
-        .route("/api/v1/logs/elog", get(api_elog))
-        .route("/api/v1/logs/build", get(api_build))
+        .route(
+            "/api/v1/logs/elog",
+            get(api_elog).layer(axum::middleware::from_fn(api::italian_api)),
+        )
+        .route(
+            "/api/v1/logs/build",
+            get(api_build).layer(axum::middleware::from_fn(api::italian_api)),
+        )
 }
 
 // ---------------------------------------------------------------- validators
@@ -204,7 +210,10 @@ impl Level {
             "warn" => Ok(Self::Warn),
             "error" => Ok(Self::Error),
             "qa" => Ok(Self::Qa),
-            _ => Err(format!("livello {s:?} non valido (all, warn, error, qa)")),
+            _ => Err(crate::i18n::tf(
+                "livello {0} non valido (all, warn, error, qa)",
+                &[&format!("{s:?}")],
+            )),
         }
     }
 
@@ -232,16 +241,21 @@ impl Level {
 pub fn validate_pkg_query(s: &str) -> Result<String, String> {
     let s = s.trim();
     if s.len() > MAX_QUERY_LEN {
-        return Err(format!("ricerca troppo lunga (max {MAX_QUERY_LEN})"));
+        return Err(crate::i18n::tf(
+            "ricerca troppo lunga (max {0})",
+            &[&MAX_QUERY_LEN],
+        ));
     }
     if s.starts_with('-') {
-        return Err("la ricerca non può iniziare con '-'".to_owned());
+        return Err(crate::i18n::t("la ricerca non può iniziare con '-'"));
     }
     if !s
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "+_./:-".contains(c))
     {
-        return Err("ricerca non valida: caratteri ammessi A-Z a-z 0-9 + _ . / : -".to_owned());
+        return Err(crate::i18n::t(
+            "ricerca non valida: caratteri ammessi A-Z a-z 0-9 + _ . / : -",
+        ));
     }
     Ok(s.to_owned())
 }
@@ -251,10 +265,13 @@ pub fn validate_pkg_query(s: &str) -> Result<String, String> {
 pub fn validate_text_query(s: &str) -> Result<String, String> {
     let s = s.trim();
     if s.len() > MAX_QUERY_LEN {
-        return Err(format!("ricerca troppo lunga (max {MAX_QUERY_LEN})"));
+        return Err(crate::i18n::tf(
+            "ricerca troppo lunga (max {0})",
+            &[&MAX_QUERY_LEN],
+        ));
     }
     if s.chars().any(char::is_control) {
-        return Err("ricerca non valida: caratteri di controllo".to_owned());
+        return Err(crate::i18n::t("ricerca non valida: caratteri di controllo"));
     }
     Ok(s.to_owned())
 }
@@ -423,7 +440,7 @@ impl LogErr {
     fn message(&self) -> String {
         match self {
             Self::Invalid(m) | Self::Cli(m) | Self::Fs(m) => m.clone(),
-            Self::NotFound => "log non trovato".to_owned(),
+            Self::NotFound => crate::i18n::t("log non trovato"),
             Self::Timeout => cli::CliError::Timeout.to_string(),
         }
     }
@@ -474,7 +491,7 @@ async fn load_elog(state: &AppState, level: Level, q: &str) -> Result<Vec<Entry>
     if out.exit != 0 {
         let tail = tools::tail_str(out.stderr.trim(), 512);
         return Err(LogErr::Cli(if tail.is_empty() {
-            format!("elogv: uscita con codice {}", out.exit)
+            crate::i18n::tf("elogv: uscita con codice {0}", &[&out.exit])
         } else {
             tail.to_owned()
         }));
@@ -508,14 +525,22 @@ pub struct BuildLog {
 
 /// Resolve the log directory once per request.
 fn resolve_dir(dir: &FsPath) -> Result<PathBuf, LogErr> {
-    std::fs::canonicalize(dir)
-        .map_err(|e| LogErr::Fs(format!("directory dei log non leggibile: {e}")))
+    std::fs::canonicalize(dir).map_err(|e| {
+        LogErr::Fs(crate::i18n::tf(
+            "directory dei log non leggibile: {0}",
+            &[&e],
+        ))
+    })
 }
 
 /// `<dir>/*.log` regular files whose name parses, newest first.
 fn list_build_logs(dir: &FsPath) -> Result<Vec<BuildLog>, LogErr> {
-    let rd = std::fs::read_dir(dir)
-        .map_err(|e| LogErr::Fs(format!("directory dei log non leggibile: {e}")))?;
+    let rd = std::fs::read_dir(dir).map_err(|e| {
+        LogErr::Fs(crate::i18n::tf(
+            "directory dei log non leggibile: {0}",
+            &[&e],
+        ))
+    })?;
     let mut out = Vec::new();
     for entry in rd.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -615,9 +640,17 @@ fn read_elog(root: &FsPath, cpv: &str, stamp: &str) -> Result<String, LogErr> {
     let (cat, pf) = cpv
         .split_once('/')
         .filter(|(c, p)| ok_component(c) && ok_component(p))
-        .ok_or_else(|| LogErr::Invalid(format!("cpv {cpv:?} non valido")))?;
+        .ok_or_else(|| {
+            LogErr::Invalid(crate::i18n::tf(
+                "cpv {0} non valido",
+                &[&format!("{cpv:?}")],
+            ))
+        })?;
     if !ok_stamp(stamp) {
-        return Err(LogErr::Invalid(format!("data {stamp:?} non valida")));
+        return Err(LogErr::Invalid(crate::i18n::tf(
+            "data {0} non valida",
+            &[&format!("{stamp:?}")],
+        )));
     }
     let elog_root = std::fs::canonicalize(root.join("elog")).map_err(|_| LogErr::NotFound)?;
     // Two layouts exist on real hosts: `elog/<cat>/<pf>:<stamp>.log` (older)
@@ -710,12 +743,20 @@ fn render_build_text(path: &FsPath, all: bool, q: &str) -> Result<BuildText, Log
                 }
             }
         }
-        let mut note = format!("{total} righe corrispondenti a {q:?}");
+        let mut note = crate::i18n::tf(
+            "{0} righe corrispondenti a {1}",
+            &[&total, &format!("{q:?}")],
+        );
         if total > shown.len() {
-            note.push_str(&format!(" (mostrate le prime {}: troncato)", shown.len()));
+            note.push_str(&crate::i18n::tf(
+                " (mostrate le prime {0}: troncato)",
+                &[&shown.len()],
+            ));
         }
         if cut {
-            note.push_str("; ricerca limitata ai primi 1 MB del file (troncato)");
+            note.push_str(&crate::i18n::t(
+                "; ricerca limitata ai primi 1 MB del file (troncato)",
+            ));
         }
         return Ok(BuildText {
             html: shown.join("\n"),
@@ -724,12 +765,12 @@ fn render_build_text(path: &FsPath, all: bool, q: &str) -> Result<BuildText, Log
     }
     if all {
         let note = if cut {
-            format!(
-                "Mostrato solo il primo MB del file (troncato); {} righe.",
-                lines.len()
+            crate::i18n::tf(
+                "Mostrato solo il primo MB del file (troncato); {0} righe.",
+                &[&lines.len()],
             )
         } else {
-            format!("{} righe.", lines.len())
+            crate::i18n::tf("{0} righe.", &[&lines.len()])
         };
         return Ok(BuildText {
             html: ansi_to_html(&text),
@@ -738,12 +779,12 @@ fn render_build_text(path: &FsPath, all: bool, q: &str) -> Result<BuildText, Log
     }
     let first = lines.len().saturating_sub(TAIL_LINES);
     let note = if first > 0 || cut {
-        format!(
-            "Ultime {} righe (il file è più lungo).",
-            lines.len() - first
+        crate::i18n::tf(
+            "Ultime {0} righe (il file è più lungo).",
+            &[&(lines.len() - first)],
         )
     } else {
-        format!("{} righe.", lines.len())
+        crate::i18n::tf("{0} righe.", &[&lines.len()])
     };
     Ok(BuildText {
         html: ansi_to_html(&lines[first..].join("\n")),
@@ -781,7 +822,7 @@ struct BuildRow {
 struct EmergeTab {
     flag: String,
     atom: String,
-    flags: &'static [tools::Flag],
+    flags: Vec<tools::FlagView>,
     command: String,
     exit: Option<i32>,
     output: String,
@@ -791,7 +832,7 @@ struct EmergeTab {
 #[derive(Template)]
 #[template(path = "logs.html")]
 struct LogsPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     tab: &'static str,
     error: Option<String>,
@@ -803,7 +844,7 @@ struct LogsPage {
 impl LogsPage {
     fn new(tab: &'static str) -> Self {
         Self {
-            title: "Log",
+            title: crate::i18n::t("Log"),
             active: "logs",
             tab,
             error: None,
@@ -817,7 +858,7 @@ impl LogsPage {
 #[derive(Template)]
 #[template(path = "elog_view.html")]
 struct ElogViewPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     cpv: String,
     date: String,
@@ -827,7 +868,7 @@ struct ElogViewPage {
 #[derive(Template)]
 #[template(path = "build_view.html")]
 struct BuildViewPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     name: String,
     cpv: String,
@@ -941,7 +982,7 @@ async fn emerge_tab(state: &AppState, q: &HashMap<String, String>) -> Response {
     let mut view = EmergeTab {
         flag: tools::find_flag(tool, &flag).map_or_else(|| flag.clone(), |f| f.long.to_owned()),
         atom: atom.clone(),
-        flags: tool.flags,
+        flags: tool.flags.iter().map(tools::Flag::view).collect(),
         command: String::new(),
         exit: None,
         output: String::new(),
@@ -976,7 +1017,7 @@ async fn emerge_tab(state: &AppState, q: &HashMap<String, String>) -> Response {
             if out.exit != 0 {
                 let tail = tools::tail_str(out.stderr.trim(), 2048);
                 tpl.error = Some(if tail.is_empty() {
-                    format!("uscita con codice {}", out.exit)
+                    crate::i18n::tf("uscita con codice {0}", &[&out.exit])
                 } else {
                     tail.to_owned()
                 });
@@ -998,7 +1039,7 @@ async fn elog_view(
     let (c, s) = (cpv.clone(), stamp.clone());
     match blocking(move || read_elog(&resolve_dir(&dir)?, &c, &s)).await {
         Ok(text) => Html(render_html(ElogViewPage {
-            title: "Log",
+            title: crate::i18n::t("Log"),
             active: "logs",
             blocks: parse_elog(&strip_ansi(&text)),
             date: pretty_stamp(&stamp),
@@ -1022,7 +1063,10 @@ async fn build_view(
     if parse_build_name(&name).is_none() {
         return error_page(
             "build",
-            &LogErr::Invalid(format!("nome {name:?} non valido")),
+            &LogErr::Invalid(crate::i18n::tf(
+                "nome {0} non valido",
+                &[&format!("{name:?}")],
+            )),
         );
     }
     let dir = state.config.log_dir.clone();
@@ -1040,7 +1084,7 @@ async fn build_view(
     .await;
     match res {
         Ok((log, body)) => Html(render_html(BuildViewPage {
-            title: "Log",
+            title: crate::i18n::t("Log"),
             active: "logs",
             date: pretty_stamp(&log.stamp),
             size: human_size(log.size),

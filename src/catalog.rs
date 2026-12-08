@@ -165,12 +165,15 @@ fn preview_argv(state: &AppState, atom: &str) -> Vec<String> {
 }
 
 fn preview_lines(result: crate::cache::ReadResult) -> Result<Vec<String>, String> {
-    let out = result.map_err(|e| format!("anteprima non disponibile: {e}"))?;
+    let out = result.map_err(|e| crate::i18n::tf("anteprima non disponibile: {0}", &[&e]))?;
     if out.exit != 0 {
-        return Err(format!("anteprima fallita (exit {})", out.exit));
+        return Err(crate::i18n::tf(
+            "anteprima fallita (exit {0})",
+            &[&out.exit],
+        ));
     }
     let entries = pretend::parse_entries(&out.stdout)
-        .map_err(|e| format!("output pretend illeggibile: {e}"))?;
+        .map_err(|e| crate::i18n::tf("output pretend illeggibile: {0}", &[&e]))?;
     Ok(entries
         .into_iter()
         // Only what would change: the full graph is mostly `already_installed`.
@@ -294,16 +297,16 @@ fn arch_from_machine(machine: &str) -> &str {
 
 /// Status of a version's keyword string for `arch`:
 /// `(css class suffix, label)`. `*`/`~*` (any arch) count like the arch.
-pub(crate) fn keyword_status(keywords: &str, arch: &str) -> (&'static str, &'static str) {
+pub(crate) fn keyword_status(keywords: &str, arch: &str) -> (&'static str, String) {
     let has = |k: &str| keywords.split_whitespace().any(|w| w == k);
     if has(arch) || has("*") {
-        ("st", "stabile")
+        ("st", crate::i18n::t("stabile"))
     } else if has(&format!("~{arch}")) || has("~*") {
-        ("te", "~testing")
+        ("te", crate::i18n::t("~testing"))
     } else if has(&format!("-{arch}")) || has("-*") {
-        ("ma", "escluso")
+        ("ma", crate::i18n::t("escluso"))
     } else {
-        ("none", "non keyword")
+        ("none", crate::i18n::t("non keyword"))
     }
 }
 
@@ -313,7 +316,7 @@ struct VerRow {
     repo: String,
     keywords: String,
     kw_class: &'static str,
-    kw_label: &'static str,
+    kw_label: String,
     masked: bool,
     installed: bool,
 }
@@ -354,9 +357,12 @@ async fn effective_uses(state: &AppState, cp: &str) -> Result<Vec<(String, bool)
         .cache
         .lookup_fresh(USES_NS, &argv, api::READ_TIMEOUT_MS)
         .await
-        .map_err(|e| format!("flag effettive non disponibili: {e}"))?;
+        .map_err(|e| crate::i18n::tf("flag effettive non disponibili: {0}", &[&e]))?;
     if out.exit != 0 {
-        return Err(format!("equery uses fallito (exit {})", out.exit));
+        return Err(crate::i18n::tf(
+            "equery uses fallito (exit {0})",
+            &[&out.exit],
+        ));
     }
     Ok(parse_equery_uses(&out.stdout))
 }
@@ -433,7 +439,7 @@ pub(crate) async fn package_page(
     let (use_cmd, use_error) = if tokens.iter().all(|t| valid_flag(t)) {
         (euse_command(&cp, &tokens), String::new())
     } else {
-        (String::new(), "flag non valida".to_owned())
+        (String::new(), crate::i18n::t("flag non valida"))
     };
     let mut page = PackagePage {
         title: cp.clone(),
@@ -486,7 +492,7 @@ pub(crate) async fn package_page(
         res => {
             page.use_note = match res {
                 Err(e) => e,
-                Ok(_) => "il pacchetto non ha flag USE".to_owned(),
+                Ok(_) => crate::i18n::t("il pacchetto non ha flag USE"),
             };
             page.use_flags = pinned
                 .iter()
@@ -560,9 +566,9 @@ async fn load_versions(
     }
     let out = exact_fresh(state, cp)
         .await
-        .map_err(|e| format!("backend non disponibile: {e}"))?;
+        .map_err(|e| crate::i18n::tf("backend non disponibile: {0}", &[&e]))?;
     if out.exit != 0 {
-        return Err(format!("eix fallito (exit {})", out.exit));
+        return Err(crate::i18n::tf("eix fallito (exit {0})", &[&out.exit]));
     }
     let detail = eix::parse_detail(&out.stdout, cp)?;
     let versions = eix::parse_versions(&out.stdout)?;

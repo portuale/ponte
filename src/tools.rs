@@ -47,6 +47,59 @@ const fn flag(short: &'static str, long: &'static str, desc: &'static str) -> Fl
     Flag { short, long, desc }
 }
 
+/// A flag as the page shows it: `desc` is in the current language.
+pub struct FlagView {
+    pub long: &'static str,
+    pub desc: String,
+}
+
+impl Flag {
+    pub fn view(&self) -> FlagView {
+        FlagView {
+            long: self.long,
+            desc: spec_text(self.desc),
+        }
+    }
+}
+
+/// Text of the static spec table (`Tool.desc`, `Flag.desc`) in the current
+/// language. The table keeps the Italian source text; every entry is
+/// listed here with a literal so `t(...)` can see it.
+pub fn spec_text(it: &str) -> String {
+    use crate::i18n::t;
+    match it {
+        "File installati da un pacchetto, o i pacchetti installati che corrispondono." => {
+            t("File installati da un pacchetto, o i pacchetti installati che corrispondono.")
+        }
+        "file installati dal pacchetto" => t("file installati dal pacchetto"),
+        "pacchetti installati che corrispondono" => t("pacchetti installati che corrispondono"),
+        "Pacchetti installati che dipendono da un pacchetto." => {
+            t("Pacchetti installati che dipendono da un pacchetto.")
+        }
+        "Keyword per architettura di tutte le versioni." => {
+            t("Keyword per architettura di tutte le versioni.")
+        }
+        "Spazio occupato dai pacchetti installati." => {
+            t("Spazio occupato dai pacchetti installati.")
+        }
+        "Storico e durata delle compilazioni." => t("Storico e durata delle compilazioni."),
+        "solo l'ultima esecuzione di emerge" => t("solo l'ultima esecuzione di emerge"),
+        "durata di ogni compilazione" => t("durata di ogni compilazione"),
+        "durata media per pacchetto" => t("durata media per pacchetto"),
+        "rimozioni" => t("rimozioni"),
+        "compilazioni in corso" => t("compilazioni in corso"),
+        "Messaggi elog di tutte le installazioni." => t("Messaggi elog di tutte le installazioni."),
+        "A quale pacchetto appartiene un file." => t("A quale pacchetto appartiene un file."),
+        "Verifica che i file installati non siano cambiati." => {
+            t("Verifica che i file installati non siano cambiati.")
+        }
+        "Trova pacchetti con librerie rotte (anteprima)." => {
+            t("Trova pacchetti con librerie rotte (anteprima).")
+        }
+        _ => it.to_owned(),
+    }
+}
+
 /// One applet. `flags` is the allowlist for the optional `flag` field; an
 /// entry with an empty `long` means "no flag" is allowed, otherwise the first entry
 /// is the default.
@@ -185,24 +238,29 @@ const STDERR_TAIL: usize = 2048;
 /// Validate an absolute filesystem path: no NUL/control characters, no
 /// `..` component, bounded length.
 pub fn validate_path(s: &str) -> Result<String, String> {
+    use crate::i18n::{t, tf};
     if s.is_empty() {
-        return Err("percorso non valido: vuoto".to_owned());
+        return Err(t("percorso non valido: vuoto"));
     }
     if s.len() > MAX_PATH_LEN {
-        return Err("percorso non valido: troppo lungo".to_owned());
+        return Err(t("percorso non valido: troppo lungo"));
     }
     if s.chars().any(char::is_control) {
-        return Err("percorso non valido: caratteri di controllo".to_owned());
+        return Err(t("percorso non valido: caratteri di controllo"));
     }
+    let quoted = format!("{s:?}");
     if !s.starts_with('/') {
-        return Err(format!("percorso {s:?} non valido: deve essere assoluto"));
+        return Err(tf(
+            "percorso {0} non valido: deve essere assoluto",
+            &[&quoted],
+        ));
     }
     if FsPath::new(s)
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
         || s.split('/').any(|p| p == "..")
     {
-        return Err(format!("percorso {s:?} non valido: '..' non ammesso"));
+        return Err(tf("percorso {0} non valido: '..' non ammesso", &[&quoted]));
     }
     Ok(s.to_owned())
 }
@@ -222,13 +280,18 @@ pub fn build_argv(tool: &Tool, bin: &str, flag: &str, arg: &str) -> Result<Vec<S
     let flag = flag.trim();
     if tool.flags.is_empty() {
         if !flag.is_empty() {
-            return Err(format!("opzione {flag:?} non ammessa"));
+            return Err(crate::i18n::tf(
+                "opzione {0} non ammessa",
+                &[&format!("{flag:?}")],
+            ));
         }
     } else {
         let chosen = if flag.is_empty() {
             find_flag(tool, "").unwrap_or(&tool.flags[0])
         } else {
-            find_flag(tool, flag).ok_or_else(|| format!("opzione {flag:?} non ammessa"))?
+            find_flag(tool, flag).ok_or_else(|| {
+                crate::i18n::tf("opzione {0} non ammessa", &[&format!("{flag:?}")])
+            })?
         };
         if !chosen.long.is_empty() {
             argv.push(chosen.long.to_owned());
@@ -238,7 +301,7 @@ pub fn build_argv(tool: &Tool, bin: &str, flag: &str, arg: &str) -> Result<Vec<S
     match tool.arg {
         ArgSpec::None => {
             if !arg.is_empty() {
-                return Err("questo strumento non accetta argomenti".to_owned());
+                return Err(crate::i18n::t("questo strumento non accetta argomenti"));
             }
         }
         ArgSpec::Atom => argv.push(validate::validate_atom(arg)?),
@@ -290,7 +353,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/tools/{slug}", get(tool_page))
         .route("/tools/{slug}/job", post(tool_job))
-        .route("/api/v1/tools/{slug}", get(tool_api))
+        .route(
+            "/api/v1/tools/{slug}",
+            get(tool_api).layer(axum::middleware::from_fn(api::italian_api)),
+        )
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -324,16 +390,16 @@ struct ResultView {
 #[derive(Template)]
 #[template(path = "tool.html")]
 struct ToolPage {
-    title: &'static str,
+    title: String,
     active: &'static str,
     slug: &'static str,
     tool_title: &'static str,
-    desc: &'static str,
+    desc: String,
     long: bool,
     takes_arg: bool,
     arg_required: bool,
     is_path: bool,
-    flags: &'static [Flag],
+    flags: Vec<FlagView>,
     arg: String,
     flag: String,
     error: Option<String>,
@@ -342,16 +408,16 @@ struct ToolPage {
 
 fn page(tool: &'static Tool, form: &ToolForm) -> ToolPage {
     ToolPage {
-        title: "Strumenti",
+        title: crate::i18n::t("Strumenti"),
         active: "tools",
         slug: tool.slug,
         tool_title: tool.title,
-        desc: tool.desc,
+        desc: spec_text(tool.desc),
         long: tool.long,
         takes_arg: tool.arg != ArgSpec::None,
         arg_required: matches!(tool.arg, ArgSpec::Atom | ArgSpec::Path),
         is_path: tool.arg == ArgSpec::Path,
-        flags: tool.flags,
+        flags: tool.flags.iter().map(Flag::view).collect(),
         arg: form.arg().to_owned(),
         flag: find_flag(tool, &form.flag).map_or_else(|| form.flag.clone(), |f| f.long.to_owned()),
         error: None,
@@ -360,7 +426,11 @@ fn page(tool: &'static Tool, form: &ToolForm) -> ToolPage {
 }
 
 fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, Html("applet sconosciuto".to_owned())).into_response()
+    (
+        StatusCode::NOT_FOUND,
+        Html(crate::i18n::t("applet sconosciuto")),
+    )
+        .into_response()
 }
 
 async fn tool_page(
@@ -407,7 +477,7 @@ async fn tool_page(
             if out.exit != 0 || (out.stdout.trim().is_empty() && !out.stderr.trim().is_empty()) {
                 let tail = tail_str(out.stderr.trim(), STDERR_TAIL);
                 tpl.error = Some(if tail.is_empty() {
-                    format!("uscita con codice {}", out.exit)
+                    crate::i18n::tf("uscita con codice {0}", &[&out.exit])
                 } else {
                     tail.to_owned()
                 });
