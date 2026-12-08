@@ -230,6 +230,13 @@ La frequenza la decide il browser: scheda visibile e in coda 10–15 fps; scroll
 - Drawer coda sempre visibile con progresso da eventi.
 - Un ES module vendorizzato (`ponte.js`) gestisce il WS e traduce `invalidate`/`event` in `htmx.trigger`.
 
+### 6.4 Client remoti
+
+- Registro nominato dei client di `mrg --remote-*` in `PONTE_CLIENTS_FILE` (default `/var/lib/ponte/clients.json`, `StateDirectory=ponte` nell'unità systemd), JSON con versione dello schema (`{"version":1,"clients":[…]}`); file assente = registro vuoto, versione sconosciuta non si sovrascrive.
+- Scrittura atomica (`<file>.tmp` + `rename`); ogni scrittura passa da `clients::validate`: nome e agent `[a-z0-9][a-z0-9_-]*`, host senza spazi, percorsi assoluti, `client:`/`server:` per `etc-portage`/`vdb`/`edb`, `ssh_args` senza a capo, intervalli per porta, timeout e scarto d'orologio.
+- Nessuna chiave gestita: `key_file` è solo un percorso già presente (o ssh-agent); ponte non legge né copia il contenuto.
+- API `/api/v1/clients` e pagine `/clients`, `/clients/new`, `/clients/{name}` (modulo a gruppi Connessione / Posizionamento / Avanzate); nessun comando parte da qui, la verifica preflight è P53.
+
 ## 7. Struttura del codice
 
 Repo `ponte` (crate singolo):
