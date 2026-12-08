@@ -12,6 +12,8 @@ cui si riferiscono è in [`../architecture.md`](../architecture.md).
 | `Updates.dc.html` | Aggiornamenti: news, riepilogo, opzioni + "Argomenti extra" (vedi architettura §2.1), piano completo |
 | `Queue.dc.html` | Coda e job: job attivo/in coda/storico, avanzamento da eventi, log a finestra; tweak `stato` = in esecuzione / attende risposta / completato / fallito |
 | `Config.dc.html` | Configurazione: world, USE per pacchetto, news, file da aggiornare (diff) |
+| `Clients.dc.html` | Client: tabella (nome, host, utente, agent, ultima verifica) con casella per riga e azioni Modifica/Elimina |
+| `Client.dc.html` | Nuovo/modifica client: Connessione, Posizionamento, Avanzate, con un esempio di errore sotto un campo |
 | `Tools.dc.html` | Strumenti: applet sestante per classe (sola lettura, root, interattivi, in arrivo) |
 | `Shell.dc.html` | Terminale: attach a job interattivi (`dispatch-conf`) e shell root; tweak `shellRoot` |
 | `Sidebar.dc.html` | Componente condiviso: navigazione e stato agent/eix/sync |

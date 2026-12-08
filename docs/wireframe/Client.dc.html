@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Client (modulo)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 16px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.card{background:#fff;border:1px solid #e3e4e8;border-radius:12px}
+.row{display:flex;flex-wrap:wrap;gap:14px}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field.grow{flex:1 1 240px}
+.lb{font-size:14px;font-weight:500;color:#1c1c1e}
+.hint{font-size:12px;color:#565d6b;line-height:1.45}
+.err{font-size:12px;color:#b91c1c;font-weight:500;line-height:1.45}
+.inp{min-height:40px;border:1px solid #d4d6dc;border-radius:8px;padding:0 12px;font:inherit;font-size:14px;background:#fff;min-width:0}
+.inp.bad{border-color:#b91c1c;box-shadow:0 0 0 1px #fca5a5}
+textarea.inp{min-height:88px;padding:10px 12px;resize:vertical}
+.place{display:flex;gap:8px;min-width:0}
+.grp{border:1px solid #e3e4e8;border-radius:10px;padding:14px 16px;margin:0;display:flex;flex-direction:column;gap:14px}
+.grp legend{font-size:16px;font-weight:600;padding:0 6px}
+.tog{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.4}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="clienti" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-direction: column; gap: 20px">
+
+      <header style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font-size: 28px; font-weight: 700">Nuovo client</h1>
+        <p style="margin: 0; font-size: 14px; color: #565d6b">Registra una macchina remota. Questa pagina non esegue comandi e non tocca chiavi: memorizza solo il percorso della chiave.</p>
+      </header>
+
+      <form class="card" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 18px">
+        <div class="row">
+          <div class="field grow">
+            <label class="lb" for="name">Nome</label>
+            <input id="name" class="inp mono" value="client-01" required aria-describedby="name-hint">
+            <span id="name-hint" class="hint">Identificatore unico: minuscole, cifre, «_» e «-», massimo 32 caratteri.</span>
+          </div>
+          <div class="field" style="flex: 0 1 200px">
+            <label class="lb" for="agent">Agent</label>
+            <input id="agent" class="inp mono" value="default" aria-describedby="agent-hint">
+            <span id="agent-hint" class="hint">Vuoto = «default».</span>
+          </div>
+        </div>
+
+        <fieldset class="grp">
+          <legend>Connessione</legend>
+          <div class="row">
+            <div class="field grow">
+              <label class="lb" for="host">Host</label>
+              <input id="host" class="inp mono" value="client-01.example.lan" required>
+            </div>
+            <div class="field" style="flex: 0 1 180px">
+              <label class="lb" for="user">Utente</label>
+              <input id="user" class="inp mono" value="root" aria-describedby="user-hint">
+              <span id="user-hint" class="hint">Vuoto = quello dell'agent.</span>
+            </div>
+            <div class="field" style="flex: 0 1 120px">
+              <label class="lb" for="port">Porta</label>
+              <input id="port" class="inp mono" type="number" min="1" max="65535" value="22" aria-describedby="port-hint">
+              <span id="port-hint" class="hint">1–65535.</span>
+            </div>
+            <div class="field grow">
+              <label class="lb" for="key">Chiave</label>
+              <input id="key" class="inp mono bad" value="~/chiavi/client-01" aria-invalid="true" aria-describedby="key-err key-hint">
+              <span id="key-err" class="err">Indica un percorso assoluto, che comincia con «/».</span>
+              <span id="key-hint" class="hint">Solo il percorso: ponte non legge e non copia la chiave.</span>
+            </div>
+            <div class="field" style="flex: 0 1 160px">
+              <label class="lb" for="timeout">Timeout</label>
+              <input id="timeout" class="inp mono" type="number" min="1" max="600" value="60" aria-describedby="timeout-hint">
+              <span id="timeout-hint" class="hint">Secondi, 1–600.</span>
+            </div>
+            <div class="field" style="flex: 0 1 220px">
+              <label class="lb" for="host-key">Politica host-key</label>
+              <select id="host-key" class="inp" aria-describedby="host-key-hint">
+                <option selected>accept-new</option>
+                <option>yes</option>
+                <option>no</option>
+              </select>
+              <span id="host-key-hint" class="hint">Come controllare la chiave del client.</span>
+            </div>
+            <div class="field" style="flex: 0 1 200px">
+              <label class="lb" for="clock">Scarto massimo orologio</label>
+              <input id="clock" class="inp mono" type="number" min="0" max="86400" value="300" aria-describedby="clock-hint">
+              <span id="clock-hint" class="hint">Secondi, 0–86400.</span>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="grp">
+          <legend>Posizionamento</legend>
+          <div class="row">
+            <div class="field grow">
+              <label class="lb" for="root">Root</label>
+              <input id="root" class="inp mono" value="/srv/portuale-root" aria-describedby="root-hint">
+              <span id="root-hint" class="hint">Prefisso in cui portuale lavora sul client. Vuoto = HOME dell'utente.</span>
+            </div>
+            <div class="field grow">
+              <label class="lb" for="etc-portage">etc-portage</label>
+              <div class="place">
+                <select class="inp" aria-label="Lato per etc-portage" style="flex: 0 0 110px"><option selected>server</option><option>client</option></select>
+                <input id="etc-portage" class="inp mono" value="/etc/portage" style="flex: 1 1 180px">
+              </div>
+              <span class="hint">Lato e percorso; nel registro diventa <span class="mono">server:/etc/portage</span>.</span>
+            </div>
+            <div class="field grow">
+              <label class="lb" for="vdb">vdb</label>
+              <div class="place">
+                <select class="inp" aria-label="Lato per vdb" style="flex: 0 0 110px"><option selected>server</option><option>client</option></select>
+                <input id="vdb" class="inp mono" value="/var/db/pkg" style="flex: 1 1 180px">
+              </div>
+            </div>
+            <div class="field grow">
+              <label class="lb" for="edb">edb</label>
+              <div class="place">
+                <select class="inp" aria-label="Lato per edb" style="flex: 0 0 110px"><option selected>server</option><option>client</option></select>
+                <input id="edb" class="inp mono" placeholder="/var/cache/edb" style="flex: 1 1 180px">
+              </div>
+            </div>
+          </div>
+          <p style="margin: 0; font-size: 12px; color: #565d6b; line-height: 1.5">La directory di lavoro e i file di config-protect non stanno nel registro: li sceglie l'operazione che li usa.</p>
+        </fieldset>
+
+        <fieldset class="grp">
+          <legend>Avanzate</legend>
+          <div class="row">
+            <div class="field grow">
+              <label class="lb" for="ssh-args">Argomenti ssh</label>
+              <input id="ssh-args" class="inp mono" value="-o BatchMode=yes" aria-describedby="ssh-args-hint">
+              <span id="ssh-args-hint" class="hint">Testo libero passato a ssh, massimo 512 caratteri.</span>
+            </div>
+            <div class="field grow">
+              <label class="lb" for="portuale-binary">Binario portuale</label>
+              <input id="portuale-binary" class="inp mono" aria-describedby="portuale-binary-hint">
+              <span id="portuale-binary-hint" class="hint">Percorso assoluto sul client. Vuoto = lo cerca nel PATH.</span>
+            </div>
+            <div class="field grow">
+              <label class="lb" for="portuale-dir">Directory portuale</label>
+              <input id="portuale-dir" class="inp mono" value="/var/lib/portuale" aria-describedby="portuale-dir-hint">
+              <span id="portuale-dir-hint" class="hint">Percorso assoluto dei dati di portuale sul client.</span>
+            </div>
+          </div>
+          <label class="tog">
+            <input type="checkbox" checked style="width: 18px; height: 18px; margin-top: 1px">
+            <span>Richiedi che il ledger coincida<br><span class="hint">Rifiuta il client se il ledger dei pacchetti non corrisponde a quello atteso.</span></span>
+          </label>
+        </fieldset>
+
+        <div class="field">
+          <label class="lb" for="note">Nota</label>
+          <textarea id="note" class="inp" aria-describedby="note-hint">Macchina di prova per l'installazione binaria.</textarea>
+          <span id="note-hint" class="hint">Massimo 500 caratteri.</span>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+          <button class="btn primary" type="submit">Salva</button>
+          <a class="btn" href="Clients.dc.html">Annulla</a>
+        </div>
+      </form>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Ponte — Client</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#f4f4f6}
+a{color:#1d4ed8}a:hover{color:#1e3a8a}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{text-align:left;font-weight:600;color:#565d6b;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:10px 12px;border-bottom:1px solid #e3e4e8;white-space:nowrap}
+.tbl td{padding:8px 12px;border-bottom:1px solid #eef0f3;vertical-align:middle}
+.tbl tr.sel td{background:#eef4ff}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.btn{font:inherit;font-size:14px;font-weight:500;border-radius:8px;padding:0 16px;min-height:40px;border:1px solid #d4d6dc;background:#fff;color:#1c1c1e;cursor:pointer}
+.btn.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn.danger{color:#b91c1c;border-color:#e5b4b4}
+.d{font-size:13px;color:#565d6b}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
+  <div style="flex: 1 1 232px; background: #17181c; display: flex; flex-direction: column">
+    <dc-import name="Sidebar" active="clienti" hint-size="100%,960px"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <div style="flex: 1; padding: 28px 32px; display: flex; flex-direction: column; gap: 20px">
+
+      <header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h1 style="margin: 0; font-size: 28px; font-weight: 700">Client</h1>
+          <p style="margin: 0; font-size: 14px; color: #565d6b">Le macchine su cui l'agent esegue i comandi remoti. Il registro tiene solo percorsi: ponte non legge e non copia chiavi.</p>
+        </div>
+        <a class="btn primary" href="Client.dc.html" style="display: inline-flex; align-items: center; text-decoration: none">Nuovo client</a>
+      </header>
+
+      <section aria-label="Client registrati" style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; overflow-x: auto">
+        <table class="tbl">
+          <thead><tr><th style="width: 40px"><input type="checkbox" aria-label="Seleziona o deseleziona tutti" checked="{{ allOn }}" onChange="{{ toggleAll }}" style="width: 18px; height: 18px"></th><th>Nome</th><th>Host</th><th>Utente</th><th>Agent</th><th>Ultima verifica</th><th style="text-align: right">Azioni</th></tr></thead>
+          <tbody>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="3">
+              <tr class="{{ r.cls }}">
+                <td><input type="checkbox" aria-label="{{ r.label }}" checked="{{ r.on }}" onChange="{{ r.toggle }}" style="width: 18px; height: 18px"></td>
+                <td><a href="Client.dc.html" style="color: #1c1c1e; font-weight: 600; text-decoration: none">{{ r.name }}</a></td>
+                <td class="mono" style="font-size: 13px">{{ r.host }}</td>
+                <td class="mono" style="font-size: 13px">{{ r.user }}</td>
+                <td style="font-size: 13px">{{ r.agent }}</td>
+                <td class="d">{{ r.check }}</td>
+                <td style="text-align: right; white-space: nowrap"><a class="btn" href="Client.dc.html" style="display: inline-flex; align-items: center; text-decoration: none">Modifica</a> <button class="btn danger" type="button" aria-label="{{ r.del }}">Elimina</button></td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </section>
+      <p style="margin: 0; font-size: 13px; color: #565d6b">Seleziona i client per le operazioni di gruppo: l'installazione su più client in sequenza è in arrivo.</p>
+    </div>
+    <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { sel: { 0: true } }; }
+  renderVals() {
+    const data = [
+      ['client-01', 'client-01.example.lan', 'root', 'default'],
+      ['client-02', 'client-02.example.lan', 'root', 'default'],
+      ['client-03', 'client-03.example.lan', 'portage', 'default']
+    ];
+    const sel = this.state.sel;
+    const rows = data.map(([name, host, user, agent], i) => ({
+      name, host, user, agent,
+      check: 'mai verificato',
+      label: 'Seleziona ' + name,
+      del: 'Elimina ' + name,
+      on: !!sel[i], cls: sel[i] ? 'sel' : '',
+      toggle: () => this.setState({ sel: { ...sel, [i]: !sel[i] } })
+    }));
+    const selCount = Object.values(sel).filter(Boolean).length;
+    const allOn = selCount === data.length;
+    const toggleAll = () => {
+      if (allOn) { this.setState({ sel: {} }); return; }
+      const all = {};
+      data.forEach((_, i) => { all[i] = true; });
+      this.setState({ sel: all });
+    };
+    return { rows, allOn, toggleAll };
+  }
+}
+</script>
+</body>
+</html>
