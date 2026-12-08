@@ -1,9 +1,10 @@
-//! Registro dei client remoti: modello e validazione pura (P52, fetta S01).
+//! Registro dei client remoti: modello, validazione e archivio su file (P52).
 //!
-//! Solo tipi e `validate`: nessuna I/O, nessun comando, nessuna lettura di
-//! chiavi. La scrittura su file arriva con la fetta S02.
+//! Solo percorsi in `key_file` e simili: nessuna lettura di chiavi.
 
 use std::fmt::Display;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -315,6 +316,274 @@ pub fn validate(input: &Client) -> Result<(), Vec<FieldError>> {
     }
 }
 
+/// Versione dell'archivio su file (`{"version":1,"clients":[...]}`).
+const STORE_VERSION: u32 = 1;
+
+/// Forma su disco del registro.
+#[derive(Debug, Serialize, Deserialize)]
+struct StoreFile {
+    version: u32,
+    clients: Vec<Client>,
+}
+
+/// Errore dell'archivio su file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreError {
+    /// Il client non passa `validate`.
+    Invalid(Vec<FieldError>),
+    /// Nome già registrato.
+    Duplicate,
+    /// Nome sconosciuto.
+    NotFound,
+    /// I/O o schema incomprensibile (mai sovrascritto).
+    Io(String),
+}
+
+impl Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(_) => write!(f, "invalid client"),
+            Self::Duplicate => write!(f, "duplicate client"),
+            Self::NotFound => write!(f, "client not found"),
+            Self::Io(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+/// Messaggio per uno schema che non si capisce (mai sovrascritto).
+fn unsupported_schema_message() -> String {
+    "versione dello schema non supportata".to_owned()
+}
+
+/// Stato interno del registro (sempre dietro `Mutex`).
+#[derive(Debug)]
+struct Inner {
+    path: PathBuf,
+    clients: Vec<Client>,
+    poisoned: Option<String>,
+}
+
+/// Registro su file, condiviso tra `AppState` e pagine/API.
+///
+/// `open` con file assente dà un registro vuoto, senza errore.
+#[derive(Debug, Clone)]
+pub struct ClientStore {
+    inner: Arc<Mutex<Inner>>,
+}
+
+impl ClientStore {
+    /// Apre il registro in `path`; file assente = vuoto.
+    pub fn open(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        match std::fs::read_to_string(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self {
+                inner: Arc::new(Mutex::new(Inner {
+                    path,
+                    clients: Vec::new(),
+                    poisoned: None,
+                })),
+            },
+            Err(e) => Self {
+                inner: Arc::new(Mutex::new(Inner {
+                    path,
+                    clients: Vec::new(),
+                    poisoned: Some(e.to_string()),
+                })),
+            },
+            Ok(content) => match serde_json::from_str::<StoreFile>(&content) {
+                Ok(data) if data.version == STORE_VERSION => Self {
+                    inner: Arc::new(Mutex::new(Inner {
+                        path,
+                        clients: data.clients,
+                        poisoned: None,
+                    })),
+                },
+                Ok(_) => Self {
+                    inner: Arc::new(Mutex::new(Inner {
+                        path,
+                        clients: Vec::new(),
+                        poisoned: Some(unsupported_schema_message()),
+                    })),
+                },
+                Err(parse_err) => {
+                    // Se il JSON dice una versione diversa, è schema ignoto.
+                    let poison = serde_json::from_str::<serde_json::Value>(&content)
+                        .ok()
+                        .and_then(|v| v.get("version").and_then(|x| x.as_u64()))
+                        .map_or_else(
+                            || {
+                                // Senza `version` leggibile: schema ignoto.
+                                if content.contains("\"version\"") {
+                                    parse_err.to_string()
+                                } else {
+                                    unsupported_schema_message()
+                                }
+                            },
+                            |ver| {
+                                if u64::from(STORE_VERSION) == ver {
+                                    parse_err.to_string()
+                                } else {
+                                    unsupported_schema_message()
+                                }
+                            },
+                        );
+                    Self {
+                        inner: Arc::new(Mutex::new(Inner {
+                            path,
+                            clients: Vec::new(),
+                            poisoned: Some(poison),
+                        })),
+                    }
+                }
+            },
+        }
+    }
+
+    /// Tutti i client, ordinati per nome.
+    pub fn list(&self) -> Vec<Client> {
+        let guard = match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let mut out = guard.clients.clone();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
+    }
+
+    /// Un client per nome, se esiste.
+    pub fn get(&self, name: &str) -> Option<Client> {
+        let guard = match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.clients.iter().find(|c| c.name == name).cloned()
+    }
+
+    /// Valida e aggiunge un client, con scrittura atomica.
+    pub fn create(&self, client: Client) -> Result<(), StoreError> {
+        validate(&client).map_err(StoreError::Invalid)?;
+        let mut guard = match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(msg) = guard.poisoned.clone() {
+            return Err(StoreError::Io(msg));
+        }
+        if let Err(msg) = check_disk_version(&guard.path) {
+            guard.poisoned = Some(msg.clone());
+            return Err(StoreError::Io(msg));
+        }
+        if guard.clients.iter().any(|c| c.name == client.name) {
+            return Err(StoreError::Duplicate);
+        }
+        let mut candidate = guard.clients.clone();
+        candidate.push(client);
+        save_locked(&guard.path, &candidate)?;
+        guard.clients = candidate;
+        Ok(())
+    }
+
+    /// Valida e sostituisce il client `name` (anche con un nome nuovo).
+    pub fn update(&self, name: &str, updated: Client) -> Result<(), StoreError> {
+        validate(&updated).map_err(StoreError::Invalid)?;
+        let mut guard = match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(msg) = guard.poisoned.clone() {
+            return Err(StoreError::Io(msg));
+        }
+        if let Err(msg) = check_disk_version(&guard.path) {
+            guard.poisoned = Some(msg.clone());
+            return Err(StoreError::Io(msg));
+        }
+        let pos = guard.clients.iter().position(|c| c.name == name);
+        let Some(pos) = pos else {
+            return Err(StoreError::NotFound);
+        };
+        if updated.name != name && guard.clients.iter().any(|c| c.name == updated.name) {
+            return Err(StoreError::Duplicate);
+        }
+        let mut candidate = guard.clients.clone();
+        candidate[pos] = updated;
+        save_locked(&guard.path, &candidate)?;
+        guard.clients = candidate;
+        Ok(())
+    }
+
+    /// Rimuove il client `name`, con scrittura atomica.
+    pub fn delete(&self, name: &str) -> Result<(), StoreError> {
+        let mut guard = match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(msg) = guard.poisoned.clone() {
+            return Err(StoreError::Io(msg));
+        }
+        if let Err(msg) = check_disk_version(&guard.path) {
+            guard.poisoned = Some(msg.clone());
+            return Err(StoreError::Io(msg));
+        }
+        let pos = guard.clients.iter().position(|c| c.name == name);
+        let Some(pos) = pos else {
+            return Err(StoreError::NotFound);
+        };
+        let mut candidate = guard.clients.clone();
+        candidate.remove(pos);
+        save_locked(&guard.path, &candidate)?;
+        guard.clients = candidate;
+        Ok(())
+    }
+}
+
+/// Se il file esiste ma non è versione 1, restituisce il motivo per non
+/// sovrascriverlo; `Ok` se assente o versione 1.
+fn check_disk_version(path: &Path) -> Result<(), String> {
+    let content = match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+        Ok(content) => content,
+    };
+    match serde_json::from_str::<StoreFile>(&content) {
+        Ok(data) if data.version == STORE_VERSION => Ok(()),
+        Ok(_) => Err(unsupported_schema_message()),
+        Err(_) => {
+            let ver = serde_json::from_str::<serde_json::Value>(&content)
+                .ok()
+                .and_then(|v| v.get("version").and_then(|x| x.as_u64()));
+            match ver {
+                Some(v) if u64::from(STORE_VERSION) == v => {
+                    Err("client registry unreadable".to_owned())
+                }
+                _ => Err(unsupported_schema_message()),
+            }
+        }
+    }
+}
+
+/// Scrive il registro in modo atomico (`<file>.tmp` + `rename`).
+fn save_locked(path: &Path, clients: &[Client]) -> Result<(), StoreError> {
+    let mut sorted = clients.to_vec();
+    sorted.sort_by(|a, b| a.name.cmp(&b.name));
+    let data = StoreFile {
+        version: STORE_VERSION,
+        clients: sorted,
+    };
+    let json = serde_json::to_string_pretty(&data).map_err(|e| StoreError::Io(e.to_string()))?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| StoreError::Io(format!("cannot create {}: {e}", parent.display())))?;
+    }
+    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
+    std::fs::write(&tmp, json)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|e| StoreError::Io(format!("cannot write {}: {e}", path.display())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,5 +773,309 @@ mod tests {
         let got = fields(&errs);
         assert!(got.contains(&"name"), "{errs:?}");
         assert!(got.contains(&"host"), "{errs:?}");
+    }
+
+    fn store_path(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "ponte-clients-{}-{}-{tag}.json",
+            std::process::id(),
+            nanos
+        ))
+    }
+
+    fn client_named(name: &str, host: &str) -> Client {
+        let mut c = minimal_client();
+        c.name = name.to_owned();
+        c.host = host.to_owned();
+        c
+    }
+
+    fn tmp_for(path: &std::path::Path) -> PathBuf {
+        PathBuf::from(format!("{}.tmp", path.display()))
+    }
+
+    #[test]
+    fn empty_when_file_missing() {
+        let path = store_path("missing");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        assert_eq!(store.list(), Vec::new(), "registro vuoto atteso");
+        assert_eq!(store.get("client-01"), None);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn create_then_get() {
+        let path = store_path("get");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        let c = client_named("client-01", "192.168.1.10");
+        assert_eq!(store.create(c.clone()), Ok(()));
+        let got = store.get("client-01").expect("deve esistere");
+        assert_eq!(got.name, "client-01");
+        assert_eq!(got.host, "192.168.1.10");
+        assert_eq!(store.list().len(), 1);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn duplicate_name_is_rejected() {
+        let path = store_path("dup");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        assert_eq!(store.create(client_named("dup-01", "10.0.0.1")), Ok(()));
+        assert_eq!(
+            store.create(client_named("dup-01", "10.0.0.2")),
+            Err(StoreError::Duplicate)
+        );
+        assert_eq!(store.list().len(), 1, "il duplicato non si aggiunge");
+        assert_eq!(
+            store.get("dup-01").expect("presente").host,
+            "10.0.0.1",
+            "il primo resta"
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn update_unknown_is_not_found() {
+        let path = store_path("upd-missing");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        assert_eq!(
+            store.update("nope", client_named("nope", "10.0.0.9")),
+            Err(StoreError::NotFound)
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn delete_removes_from_file() {
+        let path = store_path("del");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        assert_eq!(store.create(client_named("a-01", "10.0.0.1")), Ok(()));
+        assert_eq!(store.create(client_named("b-01", "10.0.0.2")), Ok(()));
+        assert_eq!(store.delete("a-01"), Ok(()));
+        assert_eq!(store.get("a-01"), None);
+        assert_eq!(store.list().len(), 1);
+        let raw = std::fs::read_to_string(&path).expect("file del registro");
+        assert!(!raw.contains("a-01"), "il nome eliminato sparisce: {raw}");
+        assert!(raw.contains("b-01"), "l'altro resta: {raw}");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn write_is_atomic_no_tmp_left() {
+        let path = store_path("atomic");
+        let _ = std::fs::remove_file(&path);
+        let tmp = tmp_for(&path);
+        let _ = std::fs::remove_file(&tmp);
+        // Un `.tmp` residuo deve sparire con la scrittura: una scrittura
+        // diretta su `path` senza tmp+rename lo lascerebbe lì.
+        std::fs::write(&tmp, b"stale").expect("tmp residuo");
+        let store = ClientStore::open(&path);
+        assert_eq!(store.create(client_named("atom-01", "10.0.0.3")), Ok(()));
+        assert!(path.is_file(), "il registro esiste dopo create");
+        assert!(!tmp.exists(), "nessun .tmp dopo la scrittura riuscita");
+        let raw = std::fs::read_to_string(&path).expect("registro su disco dopo create");
+        assert!(raw.contains("10.0.0.3"), "l'host creato è su disco: {raw}");
+        // Stesso controllo per l'update: residuo + verifica di persistenza.
+        std::fs::write(&tmp, b"stale").expect("tmp residuo");
+        let mut c = client_named("atom-01", "10.0.0.4");
+        c.note = Some("nota".to_owned());
+        assert_eq!(store.update("atom-01", c), Ok(()));
+        assert!(!tmp.exists(), "nessun .tmp dopo update: {}", tmp.display());
+        // L'update deve persistere su disco, non solo in memoria.
+        let raw = std::fs::read_to_string(&path).expect("registro su disco dopo update");
+        assert!(raw.contains("10.0.0.4"), "il nuovo host è su disco: {raw}");
+        assert!(!raw.contains("10.0.0.3"), "il vecchio host sparisce: {raw}");
+        assert!(raw.contains("nota"), "la nota è su disco: {raw}");
+        drop(store);
+        let again = ClientStore::open(&path);
+        assert_eq!(
+            again.get("atom-01").expect("atom-01").host,
+            "10.0.0.4",
+            "l'update persiste dopo la riapertura"
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn unknown_schema_version_is_not_overwritten() {
+        let path = store_path("unknown-ver");
+        let _ = std::fs::remove_file(&path);
+        let before = r#"{"version":99,"clients":[]}"#.to_owned();
+        std::fs::write(&path, &before).expect("file finto");
+        let store = ClientStore::open(&path);
+        let err = store
+            .create(client_named("new-01", "10.0.0.5"))
+            .expect_err("versione ignota: create deve fallire");
+        assert_eq!(
+            err,
+            StoreError::Io("versione dello schema non supportata".to_owned()),
+            "messaggio esatto: {err:?}"
+        );
+        let after = std::fs::read_to_string(&path).expect("file intatto");
+        assert_eq!(after, before, "byte per byte uguale");
+        assert!(!tmp_for(&path).exists(), "nessun .tmp dopo il rifiuto");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn invalid_client_is_not_written() {
+        let path = store_path("invalid");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+        let store = ClientStore::open(&path);
+        let mut bad = client_named("BAD NAME", "10.0.0.6");
+        bad.host = "not ok/host".to_owned();
+        let err = store.create(bad).expect_err("invalido deve fallire");
+        match err {
+            StoreError::Invalid(errs) => {
+                assert!(errs.iter().any(|e| e.field == "name"), "{errs:?}");
+                assert!(errs.iter().any(|e| e.field == "host"), "{errs:?}");
+            }
+            other => panic!("atteso Invalid, avuto {other:?}"),
+        }
+        assert!(!path.exists(), "nessun file dopo un create invalido");
+    }
+
+    #[test]
+    fn reload_after_reopen_has_same_clients() {
+        let path = store_path("reload");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        assert_eq!(store.create(client_named("r-01", "10.0.0.7")), Ok(()));
+        assert_eq!(store.create(client_named("r-02", "10.0.0.8")), Ok(()));
+        drop(store);
+        let again = ClientStore::open(&path);
+        let names: Vec<String> = again.list().iter().map(|c| c.name.clone()).collect();
+        assert_eq!(names, vec!["r-01".to_owned(), "r-02".to_owned()]);
+        assert_eq!(again.get("r-01").expect("r-01").host, "10.0.0.7");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn list_is_sorted_by_name() {
+        let path = store_path("sorted");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        for (n, h) in [
+            ("zeta-01", "10.0.0.9"),
+            ("alfa-01", "10.0.0.1"),
+            ("medio-01", "10.0.0.5"),
+        ] {
+            assert_eq!(store.create(client_named(n, h)), Ok(()), "create {n}");
+        }
+        let names: Vec<String> = store.list().iter().map(|c| c.name.clone()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "alfa-01".to_owned(),
+                "medio-01".to_owned(),
+                "zeta-01".to_owned()
+            ]
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn no_secret_fields_in_json() {
+        let path = store_path("secrets");
+        let _ = std::fs::remove_file(&path);
+        let store = ClientStore::open(&path);
+        let mut c = client_named("sec-01", "10.0.0.11");
+        c.key_file = Some("/root/.ssh/id_ed25519".to_owned());
+        assert_eq!(store.create(c), Ok(()));
+        let raw = std::fs::read_to_string(&path).expect("registro su disco");
+        assert!(
+            raw.contains("\"key_file\"") && raw.contains("/root/.ssh/id_ed25519"),
+            "il percorso della chiave resta nel JSON: {raw}"
+        );
+        assert!(
+            !raw.to_lowercase().contains("password"),
+            "nessun campo password: {raw}"
+        );
+        assert!(
+            !raw.contains("BEGIN") && !raw.to_lowercase().contains("private"),
+            "nessun materiale di chiave nel JSON: {raw}"
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&raw).expect("JSON valido");
+        let first = parsed["clients"][0].as_object().expect("client nel JSON");
+        assert_eq!(first["key_file"].as_str(), Some("/root/.ssh/id_ed25519"));
+        assert!(first.get("password").is_none(), "{first:?}");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+    }
+
+    #[test]
+    fn failed_write_does_not_mutate_memory() {
+        let path = store_path("fail-mem");
+        let _ = std::fs::remove_file(&path);
+        let tmp = tmp_for(&path);
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_dir_all(&tmp);
+        let store = ClientStore::open(&path);
+        assert_eq!(store.create(client_named("keep-01", "10.0.0.1")), Ok(()));
+        // `<path>.tmp` come directory: la scrittura atomica fallisce.
+        std::fs::create_dir(&tmp).expect("tmp come directory");
+        // `create` fallita non resta in memoria: il retry deve riuscire,
+        // non dare `Duplicate`.
+        let err = store
+            .create(client_named("new-01", "10.0.0.2"))
+            .expect_err("create con disco non scrivibile deve fallire");
+        assert!(matches!(err, StoreError::Io(_)), "atteso Io, avuto {err:?}");
+        assert_eq!(
+            store.get("new-01"),
+            None,
+            "il client fallito non è in memoria"
+        );
+        assert!(
+            store.get("keep-01").is_some(),
+            "quello buono resta in memoria"
+        );
+        // `update` fallito non muta la memoria.
+        let err = store
+            .update("keep-01", client_named("keep-01", "10.0.0.99"))
+            .expect_err("update con disco non scrivibile deve fallire");
+        assert!(matches!(err, StoreError::Io(_)), "atteso Io, avuto {err:?}");
+        assert_eq!(
+            store.get("keep-01").expect("keep-01 resta").host,
+            "10.0.0.1",
+            "l'host vecchio resta dopo l'update fallito"
+        );
+        // `delete` fallito non rimuove dalla memoria.
+        let err = store
+            .delete("keep-01")
+            .expect_err("delete con disco non scrivibile deve fallire");
+        assert!(matches!(err, StoreError::Io(_)), "atteso Io, avuto {err:?}");
+        assert!(
+            store.get("keep-01").is_some(),
+            "il client resta dopo il delete fallito"
+        );
+        // Via la directory: il retry riesce, la memoria era intatta.
+        std::fs::remove_dir(&tmp).expect("pulizia tmp");
+        assert_eq!(
+            store.create(client_named("new-01", "10.0.0.2")),
+            Ok(()),
+            "il retry dopo il fallimento riesce"
+        );
+        assert_eq!(store.get("new-01").expect("new-01").host, "10.0.0.2");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(tmp_for(&path));
+        let _ = std::fs::remove_dir_all(tmp_for(&path));
     }
 }

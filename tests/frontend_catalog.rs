@@ -90,6 +90,7 @@ async fn boot() -> String {
         make_conf: d.dir.join("make.conf"),
         make_profile: d.dir.join("make.profile"),
         log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),
+        clients_file: d.dir.join("clients.json"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

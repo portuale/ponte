@@ -57,6 +57,7 @@ async fn setup(slow_secs: u32) -> (String, PathBuf) {
         make_conf: dir.join("make.conf"),
         make_profile: dir.join("make.profile"),
         log_dir: dir.join("log"),
+        clients_file: dir.join("clients.json"),
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

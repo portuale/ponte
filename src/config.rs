@@ -15,6 +15,7 @@ const DEFAULT_JOB_DIR: &str = "/run/ponte/jobs";
 /// Sestante `eix-update` cache location (`eix_update::default_file`, `/` root).
 const DEFAULT_SYNC_TIMESTAMP: &str = "/var/db/repos/gentoo/metadata/timestamp.chk";
 const DEFAULT_EIX_CACHE: &str = "/var/cache/eix/portage.eix";
+const DEFAULT_CLIENTS_FILE: &str = "/var/lib/ponte/clients.json";
 
 /// Daemon configuration sourced from the environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +55,8 @@ pub struct Config {
     /// Portage log directory (`/var/log/portage`): build logs `*.log` and
     /// the `elog/<category>/` tree.
     pub log_dir: PathBuf,
+    /// JSON registry of remote clients (`{"version":1,"clients":[…]}`).
+    pub clients_file: PathBuf,
 }
 
 /// Optional agent connection settings (`PONTE_AGENT_*`). Every field is
@@ -137,6 +140,7 @@ impl Config {
             make_conf: path_or("PONTE_MAKE_CONF", "/etc/portage/make.conf"),
             make_profile: path_or("PONTE_MAKE_PROFILE", "/etc/portage/make.profile"),
             log_dir: path_or("PONTE_LOG_DIR", "/var/log/portage"),
+            clients_file: path_or("PONTE_CLIENTS_FILE", DEFAULT_CLIENTS_FILE),
         }
     }
 
@@ -195,6 +199,7 @@ mod tests {
         "PONTE_MAKE_CONF",
         "PONTE_MAKE_PROFILE",
         "PONTE_LOG_DIR",
+        "PONTE_CLIENTS_FILE",
         "PONTE_AGENT_SOCKET",
         "PONTE_AGENT_ADDR",
         "PONTE_AGENT_CA",
@@ -271,6 +276,10 @@ mod tests {
         assert_eq!(cfg.make_conf, PathBuf::from("/etc/portage/make.conf"));
         assert_eq!(cfg.make_profile, PathBuf::from("/etc/portage/make.profile"));
         assert_eq!(cfg.log_dir, PathBuf::from("/var/log/portage"));
+        assert_eq!(
+            cfg.clients_file,
+            PathBuf::from("/var/lib/ponte/clients.json")
+        );
     }
 
     #[test]
@@ -307,6 +316,7 @@ mod tests {
             env::set_var("PONTE_MAKE_CONF", "/tmp/make.conf");
             env::set_var("PONTE_MAKE_PROFILE", "/tmp/make.profile");
             env::set_var("PONTE_LOG_DIR", "/tmp/logs");
+            env::set_var("PONTE_CLIENTS_FILE", "/tmp/clients.json");
         }
         let cfg = Config::from_env();
         assert_eq!(cfg.sestante_bin, "/opt/sestante");
@@ -322,6 +332,7 @@ mod tests {
         assert_eq!(cfg.env_dir, PathBuf::from("/tmp/env"));
         assert_eq!(cfg.make_conf, PathBuf::from("/tmp/make.conf"));
         assert_eq!(cfg.make_profile, PathBuf::from("/tmp/make.profile"));
+        assert_eq!(cfg.clients_file, PathBuf::from("/tmp/clients.json"));
     }
 
     #[test]

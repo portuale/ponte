@@ -15,12 +15,14 @@ Environment=PONTE_MAX_JOBS=1
 Environment=PONTE_JOB_DIR=/run/ponte/jobs
 RuntimeDirectory=ponte/jobs
 RuntimeDirectoryMode=0700
+StateDirectory=ponte
+StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=5
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/run/ponte/jobs /var/lib/portage/world /etc/portage
+ReadWritePaths=/run/ponte/jobs /var/lib/ponte /var/lib/portage/world /etc/portage
 
 [Install]
 WantedBy=multi-user.target

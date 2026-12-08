@@ -45,6 +45,8 @@ use jobs::JobManager;
 pub struct AppState {
     pub config: Config,
     pub jobs: JobManager,
+    /// Registro dei client remoti su file (P52).
+    pub clients: clients::ClientStore,
     /// Cache of slow reads (`/updates` plan), see [`cache`].
     pub cache: cache::ReadCache,
     /// Own cache of the `qlop` reads of `/logs`, validated by `stat`.
@@ -64,9 +66,11 @@ impl AppState {
         jobs.set_on_finish(move || on_finish.invalidate());
         let agent = std::sync::Arc::new(agent::AgentLink::from_env());
         jobs.set_agent(agent.clone());
+        let clients = clients::ClientStore::open(config.clients_file.clone());
         Self {
             config,
             jobs,
+            clients,
             cache,
             logs: logs::LogCache::new(),
             agent,
