@@ -8,6 +8,7 @@ step fmt      cargo fmt --check
 step clippy   cargo clippy --offline --all-targets -- -D warnings
 step test     cargo test --offline
 step backlog  python3 -I LLM/tools/backlog_check.py
-step i18n     python3 -I LLM/tools/i18n_keys.py
+# GATE_SKIP_I18N=1 nelle fette [M]: i testi inglesi li aggiunge la fetta [F] che segue.
+if [ "${GATE_SKIP_I18N:-0}" = "1" ]; then echo "== i18n (saltato: GATE_SKIP_I18N=1)"; else step i18n python3 -I LLM/tools/i18n_keys.py; fi
 [ $fail -eq 0 ] && echo "GATE OK" || echo "GATE FALLITO"
 exit $fail

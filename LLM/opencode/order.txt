@@ -1,0 +1,33 @@
+# Ordine di esecuzione (piano §4). Formato: <fetta> <M|F>. Una per volta: LLM/opencode/run-slice.sh <fetta> <M|F>
+# Rami: opencode/onda-a, opencode/onda-b, ... (un ramo per onda, creato da main o dall'onda precedente).
+# onda A
+S01 M
+S02 M
+S03 M
+S04 F
+S05 M
+S06 F
+CA  F
+# onda B
+S10 M
+S11 M
+S12 M
+S13 M
+S14 F
+CB  F
+# onda C
+S20 M
+S21 F
+# onda D
+S30 M
+S31 M
+S32 F
+# onda E
+S40 M
+S41 M
+S42 M
+S43 M
+S44 F
+# fine
+SZ1 F
+# SZ2 (revisione finale dell'intero diff) è manuale: vedi il piano.
