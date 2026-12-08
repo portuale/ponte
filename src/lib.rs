@@ -19,6 +19,7 @@ pub mod installed;
 pub mod jobs;
 pub mod logs;
 pub mod openapi_stub;
+pub mod pages_clients;
 pub mod pages_ops;
 pub mod pkgrules;
 pub mod pretend;
@@ -136,6 +137,7 @@ pub fn app(state: AppState) -> Router {
         .merge(api::router(state.clone()))
         .merge(templates::router(state.clone()))
         .merge(pages_ops::router())
+        .merge(pages_clients::router())
         .merge(terminal::router())
         .merge(depgraph::router())
         .merge(tools::router())

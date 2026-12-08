@@ -1,0 +1,34 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+<div>
+<h1>{{ crate::i18n::t("Client") }}</h1>
+<p>{{ crate::i18n::t("Le macchine su cui l'agent esegue i comandi remoti. Il registro tiene solo percorsi: ponte non legge e non copia chiavi.") }}</p>
+</div>
+<a class="btn primary" href="/clients/new">{{ crate::i18n::t("Nuovo client") }}</a>
+</header>
+{% if clients.is_empty() %}
+<p class="muted">{{ crate::i18n::t("Nessun client registrato.") }}</p>
+{% else %}
+<div class="card">
+<table class="pkg">
+<thead><tr><th>{{ crate::i18n::t("Nome") }}</th><th>{{ crate::i18n::t("Host") }}</th><th>{{ crate::i18n::t("Utente") }}</th><th>{{ crate::i18n::t("Agent") }}</th><th>{{ crate::i18n::t("Ultima verifica") }}</th><th>{{ crate::i18n::t("Nota") }}</th><th>{{ crate::i18n::t("Azioni") }}</th></tr></thead>
+<tbody>
+{% for c in clients %}
+<tr>
+<td><a href="/clients/{{ c.name }}">{{ c.name }}</a></td>
+<td class="mono">{{ c.host }}</td>
+<td class="mono">{{ c.user }}</td>
+<td>{{ c.agent }}</td>
+<td class="muted">{{ c.check }}</td>
+<td>{{ c.note }}</td>
+<td class="ops-right"><a class="btn" href="/clients/{{ c.name }}">{{ crate::i18n::t("Modifica") }}</a>
+<form method="post" action="/clients/{{ c.name }}/delete" class="inline" onsubmit="return window.confirm('{{ crate::i18n::t("Eliminare questo client?") }}')"><button class="btn danger" type="submit">{{ crate::i18n::t("Elimina") }}</button></form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

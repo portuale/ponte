@@ -1,0 +1,114 @@
+{% extends "shell.html" %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p class="muted">{{ crate::i18n::t("Registra una macchina remota. Questa pagina non esegue comandi e non tocca chiavi: memorizza solo il percorso della chiave.") }}</p>
+{% if form_error != "" %}<p class="error" role="alert">{{ form_error }}</p>{% endif %}
+<form method="post" action="{{ action }}" class="card ops-form">
+<div>
+<label for="cf-name">{{ crate::i18n::t("Nome") }}</label>
+<input id="cf-name" name="name" class="mono" value="{{ name }}" required{% if name_error != "" %} aria-invalid="true" aria-describedby="name-error"{% endif %} />
+{% if name_error != "" %}<p id="name-error" class="error" role="alert">{{ name_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-agent">{{ crate::i18n::t("Agent") }}</label>
+<input id="cf-agent" name="agent" class="mono" value="{{ agent }}" placeholder="default"{% if agent_error != "" %} aria-invalid="true" aria-describedby="agent-error"{% endif %} />
+{% if agent_error != "" %}<p id="agent-error" class="error" role="alert">{{ agent_error }}</p>{% endif %}
+</div>
+<fieldset>
+<legend>{{ crate::i18n::t("Connessione") }}</legend>
+<div>
+<label for="cf-host">{{ crate::i18n::t("Host") }}</label>
+<input id="cf-host" name="host" class="mono" value="{{ host }}" required{% if host_error != "" %} aria-invalid="true" aria-describedby="host-error"{% endif %} />
+{% if host_error != "" %}<p id="host-error" class="error" role="alert">{{ host_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-user">{{ crate::i18n::t("Utente") }}</label>
+<input id="cf-user" name="user" class="mono" value="{{ user }}"{% if user_error != "" %} aria-invalid="true" aria-describedby="user-error"{% endif %} />
+{% if user_error != "" %}<p id="user-error" class="error" role="alert">{{ user_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-port">{{ crate::i18n::t("Porta") }}</label>
+<input id="cf-port" name="port" class="mono" type="number" min="1" max="65535" value="{{ port }}"{% if port_error != "" %} aria-invalid="true" aria-describedby="port-error"{% endif %} />
+{% if port_error != "" %}<p id="port-error" class="error" role="alert">{{ port_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-key">{{ crate::i18n::t("Chiave") }}</label>
+<input id="cf-key" name="key_file" class="mono" value="{{ key_file }}" placeholder="/root/.ssh/id_ed25519"{% if key_file_error != "" %} aria-invalid="true" aria-describedby="key_file-error"{% endif %} />
+{% if key_file_error != "" %}<p id="key_file-error" class="error" role="alert">{{ key_file_error }}</p>{% endif %}
+<p class="muted">{{ crate::i18n::t("Solo il percorso: ponte non legge e non copia la chiave.") }}</p>
+</div>
+<div>
+<label for="cf-timeout">{{ crate::i18n::t("Timeout") }}</label>
+<input id="cf-timeout" name="timeout" class="mono" type="number" min="1" max="600" value="{{ timeout }}"{% if timeout_error != "" %} aria-invalid="true" aria-describedby="timeout-error"{% endif %} />
+{% if timeout_error != "" %}<p id="timeout-error" class="error" role="alert">{{ timeout_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-hostkey">{{ crate::i18n::t("Politica host-key") }}</label>
+<select id="cf-hostkey" name="strict_host_key"{% if strict_host_key_error != "" %} aria-invalid="true" aria-describedby="strict_host_key-error"{% endif %}>
+<option value=""{% if strict_host_key == "" %} selected{% endif %}></option>
+<option value="accept-new"{% if strict_host_key == "accept-new" %} selected{% endif %}>accept-new</option>
+<option value="yes"{% if strict_host_key == "yes" %} selected{% endif %}>yes</option>
+<option value="no"{% if strict_host_key == "no" %} selected{% endif %}>no</option>
+</select>
+{% if strict_host_key_error != "" %}<p id="strict_host_key-error" class="error" role="alert">{{ strict_host_key_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-skew">{{ crate::i18n::t("Scarto massimo orologio") }}</label>
+<input id="cf-skew" name="max_clock_skew" class="mono" type="number" min="0" max="86400" value="{{ max_clock_skew }}"{% if max_clock_skew_error != "" %} aria-invalid="true" aria-describedby="max_clock_skew-error"{% endif %} />
+{% if max_clock_skew_error != "" %}<p id="max_clock_skew-error" class="error" role="alert">{{ max_clock_skew_error }}</p>{% endif %}
+</div>
+</fieldset>
+<fieldset>
+<legend>{{ crate::i18n::t("Posizionamento") }}</legend>
+<div>
+<label for="cf-root">{{ crate::i18n::t("Root") }}</label>
+<input id="cf-root" name="root" class="mono" value="{{ root }}"{% if root_error != "" %} aria-invalid="true" aria-describedby="root-error"{% endif %} />
+{% if root_error != "" %}<p id="root-error" class="error" role="alert">{{ root_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-etc">{{ crate::i18n::t("etc-portage") }}</label>
+<select name="etc_portage_side" aria-label="{{ crate::i18n::t("Lato") }}"><option value="server"{% if etc_side == "server" %} selected{% endif %}>server</option><option value="client"{% if etc_side == "client" %} selected{% endif %}>client</option></select>
+<input id="cf-etc" name="etc_portage_path" class="mono" value="{{ etc_path }}"{% if etc_portage_error != "" %} aria-invalid="true" aria-describedby="etc_portage-error"{% endif %} />
+{% if etc_portage_error != "" %}<p id="etc_portage-error" class="error" role="alert">{{ etc_portage_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-vdb">{{ crate::i18n::t("vdb") }}</label>
+<select name="vdb_side" aria-label="{{ crate::i18n::t("Lato") }}"><option value="server"{% if vdb_side == "server" %} selected{% endif %}>server</option><option value="client"{% if vdb_side == "client" %} selected{% endif %}>client</option></select>
+<input id="cf-vdb" name="vdb_path" class="mono" value="{{ vdb_path }}"{% if vdb_error != "" %} aria-invalid="true" aria-describedby="vdb-error"{% endif %} />
+{% if vdb_error != "" %}<p id="vdb-error" class="error" role="alert">{{ vdb_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-edb">{{ crate::i18n::t("edb") }}</label>
+<select name="edb_side" aria-label="{{ crate::i18n::t("Lato") }}"><option value="server"{% if edb_side == "server" %} selected{% endif %}>server</option><option value="client"{% if edb_side == "client" %} selected{% endif %}>client</option></select>
+<input id="cf-edb" name="edb_path" class="mono" value="{{ edb_path }}"{% if edb_error != "" %} aria-invalid="true" aria-describedby="edb-error"{% endif %} />
+{% if edb_error != "" %}<p id="edb-error" class="error" role="alert">{{ edb_error }}</p>{% endif %}
+</div>
+</fieldset>
+<fieldset>
+<legend>{{ crate::i18n::t("Avanzate") }}</legend>
+<div>
+<label for="cf-ssh">{{ crate::i18n::t("Argomenti ssh") }}</label>
+<input id="cf-ssh" name="ssh_args" class="mono" value="{{ ssh_args }}"{% if ssh_args_error != "" %} aria-invalid="true" aria-describedby="ssh_args-error"{% endif %} />
+{% if ssh_args_error != "" %}<p id="ssh_args-error" class="error" role="alert">{{ ssh_args_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-pbin">{{ crate::i18n::t("Binario portuale") }}</label>
+<input id="cf-pbin" name="portuale_binary" class="mono" value="{{ portuale_binary }}"{% if portuale_binary_error != "" %} aria-invalid="true" aria-describedby="portuale_binary-error"{% endif %} />
+{% if portuale_binary_error != "" %}<p id="portuale_binary-error" class="error" role="alert">{{ portuale_binary_error }}</p>{% endif %}
+</div>
+<div>
+<label for="cf-pdir">{{ crate::i18n::t("Directory portuale") }}</label>
+<input id="cf-pdir" name="portuale_dir" class="mono" value="{{ portuale_dir }}"{% if portuale_dir_error != "" %} aria-invalid="true" aria-describedby="portuale_dir-error"{% endif %} />
+{% if portuale_dir_error != "" %}<p id="portuale_dir-error" class="error" role="alert">{{ portuale_dir_error }}</p>{% endif %}
+</div>
+<label><input type="checkbox" name="require_ledger_match" value="on"{% if require_ledger_match %} checked{% endif %} /> {{ crate::i18n::t("Richiedi che il ledger coincida") }}</label>
+</fieldset>
+<div>
+<label for="cf-note">{{ crate::i18n::t("Nota") }}</label>
+<textarea id="cf-note" name="note"{% if note_error != "" %} aria-invalid="true" aria-describedby="note-error"{% endif %}>{{ note }}</textarea>
+{% if note_error != "" %}<p id="note-error" class="error" role="alert">{{ note_error }}</p>{% endif %}
+</div>
+<button class="btn primary" type="submit">{{ crate::i18n::t("Salva") }}</button>
+<a class="btn" href="/clients">{{ crate::i18n::t("Annulla") }}</a>
+</form>
+{% endblock %}

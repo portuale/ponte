@@ -1737,3 +1737,123 @@ m82a9bf5529e501b8 = invalid timeout: use a value between 1 and 600
 
 # it: utente non valido: usa solo minuscole, cifre, - e _ (max 32 caratteri)
 me48255f5df6ddbdc = invalid user: use only lowercase letters, digits, - and _ (max 32 characters)
+
+# it: Agent
+m95416925fd51a346 = Agent
+
+# it: Argomenti ssh
+m1fdc51de06d054d9 = SSH arguments
+
+# it: Avanzate
+m912f46c6eb6d5c53 = Advanced
+
+# it: Binario portuale
+mb20e20f4a2366c21 = Portuale binary
+
+# it: Chiave
+m7da306d49e684a71 = Key
+
+# it: Client
+mace77a5253c259be = Client
+
+# it: Client non trovato.
+m97026d3ae8a36654 = Client not found.
+
+# it: Connessione
+m32dc693dda8e3bfd = Connection
+
+# it: Directory portuale
+m0553af362435fa9e = Portuale directory
+
+# it: Eliminare questo client?
+md9ac3cf559b1f5c4 = Delete this client?
+
+# it: Host
+m6b05f9d8801fc14f = Host
+
+# it: Lato
+m81f8e8b4a6dd03e3 = Side
+
+# it: Le macchine su cui l'agent esegue i comandi remoti. Il registro tiene solo percorsi: ponte non legge e non copia chiavi.
+m126b919dec038c3f = The machines where the agent runs remote commands. The registry only holds paths: ponte never reads or copies keys.
+
+# it: Modifica
+m7f33e7c3e83025a3 = Edit
+
+# it: Modifica client
+m4eb3f678a8de8732 = Edit client
+
+# it: Nessun client registrato.
+mb2ef8d55c8ad9358 = No clients registered.
+
+# it: Nome
+m66a508c6d2e202b0 = Name
+
+# it: Nota
+m6686f8c6d2c8e9f1 = Note
+
+# it: Nuovo client
+m0dcc3037af4d75b1 = New client
+
+# it: Politica host-key
+mbcc71defca16de3c = Host-key policy
+
+# it: Porta
+md9bce696fc4c0685 = Port
+
+# it: Posizionamento
+ma6f59cae2c83c3b8 = Placement
+
+# it: Registra una macchina remota. Questa pagina non esegue comandi e non tocca chiavi: memorizza solo il percorso della chiave.
+m5577e19fcafd1728 = Register a remote machine. This page runs no commands and touches no keys: it only stores the key path.
+
+# it: Richiedi che il ledger coincida
+m17aed937622f5fd8 = Require the ledger to match
+
+# it: Root
+mca7cfe2bef51b2a5 = Root
+
+# it: Salva
+m77722e73fe0febae = Save
+
+# it: Scarto massimo orologio
+m5c0f754f9072ba0e = Max clock skew
+
+# it: Solo il percorso: ponte non legge e non copia la chiave.
+m4e0badb8ef4a785e = Only the path: ponte never reads or copies the key.
+
+# it: Timeout
+me1e040b55319a0e8 = Timeout
+
+# it: Ultima verifica
+m2be5a9db873d013a = Last check
+
+# it: Utente
+m75e2328bd44d5e5c = User
+
+# it: edb
+mc2ce0518f0366d0a = edb
+
+# it: errore interno: riprova
+m130d26c6f57c20dc = internal error: try again
+
+# it: etc-portage
+me0b75e8cacb08daa = etc-portage
+
+# it: mai verificato
+m085ba645383bdcd6 = never checked
+
+# it: nome già registrato: scegline un altro
+m73e0e6be811f7e08 = name already registered: choose another
+
+# it: politica host-key non valida: usa accept-new, yes o no
+mfd1516ee9c205251 = invalid host-key policy: use accept-new, yes or no
+
+# it: vdb
+m691522194edfe16f = vdb
+
+# it: verifica fallita
+m2c6db167ef94d873 = check failed
+
+# it: verificato
+maeab33a8d392d2f5 = checked

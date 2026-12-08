@@ -31,6 +31,9 @@
 <a href="/queue" class="nav{% if active == "queue" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
 {{ crate::i18n::t("Coda") }}</a>
+<a href="/clients" class="nav{% if active == "clients" %} active on{% endif %}">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg>
+{{ crate::i18n::t("Client") }}</a>
 <a href="/config" class="nav{% if active == "config" %} active on{% endif %}">
 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
 {{ crate::i18n::t("Configurazione") }}</a>
