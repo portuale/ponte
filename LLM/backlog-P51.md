@@ -1,6 +1,6 @@
 # P51 — internazionalizzazione (it → it + en)
 
-Status: OPEN. Richiesta del proprietario (2026-12-07): oggi il sito è in
+Status: DONE (it + en su Fluent; docs/i18n.md). Richiesta del proprietario (2026-12-07): oggi il sito è in
 italiano, deve essere tradotto almeno in inglese.
 
 ## Stato attuale (da misurare all'inizio)

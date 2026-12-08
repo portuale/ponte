@@ -46,7 +46,7 @@ singolare e plurale, lasciali.
 Per ogni chiave scrivi la traduzione inglese (naturale, concisa, stessa
 punteggiatura, stessi segnaposto {0}, {1}) in `i18n/parts/<tuo-nome>.json`,
 un oggetto JSON piatto {"testo italiano": "English text"}. Non toccare
-i18n/en.json (lo unisce il coordinatore). Le chiavi nel JSON sono la stringa
+i18n/parts/<nome>.json (lo unisce il coordinatore). Le chiavi nel JSON sono la stringa
 italiana dopo l'unescape (`\"` diventa `"`).
 Termini: coda=queue, Scopri=Discover, Installati=Installed, Aggiornamenti=Updates,
 Configurazione=Configuration, Strumenti=Tools, pacchetto=package, job=job,
@@ -54,6 +54,6 @@ agent=agent, grafo=graph, messaggi elog=elog messages.
 
 ## Verifica
 - `python3 LLM/tools/i18n_keys.py <i tuoi file>` deve dire 0 mancanti
-  (le chiavi sono cercate in i18n/en.json e in i18n/parts/*.json).
+  (le chiavi sono cercate in i18n/en.ftl e in i18n/parts/*.json).
 - `cargo build` deve compilare (se un altro agent sta compilando, aspetta il lock).
 - Non committare, non toccare file fuori dalla tua lista.

@@ -17,9 +17,7 @@ fn keys_in(text: &str) -> Vec<String> {
             continue;
         }
         let rest = &text[i..];
-        let start = if rest.starts_with("tf(") {
-            Some(3)
-        } else if rest.starts_with("tn(") {
+        let start = if rest.starts_with("tf(") || rest.starts_with("tn(") {
             Some(3)
         } else if rest.starts_with("t(") {
             Some(2)
@@ -96,9 +94,16 @@ fn catalogue_matches_the_keys_used_in_the_code() {
         used.iter().map(|k| (msg_id(k), k)).collect();
     for (code, _) in Lang::all().into_iter().filter(|(c, _)| *c != "it") {
         let have: std::collections::BTreeSet<String> = catalogue_ids(code).into_iter().collect();
-        let missing: Vec<_> = want.iter().filter(|(id, _)| !have.contains(*id)).map(|(_, k)| k).collect();
+        let missing: Vec<_> = want
+            .iter()
+            .filter(|(id, _)| !have.contains(*id))
+            .map(|(_, k)| k)
+            .collect();
         let stale: Vec<_> = have.iter().filter(|id| !want.contains_key(*id)).collect();
-        assert!(missing.is_empty(), "{code}: texts without translation: {missing:#?}");
+        assert!(
+            missing.is_empty(),
+            "{code}: texts without translation: {missing:#?}"
+        );
         assert!(stale.is_empty(), "{code}: messages never used: {stale:#?}");
         let cat = script_catalogue(Lang::parse(code).unwrap());
         for (id, it) in &want {

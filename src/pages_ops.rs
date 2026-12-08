@@ -211,7 +211,10 @@ fn plan_rows(entries: Vec<pretend::Entry>) -> (Vec<PlanRow>, PlanSummary) {
                 1 => crate::i18n::tf("dipendenza di {0}", &[first]),
                 n => crate::i18n::tf(
                     "dipendenza di {0} {1}",
-                    &[first, &crate::i18n::tn("e {0} altro", "e {0} altri", (n - 1) as i64)],
+                    &[
+                        first,
+                        &crate::i18n::tn("e {0} altro", "e {0} altri", (n - 1) as i64),
+                    ],
                 ),
             }
         } else {
@@ -358,7 +361,9 @@ fn plan_from_result(result: &cache::ReadResult) -> Result<Plan, String> {
         Err(e) => Err(crate::i18n::tf("backend non disponibile: {0}", &[e])),
         Ok(out) => match pretend::parse_entries(&out.stdout) {
             Ok(entries) => Ok((entries, pretend::slot_conflict_list(&out.stdout))),
-            Err(_) if out.exit != 0 => Err(crate::i18n::tf("pretend fallito (exit {0})", &[&out.exit])),
+            Err(_) if out.exit != 0 => {
+                Err(crate::i18n::tf("pretend fallito (exit {0})", &[&out.exit]))
+            }
             Err(e) => Err(crate::i18n::tf("output pretend illeggibile: {0}", &[&e])),
         },
     }
@@ -564,7 +569,10 @@ async fn fragment_updates_plan(
             PlanView {
                 exclude: o.exclude,
                 ..plan_view_error(
-                    crate::i18n::tf("Argomento {0}: {1} — {2}", &[&(e.index + 1), &e.token, &e.reason]),
+                    crate::i18n::tf(
+                        "Argomento {0}: {1} — {2}",
+                        &[&(e.index + 1), &e.token, &e.reason],
+                    ),
                     true,
                 )
             }
@@ -716,7 +724,10 @@ pub(crate) fn since_label(since: u64, now: u64) -> String {
 /// not as plain «in esecuzione» (the status itself stays `running`).
 fn job_status_view(job: &Job) -> (String, &'static str) {
     if job.status == Status::Running && job.cancelling {
-        (crate::i18n::t("annullamento in corso"), "ops-st ops-st-warn")
+        (
+            crate::i18n::t("annullamento in corso"),
+            "ops-st ops-st-warn",
+        )
     } else {
         status_view(job.status)
     }
@@ -738,7 +749,9 @@ fn job_item(job: &Job, selected: &str) -> JobItem {
             .cancel_requested_at
             .map(|at| since_label(at, crate::jobs::JobManager::now_secs()))
             .unwrap_or_default(),
-        (Status::Failed, Some(code)) => crate::i18n::tf("{0} · exit {1}", &[&fmt_ts(job.created_at), &code]),
+        (Status::Failed, Some(code)) => {
+            crate::i18n::tf("{0} · exit {1}", &[&fmt_ts(job.created_at), &code])
+        }
         _ => fmt_ts(job.created_at),
     };
     JobItem {
@@ -1097,7 +1110,10 @@ async fn fragment_queue_packages(
         Some(_) => Html(render_queue_packages(&state, &id)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Html(format!("<p class=\"error\">{}</p>", crate::i18n::t("Job non trovato."))),
+            Html(format!(
+                "<p class=\"error\">{}</p>",
+                crate::i18n::t("Job non trovato.")
+            )),
         )
             .into_response(),
     }
@@ -1112,7 +1128,10 @@ async fn fragment_queue_elog(
         Some(_) => Html(render_queue_elog(&state, &id)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Html(format!("<p class=\"error\">{}</p>", crate::i18n::t("Job non trovato."))),
+            Html(format!(
+                "<p class=\"error\">{}</p>",
+                crate::i18n::t("Job non trovato.")
+            )),
         )
             .into_response(),
     }
@@ -1201,7 +1220,10 @@ async fn fragment_queue_job(
         Some(job) => Html(render_queue_job(&job)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            Html(format!("<p class=\"error\">{}</p>", crate::i18n::t("Job non trovato."))),
+            Html(format!(
+                "<p class=\"error\">{}</p>",
+                crate::i18n::t("Job non trovato.")
+            )),
         )
             .into_response(),
     }
@@ -1260,7 +1282,10 @@ async fn queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> R
     if !can_retry(&job) {
         return (
             StatusCode::CONFLICT,
-            Html(format!("<p>{}</p>", crate::i18n::t("Questo job non si può ripetere."))),
+            Html(format!(
+                "<p>{}</p>",
+                crate::i18n::t("Questo job non si può ripetere.")
+            )),
         )
             .into_response();
     }
@@ -1272,7 +1297,11 @@ async fn queue_retry(State(state): State<AppState>, Path(id): Path<String>) -> R
 
 async fn queue_log(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let Some(path) = state.jobs.log_path(&id) else {
-        return (StatusCode::NOT_FOUND, format!("{}\n", crate::i18n::t("job non trovato"))).into_response();
+        return (
+            StatusCode::NOT_FOUND,
+            format!("{}\n", crate::i18n::t("job non trovato")),
+        )
+            .into_response();
     };
     let bytes = std::fs::read(path).unwrap_or_default();
     (
@@ -1898,8 +1927,12 @@ async fn config_world_post(
     let add = form.get("add").cloned();
     let remove = form.get("remove").cloned();
     let ok_msg = match (&add, &remove) {
-        (Some(a), _) if !a.trim().is_empty() => crate::i18n::tf("Aggiunto al world: {0}", &[&a.trim()]),
-        (_, Some(r)) if !r.trim().is_empty() => crate::i18n::tf("Tolto dal world: {0}", &[&r.trim()]),
+        (Some(a), _) if !a.trim().is_empty() => {
+            crate::i18n::tf("Aggiunto al world: {0}", &[&a.trim()])
+        }
+        (_, Some(r)) if !r.trim().is_empty() => {
+            crate::i18n::tf("Tolto dal world: {0}", &[&r.trim()])
+        }
         _ => String::new(),
     };
     let (status, body) = api::config_world(

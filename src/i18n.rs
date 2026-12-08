@@ -29,7 +29,7 @@ use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 
 /// Translated languages: code, native name and catalogue. To add one, create
-/// `i18n/<code>.ftl` (copy `en.ftl`, or run `LLM/tools/i18n_sync.py <code>`)
+/// `i18n/<code>.ftl` (start from a copy of `en.ftl`)
 /// and add a line here.
 pub const CATALOGUES: &[(&str, &str, &str)] = &[("en", "English", include_str!("../i18n/en.ftl"))];
 
@@ -89,8 +89,8 @@ fn bundles() -> &'static HashMap<&'static str, Bundle> {
         CATALOGUES
             .iter()
             .map(|(code, _, ftl)| {
-                let res = FluentResource::try_new((*ftl).to_string())
-                    .unwrap_or_else(|(res, _)| res); // keep what parsed
+                let res =
+                    FluentResource::try_new((*ftl).to_string()).unwrap_or_else(|(res, _)| res); // keep what parsed
                 let id: unic_langid::LanguageIdentifier =
                     code.parse().expect("catalogue code is a language tag");
                 let mut b = FluentBundle::new_concurrent(vec![id]);
@@ -125,6 +125,11 @@ pub fn current() -> Lang {
     LANG.try_with(|l| *l).unwrap_or_default()
 }
 
+/// Is `code` the language of the request being served?
+pub fn is_current(code: &str) -> bool {
+    current().code() == code
+}
+
 /// Runs `f` with `lang` as the current language (tests, and code that
 /// renders outside a request).
 pub async fn with_lang<F: std::future::Future>(lang: Lang, f: F) -> F::Output {
@@ -142,7 +147,10 @@ fn lookup(lang: Lang, it: &str, args: FluentArgs) -> Option<String> {
     let b = bundles().get(lang.code())?;
     let msg = b.get_message(&msg_id(it))?;
     let mut errs = Vec::new();
-    Some(b.format_pattern(msg.value()?, Some(&args), &mut errs).into_owned())
+    Some(
+        b.format_pattern(msg.value()?, Some(&args), &mut errs)
+            .into_owned(),
+    )
 }
 
 /// Translates the Italian text `it` into the current language.

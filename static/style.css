@@ -496,3 +496,6 @@ ponte-log.vl { position: relative; height: 28rem; max-height: none; padding: 0; 
 .dg-none { background: #7a828f; }
 @media (max-width: 60rem) { .dg { grid-template-columns: 1fr; } }
 .dg-list .linkbtn, .dg-panel .linkbtn { color: #1d4ed8; text-decoration: underline; cursor: pointer; padding: 0; text-align: left; }
+
+.lang-pick { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 1rem; font-size: 0.8rem; opacity: 0.85; }
+.lang-pick select { font: inherit; }
