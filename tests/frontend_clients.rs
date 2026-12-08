@@ -2,11 +2,13 @@
 
 #![allow(clippy::await_holding_lock)]
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
+use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -60,6 +62,22 @@ async fn setup() -> TestApp {
             .as_nanos()
     ));
     std::fs::create_dir_all(&dir).expect("test dir");
+    // Fake `portuale mrg` (batches run it for real): hostnames with
+    // `slow` sleep so cancel wins the race, `fail` exits 1, the rest
+    // exits 0. Batches never use SSH here.
+    let probe = r#"#!/bin/bash
+if [[ "$*" == *slow* ]]; then exec sleep 30
+elif [[ "$*" == *fail* ]]; then echo "remote failed"; exit 1
+else echo "remote ok"; exit 0
+fi
+"#;
+    let bin = dir.join("portuale");
+    std::fs::write(&bin, probe).expect("write probe");
+    let mut perms = std::fs::metadata(&bin)
+        .expect("probe metadata")
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&bin, perms).expect("chmod probe");
     // SAFETY: env is locked for the whole test body via the guard.
     unsafe {
         for k in KEYS {
@@ -70,6 +88,7 @@ async fn setup() -> TestApp {
             "PONTE_CLIENTS_FILE",
             dir.join("clients.json").to_str().unwrap(),
         );
+        std::env::set_var("PONTE_PORTUALE_BIN", bin.to_str().unwrap());
         std::env::set_var("PONTE_WORLD_FILE", dir.join("world").to_str().unwrap());
         std::fs::write(dir.join("world"), "# test world\n").expect("world file");
     }
@@ -418,5 +437,220 @@ async fn pages_work_without_javascript() {
         list.body.contains("action=\"/clients/nojs-01/delete\""),
         "{}",
         list.body
+    );
+}
+
+async fn get_json(base: &str, path: &str) -> (u16, Value) {
+    let r = request(base, "GET", path, "text/plain", "").await;
+    let json: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
+    (r.status, json)
+}
+
+#[tokio::test]
+async fn batch_page_lists_hosts_and_job_links() {
+    let t = setup().await;
+    for name in ["pg-a-01", "pg-b-01"] {
+        let r = post_form(
+            &t.base,
+            "/clients",
+            &format!("name={name}&host={name}.example.lan"),
+        )
+        .await;
+        assert_eq!(r.status, 303, "register {name}: {}", r.body);
+    }
+    // The «Installa su selezionati» form of `/clients`: atoms plus
+    // `--keep-going` and «ferma il lotto al primo errore».
+    let r = post_form(
+        &t.base,
+        "/batches",
+        "clients=pg-a-01&clients=pg-b-01&atoms=sys-apps/portage&keep_going=on&stop_on_error=on",
+    )
+    .await;
+    assert_eq!(r.status, 303, "batch starts with a redirect: {}", r.body);
+    let id = r
+        .header("location")
+        .expect("redirect to the batch page")
+        .strip_prefix("/batches/")
+        .expect("location is /batches/<id>")
+        .to_owned();
+    assert!(!id.is_empty(), "batch id in the location");
+    let page = get(&t.base, &format!("/batches/{id}")).await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(
+        page.body.contains("pg-a-01"),
+        "first host listed: {}",
+        page.body
+    );
+    assert!(
+        page.body.contains("pg-b-01"),
+        "second host listed: {}",
+        page.body
+    );
+    let (_, batch) = get_json(&t.base, &format!("/api/v1/batches/{id}")).await;
+    assert_eq!(
+        batch["stop_on_error"], true,
+        "the flag survives the form: {batch}"
+    );
+    let items = batch["items"].as_array().expect("batch items");
+    assert_eq!(items.len(), 2);
+    // `keep_going=on` must reach every job as `--keep-going`: without this
+    // the form flag could be dropped and the test would still pass.
+    let first_job = items[0]["job_id"].as_str().expect("first job id");
+    let (job_status, job) = get_json(&t.base, &format!("/api/v1/jobs/{first_job}")).await;
+    assert_eq!(job_status, 200, "first job is served: {job}");
+    let argv = job["argv"].as_array().expect("job argv");
+    assert!(
+        argv.iter().any(|a| a == "--keep-going"),
+        "keep_going reaches the job argv: {job}"
+    );
+    assert!(
+        argv.iter().any(|a| a == "sys-apps/portage"),
+        "the atom reaches the job argv: {job}"
+    );
+    for item in items {
+        let job = item["job_id"].as_str().expect("job id");
+        assert!(
+            page.body.contains(&format!("/queue?job={job}")),
+            "job link for {}: {}",
+            item["client"],
+            page.body
+        );
+    }
+}
+
+#[tokio::test]
+async fn batch_fragment_changes_with_job_status() {
+    let t = setup().await;
+    let r = post_form(
+        &t.base,
+        "/clients",
+        "name=fg-slow-01&host=fg-slow-01.example.lan",
+    )
+    .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    let r = post_form(
+        &t.base,
+        "/batches",
+        "clients=fg-slow-01&atoms=sys-apps/portage",
+    )
+    .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    let id = r
+        .header("location")
+        .expect("redirect to the batch page")
+        .strip_prefix("/batches/")
+        .expect("location is /batches/<id>")
+        .to_owned();
+    // Wait until the job runs: the fragment must show a live status.
+    for _ in 0..200 {
+        let (_, batch) = get_json(&t.base, &format!("/api/v1/batches/{id}")).await;
+        if batch["status"] == "running" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let frag = get(&t.base, &format!("/fragments/batch/{id}")).await;
+    assert_eq!(frag.status, 200, "{}", frag.body);
+    assert!(
+        frag.body.contains("fg-slow-01"),
+        "host in the fragment: {}",
+        frag.body
+    );
+    assert!(
+        frag.body.contains("in esecuzione") || frag.body.contains("in attesa"),
+        "live status before the cancel: {}",
+        frag.body
+    );
+    assert!(
+        !frag.body.contains("annullato"),
+        "nothing cancelled yet: {}",
+        frag.body
+    );
+    let r = post_form(&t.base, &format!("/batches/{id}/cancel"), "").await;
+    assert_eq!(r.status, 303, "cancel redirects back: {}", r.body);
+    for _ in 0..200 {
+        let frag = get(&t.base, &format!("/fragments/batch/{id}")).await;
+        assert_eq!(frag.status, 200, "{}", frag.body);
+        if frag.body.contains("annullato") {
+            let page = get(&t.base, &format!("/batches/{id}")).await;
+            assert_eq!(page.status, 200, "{}", page.body);
+            assert!(
+                page.body.contains("annullato"),
+                "page follows the job: {}",
+                page.body
+            );
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("fragment never showed the cancelled job");
+}
+
+#[tokio::test]
+async fn batch_page_rejects_bad_input_and_unknown_batch() {
+    let t = setup().await;
+    let r = post_form(&t.base, "/clients", "name=ok-01&host=ok-01.example.lan").await;
+    assert_eq!(r.status, 303, "register ok-01: {}", r.body);
+    // Unknown client: 422 with the notice, no job is created.
+    let r = post_form(
+        &t.base,
+        "/batches",
+        "clients=ghost-99&atoms=sys-apps/portage",
+    )
+    .await;
+    assert_eq!(r.status, 422, "unknown client is 422: {}", r.body);
+    assert!(
+        r.body.contains("client sconosciuto"),
+        "notice names the problem: {}",
+        r.body
+    );
+    assert!(
+        r.body.contains("ghost-99"),
+        "notice names the client: {}",
+        r.body
+    );
+    // Empty clients: 422 with its own notice, still no job.
+    let r = post_form(&t.base, "/batches", "atoms=sys-apps/portage").await;
+    assert_eq!(r.status, 422, "empty clients is 422: {}", r.body);
+    assert!(
+        r.body.contains("seleziona almeno un client"),
+        "missing-clients notice: {}",
+        r.body
+    );
+    // Invalid atom: 422 carries the validator message, still no job.
+    let r = post_form(&t.base, "/batches", "clients=ok-01&atoms=not-an-atom").await;
+    assert_eq!(r.status, 422, "invalid atom is 422: {}", r.body);
+    assert!(
+        r.body.contains("not-an-atom"),
+        "validator message names the atom: {}",
+        r.body
+    );
+    let (status, jobs) = get_json(&t.base, "/api/v1/jobs").await;
+    assert_eq!(status, 200, "jobs list: {jobs}");
+    assert!(
+        jobs.as_array().map(|a| a.is_empty()).unwrap_or(false),
+        "no job is created by rejected forms: {jobs}"
+    );
+    // Unknown batch: page, fragment and cancel all answer 404.
+    let page = get(&t.base, "/batches/01UNKNOWN-BATCH").await;
+    assert_eq!(page.status, 404, "unknown batch page: {}", page.body);
+    assert!(
+        page.body.contains("Lotto non trovato."),
+        "404 names the missing batch: {}",
+        page.body
+    );
+    let frag = get(&t.base, "/fragments/batch/01UNKNOWN-BATCH").await;
+    assert_eq!(frag.status, 404, "unknown fragment: {}", frag.body);
+    assert!(
+        frag.body.contains("Lotto non trovato."),
+        "fragment 404 names the missing batch: {}",
+        frag.body
+    );
+    let r = post_form(&t.base, "/batches/01UNKNOWN-BATCH/cancel", "").await;
+    assert_eq!(r.status, 404, "unknown cancel: {}", r.body);
+    assert!(
+        r.body.contains("Lotto non trovato."),
+        "cancel 404 names the missing batch: {}",
+        r.body
     );
 }

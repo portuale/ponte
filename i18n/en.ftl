@@ -1857,3 +1857,31 @@ m2c6db167ef94d873 = check failed
 
 # it: verificato
 maeab33a8d392d2f5 = checked
+
+
+# it: Lotto
+m38c872c75d1b61c1 = Batch
+
+# it: Lotto non trovato.
+m719195cfff957e89 = Batch not found.
+
+# it: Atomi
+m6749f4910fd8f963 = Atoms
+
+# it: Installa su selezionati
+mf5e1ca4d1b200178 = Install on selected
+
+# it: Ferma il lotto al primo errore
+mb5ba3ec632959dc2 = Stop the batch on first error
+
+# it: interrotto
+m201957ba7ec2bddf = interrupted
+
+# it: seleziona almeno un client
+m4980655cbfd9cbdd = select at least one client
+
+# it: indica gli atomi da installare
+mae4b229fa759fb49 = enter the atoms to install
+
+# it: client sconosciuto: {0}
+m3d39054d143381d9 = unknown client: { $a0 }

@@ -1,0 +1,13 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+<div>
+<h1>{{ crate::i18n::t("Lotto") }} <span class="mono">{{ id }}</span></h1>
+<p>{{ kind }} · <span class="{{ status_cls }}">{{ status_label }}</span>{% if stop_on_error %} · {{ crate::i18n::t("Ferma il lotto al primo errore") }}{% endif %}</p>
+</div>
+<form method="post" action="/batches/{{ id }}/cancel" class="inline"><button class="btn danger" type="submit">{{ crate::i18n::t("Annulla") }}</button></form>
+</header>
+<div id="batch-table" hx-get="/fragments/batch/{{ id }}" hx-trigger="every 3s" hx-swap="innerHTML">
+{{ table_html|safe }}
+</div>
+{% endblock %}

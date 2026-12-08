@@ -7,15 +7,17 @@
 </div>
 <a class="btn primary" href="/clients/new">{{ crate::i18n::t("Nuovo client") }}</a>
 </header>
+{% if notice != "" %}<p class="error" role="alert">{{ notice }}</p>{% endif %}
 {% if clients.is_empty() %}
 <p class="muted">{{ crate::i18n::t("Nessun client registrato.") }}</p>
 {% else %}
 <div class="card">
 <table class="pkg">
-<thead><tr><th>{{ crate::i18n::t("Nome") }}</th><th>{{ crate::i18n::t("Host") }}</th><th>{{ crate::i18n::t("Utente") }}</th><th>{{ crate::i18n::t("Agent") }}</th><th>{{ crate::i18n::t("Ultima verifica") }}</th><th>{{ crate::i18n::t("Nota") }}</th><th>{{ crate::i18n::t("Azioni") }}</th></tr></thead>
+<thead><tr><th></th><th>{{ crate::i18n::t("Nome") }}</th><th>{{ crate::i18n::t("Host") }}</th><th>{{ crate::i18n::t("Utente") }}</th><th>{{ crate::i18n::t("Agent") }}</th><th>{{ crate::i18n::t("Ultima verifica") }}</th><th>{{ crate::i18n::t("Nota") }}</th><th>{{ crate::i18n::t("Azioni") }}</th></tr></thead>
 <tbody>
 {% for c in clients %}
 <tr>
+<td><input type="checkbox" name="clients" value="{{ c.name }}" form="batch-form" aria-label="{{ crate::i18n::tf("Seleziona {0}", [&c.name]) }}" /></td>
 <td><a href="/clients/{{ c.name }}">{{ c.name }}</a></td>
 <td class="mono">{{ c.host }}</td>
 <td class="mono">{{ c.user }}</td>
@@ -30,5 +32,12 @@
 </tbody>
 </table>
 </div>
+<form id="batch-form" method="post" action="/batches" class="card">
+<h2>{{ crate::i18n::t("Installa su selezionati") }}</h2>
+<p><label>{{ crate::i18n::t("Atomi") }} <input type="text" name="atoms" /></label></p>
+<p><label><input type="checkbox" name="keep_going" value="on" /> --keep-going</label></p>
+<p><label><input type="checkbox" name="stop_on_error" value="on" /> {{ crate::i18n::t("Ferma il lotto al primo errore") }}</label></p>
+<p><button class="btn primary" type="submit">{{ crate::i18n::t("Installa su selezionati") }}</button></p>
+</form>
 {% endif %}
 {% endblock %}

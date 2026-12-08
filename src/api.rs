@@ -83,6 +83,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/jobs/{id}/cancel", post(job_cancel))
         .route("/api/v1/jobs/{id}/answer", post(job_answer))
         .route("/api/v1/jobs/{id}/log", get(job_log))
+        .route("/api/v1/batches", post(batches_create))
+        .route("/api/v1/batches/{id}", get(batch_get))
+        .route("/api/v1/batches/{id}/cancel", post(batch_cancel))
         .route("/api/v1/events", get(events))
         .layer(axum::middleware::from_fn(italian_api))
         .with_state(state)
@@ -1786,6 +1789,243 @@ async fn client_delete(
         ),
         Err(crate::clients::StoreError::Io(message)) => store_io(message),
     }
+}
+
+/// One string or a list of them (`atoms` accepts both shapes).
+#[derive(Debug, Deserialize, Default)]
+#[serde(untagged)]
+enum StringList {
+    /// Absent field (or JSON `null`).
+    #[default]
+    Empty,
+    /// A single whitespace-separated string.
+    One(String),
+    /// A JSON array.
+    Many(Vec<String>),
+}
+
+impl StringList {
+    /// Request order, flattened: a single string splits on whitespace.
+    fn values(self) -> Vec<String> {
+        match self {
+            Self::Empty => Vec::new(),
+            Self::One(s) => s.split_whitespace().map(str::to_owned).collect(),
+            Self::Many(v) => v,
+        }
+    }
+}
+
+/// `POST /api/v1/batches` body (JSON only; HTML forms post to `/batches`).
+#[derive(Debug, Deserialize)]
+struct BatchBody {
+    /// Registered client names, in run order.
+    #[serde(default)]
+    clients: StringList,
+    /// Atoms to install (one string or an array).
+    #[serde(default)]
+    atoms: StringList,
+    /// Pass `--keep-going` to every job.
+    #[serde(default)]
+    keep_going: bool,
+    /// Cancel the queued jobs of the batch when one fails.
+    #[serde(default)]
+    stop_on_error: bool,
+}
+
+/// Why a batch was refused before any job was created.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BatchError {
+    /// No client selected.
+    MissingClients,
+    /// Name not in the registry.
+    UnknownClient(String),
+    /// `install` without atoms.
+    MissingAtoms,
+    /// `validate_atom` refused one atom (carries its message).
+    InvalidAtom(String),
+}
+
+/// Validated batch input: registry clients plus checked atoms.
+#[derive(Debug)]
+pub(crate) struct BatchInput {
+    pub(crate) clients: Vec<crate::clients::Client>,
+    pub(crate) atoms: Vec<String>,
+    pub(crate) keep_going: bool,
+    pub(crate) stop_on_error: bool,
+}
+
+/// Names against the registry, atoms through `validate_atom`: no job is
+/// created when this fails, so the caller can answer 422 safely.
+pub(crate) fn resolve_batch_input(
+    state: &AppState,
+    names: Vec<String>,
+    atoms: Vec<String>,
+    keep_going: bool,
+    stop_on_error: bool,
+) -> Result<BatchInput, BatchError> {
+    if names.is_empty() {
+        return Err(BatchError::MissingClients);
+    }
+    let mut clients = Vec::with_capacity(names.len());
+    for name in names {
+        match state.clients.get(&name) {
+            Some(client) => clients.push(client),
+            None => return Err(BatchError::UnknownClient(name)),
+        }
+    }
+    if atoms.is_empty() {
+        return Err(BatchError::MissingAtoms);
+    }
+    for atom in &atoms {
+        if let Err(e) = crate::validate::validate_atom(atom) {
+            return Err(BatchError::InvalidAtom(e));
+        }
+    }
+    Ok(BatchInput {
+        clients,
+        atoms,
+        keep_going,
+        stop_on_error,
+    })
+}
+
+/// `<portuale> mrg`: `install_argv` appends the remote options and atoms.
+pub(crate) fn remote_program(state: &AppState) -> Vec<String> {
+    vec![state.config.portuale_bin.clone(), "mrg".to_owned()]
+}
+
+/// Batch status for the JSON API (lowercase, like the job statuses).
+pub(crate) fn batch_status_name(status: crate::batches::BatchStatus) -> &'static str {
+    match status {
+        crate::batches::BatchStatus::Queued => "queued",
+        crate::batches::BatchStatus::Running => "running",
+        crate::batches::BatchStatus::Done => "done",
+        crate::batches::BatchStatus::Failed => "failed",
+        crate::batches::BatchStatus::Cancelled => "cancelled",
+        crate::batches::BatchStatus::Interrupted => "interrupted",
+    }
+}
+
+/// 422 for a refused batch (English messages: the JSON API is not translated).
+fn batch_rejected(err: BatchError) -> (StatusCode, Json<Value>) {
+    match err {
+        BatchError::MissingClients => error(
+            "missing_clients",
+            "batch needs at least one client".to_owned(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        BatchError::UnknownClient(name) => error(
+            "unknown_client",
+            format!("unknown client: {name}"),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        BatchError::MissingAtoms => error(
+            "missing_atoms",
+            "install needs at least one atom".to_owned(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        BatchError::InvalidAtom(e) => error("invalid_atom", e, StatusCode::UNPROCESSABLE_ENTITY),
+    }
+}
+
+/// `POST /api/v1/batches` → 201 `{ id, items: [{ client, job_id }] }`.
+/// One `mrg --getbinpkgonly` job per registered client, run in sequence
+/// by the FIFO queue. Like the page form, nothing is created on 422.
+async fn batches_create(
+    State(state): State<AppState>,
+    Json(body): Json<BatchBody>,
+) -> (StatusCode, Json<Value>) {
+    let input = match resolve_batch_input(
+        &state,
+        body.clients.values(),
+        body.atoms.values(),
+        body.keep_going,
+        body.stop_on_error,
+    ) {
+        Ok(input) => input,
+        Err(e) => return batch_rejected(e),
+    };
+    let program = remote_program(&state);
+    match state.batches.start(
+        "install",
+        &program,
+        &input.clients,
+        &input.atoms,
+        input.keep_going,
+        input.stop_on_error,
+    ) {
+        Ok(batch) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": batch.id, "items": batch.items })),
+        ),
+        Err(message) => store_io(message),
+    }
+}
+
+/// `GET /api/v1/batches/{id}` → the batch with the live status of every
+/// job (`queued|running|done|failed|cancelled`, `unknown` after a restart).
+async fn batch_get(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> (StatusCode, Json<Value>) {
+    let Some(batch) = state.batches.get(&id) else {
+        return error(
+            "not_found",
+            format!("unknown batch: {id}"),
+            StatusCode::NOT_FOUND,
+        );
+    };
+    let status = batch_status_name(state.batches.status_of(&batch));
+    let items: Vec<Value> = batch
+        .items
+        .iter()
+        .map(|item| {
+            let job_status = state
+                .jobs
+                .get(&item.job_id)
+                .map_or("unknown", |job| status_name(job.status));
+            json!({
+                "client": item.client,
+                "job_id": item.job_id,
+                "status": job_status,
+            })
+        })
+        .collect();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "id": batch.id,
+            "kind": batch.kind,
+            "stop_on_error": batch.stop_on_error,
+            "created_at": batch.created_at,
+            "status": status,
+            "items": items,
+        })),
+    )
+}
+
+/// `POST /api/v1/batches/{id}/cancel` → 200 `{ id, status }`; 404 for an
+/// unknown id. Queued jobs never start; a running job keeps its SIGINT
+/// rule (see `job_cancel`), so the status may lag one poll behind.
+async fn batch_cancel(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> (StatusCode, Json<Value>) {
+    let Some(batch) = state.batches.get(&id) else {
+        return error(
+            "not_found",
+            format!("unknown batch: {id}"),
+            StatusCode::NOT_FOUND,
+        );
+    };
+    state.batches.cancel_batch(&id);
+    (
+        StatusCode::OK,
+        Json(json!({
+            "id": id,
+            "status": batch_status_name(state.batches.status_of(&batch)),
+        })),
+    )
 }
 
 /// `GET /api/v1/jobs` → all jobs, oldest first.

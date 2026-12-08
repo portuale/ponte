@@ -18,16 +18,21 @@ use axum::{
 
 use crate::{
     AppState,
+    batches::{Batch, BatchStatus},
     clients::{Client, FieldError, Placement, StrictHostKey},
 };
 
-/// Rotte delle pagine `/clients`.
+/// Rotte delle pagine `/clients` e dei lotti multi-host (`/batches`).
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/clients", get(clients_page).post(clients_create))
         .route("/clients/new", get(client_new_page))
         .route("/clients/{name}", get(client_edit_page).post(client_update))
         .route("/clients/{name}/delete", post(client_delete))
+        .route("/batches", post(batches_create))
+        .route("/batches/{id}", get(batch_page))
+        .route("/batches/{id}/cancel", post(batch_cancel))
+        .route("/fragments/batch/{id}", get(fragment_batch))
 }
 
 fn render_html(t: impl Template) -> String {
@@ -58,10 +63,12 @@ struct ClientsTpl {
     title: String,
     active: &'static str,
     clients: Vec<ClientRow>,
+    /// Refusal of the «Installa su selezionati» form (422, values kept).
+    notice: String,
 }
 
-async fn clients_page(State(state): State<AppState>) -> Html<String> {
-    let rows = state
+fn client_rows(state: &AppState) -> Vec<ClientRow> {
+    state
         .clients
         .list()
         .into_iter()
@@ -73,11 +80,15 @@ async fn clients_page(State(state): State<AppState>) -> Html<String> {
             check: check_text(&c),
             note: c.note.clone().unwrap_or_default(),
         })
-        .collect();
+        .collect()
+}
+
+async fn clients_page(State(state): State<AppState>) -> Html<String> {
     Html(render_html(ClientsTpl {
         title: crate::i18n::t("Client"),
         active: "clients",
-        clients: rows,
+        clients: client_rows(&state),
+        notice: String::new(),
     }))
 }
 
@@ -645,6 +656,202 @@ async fn client_delete(State(state): State<AppState>, Path(name): Path<String>) 
             Html(format!(
                 "<p>{}</p>",
                 crate::ansi::escape_html(&crate::i18n::t("errore interno: riprova")),
+            )),
+        )
+            .into_response(),
+    }
+}
+
+// ---------------------------------------------------------------------
+// Lotti multi-host (`/batches`)
+// ---------------------------------------------------------------------
+
+/// Stato italiano di un job del lotto (le stesse parole della coda).
+fn batch_job_status(status: crate::jobs::Status) -> (String, &'static str) {
+    match status {
+        crate::jobs::Status::Queued => (crate::i18n::t("in attesa"), "ops-st ops-st-q"),
+        crate::jobs::Status::Running => (crate::i18n::t("in esecuzione"), "ops-st ops-st-run"),
+        crate::jobs::Status::Done => (crate::i18n::t("completato"), "ops-st ops-st-ok"),
+        crate::jobs::Status::Failed => (crate::i18n::t("fallito"), "ops-st ops-st-ko"),
+        crate::jobs::Status::Cancelled => (crate::i18n::t("annullato"), "ops-st ops-st-q"),
+    }
+}
+
+/// Stato italiano del lotto intero (in più «interrotto» dopo un riavvio).
+fn batch_overall_status(status: BatchStatus) -> (String, &'static str) {
+    match status {
+        BatchStatus::Queued => (crate::i18n::t("in attesa"), "ops-st ops-st-q"),
+        BatchStatus::Running => (crate::i18n::t("in esecuzione"), "ops-st ops-st-run"),
+        BatchStatus::Done => (crate::i18n::t("completato"), "ops-st ops-st-ok"),
+        BatchStatus::Failed => (crate::i18n::t("fallito"), "ops-st ops-st-ko"),
+        BatchStatus::Cancelled => (crate::i18n::t("annullato"), "ops-st ops-st-q"),
+        BatchStatus::Interrupted => (crate::i18n::t("interrotto"), "ops-st ops-st-warn"),
+    }
+}
+
+/// Righe host → stato → link al job, per la pagina e per il frammento.
+/// Un job sconosciuto (riavvio: i job sono solo in memoria) si legge
+/// «interrotto», come lo stato del lotto.
+fn render_batch_table(state: &AppState, batch: &Batch) -> String {
+    let mut rows = String::new();
+    for item in &batch.items {
+        let (label, cls) = match state.jobs.get(&item.job_id) {
+            Some(job) => batch_job_status(job.status),
+            None => (crate::i18n::t("interrotto"), "ops-st ops-st-warn"),
+        };
+        let short: String = item.job_id.chars().take(8).collect();
+        rows.push_str(&format!(
+            "<tr><td>{}</td><td><span class=\"{cls}\">{label}</span></td><td><a class=\"mono\" href=\"/queue?job={}\">{short}</a></td></tr>",
+            crate::ansi::escape_html(&item.client),
+            crate::ansi::escape_html(&item.job_id),
+        ));
+    }
+    format!(
+        "<div class=\"card\"><table class=\"pkg\"><thead><tr><th>{host}</th><th>{status}</th><th>{job}</th></tr></thead><tbody>{rows}</tbody></table></div>",
+        host = crate::i18n::t("Host"),
+        status = crate::i18n::t("Stato"),
+        job = crate::i18n::t("Job"),
+    )
+}
+
+#[derive(Template)]
+#[template(path = "batch.html")]
+struct BatchTpl {
+    title: String,
+    active: &'static str,
+    id: String,
+    kind: String,
+    status_label: String,
+    status_cls: &'static str,
+    stop_on_error: bool,
+    table_html: String,
+}
+
+/// Avviso italiano per un modulo del lotto rifiutato (l'API risponde
+/// inglese: il JSON non si traduce).
+fn batch_error_notice(err: crate::api::BatchError) -> String {
+    match err {
+        crate::api::BatchError::MissingClients => crate::i18n::t("seleziona almeno un client"),
+        crate::api::BatchError::UnknownClient(name) => {
+            crate::i18n::tf("client sconosciuto: {0}", &[&name])
+        }
+        crate::api::BatchError::MissingAtoms => crate::i18n::t("indica gli atomi da installare"),
+        crate::api::BatchError::InvalidAtom(message) => message,
+    }
+}
+
+/// `POST /batches`: il modulo «Installa su selezionati» di `/clients`.
+/// Nomi ignoti o atomi sbagliati rendono l'elenco con 422 e un avviso;
+/// il successo va alla pagina del nuovo lotto.
+async fn batches_create(
+    State(state): State<AppState>,
+    Form(form): Form<Vec<(String, String)>>,
+) -> Response {
+    let mut names = Vec::new();
+    let mut atoms_raw = Vec::new();
+    let mut keep_going = false;
+    let mut stop_on_error = false;
+    for (key, value) in form {
+        match key.as_str() {
+            "clients" => names.push(value),
+            "atoms" => atoms_raw.push(value),
+            "keep_going" => keep_going = matches!(value.as_str(), "on" | "true" | "1"),
+            "stop_on_error" => stop_on_error = matches!(value.as_str(), "on" | "true" | "1"),
+            _ => {}
+        }
+    }
+    let atoms: Vec<String> = atoms_raw
+        .join(" ")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let input =
+        match crate::api::resolve_batch_input(&state, names, atoms, keep_going, stop_on_error) {
+            Ok(input) => input,
+            Err(e) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Html(render_html(ClientsTpl {
+                        title: crate::i18n::t("Client"),
+                        active: "clients",
+                        clients: client_rows(&state),
+                        notice: batch_error_notice(e),
+                    })),
+                )
+                    .into_response();
+            }
+        };
+    let program = crate::api::remote_program(&state);
+    match state.batches.start(
+        "install",
+        &program,
+        &input.clients,
+        &input.atoms,
+        input.keep_going,
+        input.stop_on_error,
+    ) {
+        Ok(batch) => Redirect::to(&format!("/batches/{}", batch.id)).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Html(format!("<p>{}</p>", crate::ansi::escape_html(&e))),
+        )
+            .into_response(),
+    }
+}
+
+/// `GET /batches/{id}`: host → stato → link al job, con il frammento che
+/// si aggiorna da solo come `queue-list`.
+async fn batch_page(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let Some(batch) = state.batches.get(&id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Lotto non trovato."))
+            )),
+        )
+            .into_response();
+    };
+    let (status_label, status_cls) = batch_overall_status(state.batches.status_of(&batch));
+    Html(render_html(BatchTpl {
+        title: crate::i18n::t("Lotto"),
+        active: "clients",
+        id: batch.id.clone(),
+        kind: batch.kind.clone(),
+        status_label,
+        status_cls,
+        stop_on_error: batch.stop_on_error,
+        table_html: render_batch_table(&state, &batch),
+    }))
+    .into_response()
+}
+
+/// `POST /batches/{id}/cancel`: annulla e torna alla pagina del lotto.
+async fn batch_cancel(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    if state.batches.get(&id).is_none() {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Lotto non trovato."))
+            )),
+        )
+            .into_response();
+    }
+    state.batches.cancel_batch(&id);
+    Redirect::to(&format!("/batches/{id}")).into_response()
+}
+
+/// `GET /fragments/batch/{id}`: la sola tabella, per l'aggiornamento
+/// della pagina ogni 3 s (stesso meccanismo di `queue-list`).
+async fn fragment_batch(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    match state.batches.get(&id) {
+        Some(batch) => Html(render_batch_table(&state, &batch)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p class=\"error\">{}</p>",
+                crate::i18n::t("Lotto non trovato.")
             )),
         )
             .into_response(),
