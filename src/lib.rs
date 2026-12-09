@@ -77,6 +77,27 @@ impl AppState {
         });
         let agent = std::sync::Arc::new(agent::AgentLink::from_env());
         jobs.set_agent(agent.clone());
+        // Multi-agent production path (S43): `PONTE_AGENTS` names extra
+        // agents besides the legacy `default` one. When the registry is
+        // non-empty it replaces the single entry above, so `agent_names`
+        // sees every configured agent; a list error keeps the single
+        // `default` entry (never a panic in the daemon). `state.agent`
+        // always stays the legacy `default` link on purpose: the single
+        // sidebar row for one named agent comes from `agent_snapshot()`
+        // (`src/sidebar.rs`), so `state.agent.route()` and the
+        // `default` lane (`link_for(None)`) always agree.
+        match crate::agent::link::AgentRegistry::from_env() {
+            Ok(registry) if !registry.is_empty() => {
+                jobs.set_agents(registry);
+            }
+            // Nothing configured: keep the single `default` entry above.
+            Ok(_) => {}
+            // An invalid `PONTE_AGENTS` list never panics the daemon: keep
+            // the single `default` entry and say why on stderr.
+            Err(why) => {
+                eprintln!("ponte: {why}; using the single default agent");
+            }
+        }
         let clients = clients::ClientStore::open(config.clients_file.clone());
         Self {
             config,
@@ -109,6 +130,19 @@ impl AppState {
         self.agent = std::sync::Arc::new(link);
         self.jobs.set_agent(self.agent.clone());
         self
+    }
+
+    /// Sorted names of the configured agents (S43: queue, dock and sidebar
+    /// show the name only when more than one is configured).
+    pub fn agent_names(&self) -> Vec<String> {
+        self.jobs.agent_names()
+    }
+
+    /// Snapshot of the configured agents as `(name, link)` pairs, sorted
+    /// by name (S43: the sidebar renders one row per agent from it).
+    /// Read-only: never starts a job.
+    pub fn agent_snapshot(&self) -> Vec<(String, std::sync::Arc<agent::AgentLink>)> {
+        self.jobs.agent_snapshot()
     }
 
     /// Recompute the hot reads in the background after every invalidation,

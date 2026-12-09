@@ -883,6 +883,7 @@ struct QueueDockTpl {
     cancelling: bool,
     cancel_since: String,
     argv: String,
+    agent: String,
     queued: usize,
     progress: crate::pages_ops::ProgressView,
 }
@@ -891,10 +892,33 @@ async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
     let jobs: Vec<JobView> = state.jobs.list().into_iter().map(job_view).collect();
     let running = jobs.iter().find(|j| j.status == "running");
     let queued = jobs.iter().filter(|j| j.status == "queued").count();
+    let names = state.agent_names();
+    let multi = names.len() > 1;
+    let show_default = multi && names.iter().any(|n| n == "default");
     let progress = running
         .and_then(|j| state.jobs.get(&j.id))
         .map(|j| crate::pages_ops::progress_view(&j))
         .unwrap_or_default();
+    let agent = if multi {
+        // As in `job_item`: a job without an agent shows `default` only
+        // when several agents are configured and `default` is among them
+        // (`tool` jobs always run here, so they never show it). Display
+        // only: the scheduler lane does not change.
+        running
+            .and_then(|j| state.jobs.get(&j.id))
+            .map(|j| {
+                j.agent.clone().unwrap_or_else(|| {
+                    if show_default && j.kind != "tool" {
+                        "default".to_owned()
+                    } else {
+                        String::new()
+                    }
+                })
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     Html(render_html(QueueDockTpl {
         progress,
         running: running.is_some(),
@@ -910,6 +934,7 @@ async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
                 format!("{prog} {rest}").trim_end().to_owned()
             })
             .unwrap_or_default(),
+        agent,
         queued,
     }))
 }

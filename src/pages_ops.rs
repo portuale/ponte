@@ -946,9 +946,10 @@ struct JobItem {
     status_cls: &'static str,
     meta: String,
     selected: bool,
+    agent: String,
 }
 
-fn job_item(job: &Job, selected: &str) -> JobItem {
+fn job_item(job: &Job, selected: &str, show_agent: bool, show_default: bool) -> JobItem {
     let (status_label, status_cls) = job_status_view(job);
     let meta = match (job.status, job.exit_code) {
         (Status::Running, _) if job.cancelling => job
@@ -967,6 +968,22 @@ fn job_item(job: &Job, selected: &str) -> JobItem {
         status_cls,
         meta,
         selected: job.id == selected,
+        agent: if show_agent {
+            // Local jobs carry no agent: show the `default` name only when
+            // several agents are configured and the `default` one is among
+            // them (`tool` jobs always run here, so they never show it).
+            // Only display: `Job.agent` stays `None`, the scheduler lane
+            // does not change.
+            job.agent.clone().unwrap_or_else(|| {
+                if show_default && job.kind != "tool" {
+                    "default".to_owned()
+                } else {
+                    String::new()
+                }
+            })
+        } else {
+            String::new()
+        },
     }
 }
 
@@ -980,11 +997,14 @@ struct QueueListTpl {
 
 fn render_queue_list(state: &AppState, selected: &str) -> String {
     let jobs = state.jobs.list();
+    let names = state.agent_names();
+    let show_agent = names.len() > 1;
+    let show_default = show_agent && names.iter().any(|n| n == "default");
     let mut active = Vec::new();
     let mut queued = Vec::new();
     let mut history = Vec::new();
     for job in jobs.iter().rev() {
-        let item = job_item(job, selected);
+        let item = job_item(job, selected, show_agent, show_default);
         match job.status {
             Status::Running => active.push(item),
             Status::Queued => queued.push(item),

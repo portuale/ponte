@@ -211,12 +211,26 @@ impl BatchManager {
         });
         let mut items = Vec::with_capacity(clients.len());
         for (client, argv) in clients.iter().zip(argvs) {
-            let job_id = self.jobs.create_remote(
-                kind.to_owned(),
-                argv,
-                Some(client.name.clone()),
-                Some(id.clone()),
-            );
+            // S43: ogni job corre sull'agent del proprio client (corsia
+            // dedicata); `default` resta senza nome (`None` significa
+            // l'agent `default` quando è configurato, altrimenti qui),
+            // così i lotti senza agent nominati corrono dove correvano.
+            let job_id = if client.agent == "default" {
+                self.jobs.create_remote(
+                    kind.to_owned(),
+                    argv,
+                    Some(client.name.clone()),
+                    Some(id.clone()),
+                )
+            } else {
+                self.jobs.create_remote_with_agent(
+                    kind.to_owned(),
+                    argv,
+                    Some(client.name.clone()),
+                    Some(id.clone()),
+                    Some(client.agent.clone()),
+                )
+            };
             items.push(BatchItem {
                 client: client.name.clone(),
                 job_id,

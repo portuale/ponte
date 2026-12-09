@@ -695,6 +695,9 @@ fn batch_overall_status(status: BatchStatus) -> (String, &'static str) {
 /// fallito con `target_host` il cui log mostra un errore noto.
 fn render_batch_table(state: &AppState, batch: &Batch) -> String {
     let mut rows = String::new();
+    let names = state.agent_names();
+    let multi = names.len() > 1;
+    let show_default = multi && names.iter().any(|n| n == "default");
     for item in &batch.items {
         let job = state.jobs.get(&item.job_id);
         let (label, cls) = match job.as_ref().map(|job| job.status) {
@@ -707,9 +710,38 @@ fn render_batch_table(state: &AppState, batch: &Batch) -> String {
             .map(|diag| format!("{} — {}", diag.message, diag.remedy))
             .unwrap_or_default();
         let short: String = item.job_id.chars().take(8).collect();
+        // The agent of the row is the one the job actually runs on
+        // (S43): batch jobs carry the agent of their client, `default`
+        // clients carry none. With several agents configured the `default`
+        // lane shows `default` (display only: `Job.agent` stays `None`,
+        // the scheduler lane does not change; `tool` jobs never show it).
+        // Unknown clients show no name.
+        let agent = if multi {
+            job.as_ref()
+                .map(|job| {
+                    job.agent.clone().unwrap_or_else(|| {
+                        if show_default && job.kind != "tool" {
+                            "default".to_owned()
+                        } else {
+                            String::new()
+                        }
+                    })
+                })
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let host_cell = if agent.is_empty() {
+            crate::ansi::escape_html(&item.client)
+        } else {
+            format!(
+                "{} <span class=\"ops-agent\">{}</span>",
+                crate::ansi::escape_html(&item.client),
+                crate::ansi::escape_html(&agent),
+            )
+        };
         rows.push_str(&format!(
-            "<tr><td>{}</td><td><span class=\"{cls}\">{label}</span></td><td><a class=\"mono\" href=\"/queue?job={}\">{short}</a></td><td>{}</td></tr>",
-            crate::ansi::escape_html(&item.client),
+            "<tr><td>{host_cell}</td><td><span class=\"{cls}\">{label}</span></td><td><a class=\"mono\" href=\"/queue?job={}\">{short}</a></td><td>{}</td></tr>",
             crate::ansi::escape_html(&item.job_id),
             crate::ansi::escape_html(&cause),
         ));

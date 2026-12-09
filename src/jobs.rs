@@ -441,6 +441,36 @@ impl JobManager {
         *self.agents.lock().expect("agent lock") = registry.by_name;
     }
 
+    /// Sorted names of the configured agents (S43: the UI shows the agent
+    /// next to a job only when more than one is configured). The legacy
+    /// `default` entry counts only when it has an endpoint: with no agent
+    /// configured the list is empty, so one agent still hides every name.
+    pub fn agent_names(&self) -> Vec<String> {
+        let agents = self.agents.lock().unwrap_or_else(|e| e.into_inner());
+        let mut names: Vec<String> = agents
+            .iter()
+            .filter(|(name, link)| name.as_str() != "default" || !matches!(link.route(), Ok(None)))
+            .map(|(name, _)| name.clone())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Snapshot of the configured agents as `(name, link)` pairs, sorted
+    /// by name (S43: the sidebar renders one row per agent from a single
+    /// lookup). Like [`Self::agent_names`], the unconfigured `default`
+    /// entry is skipped.
+    pub fn agent_snapshot(&self) -> Vec<(String, std::sync::Arc<crate::agent::AgentLink>)> {
+        let agents = self.agents.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<(String, std::sync::Arc<crate::agent::AgentLink>)> = agents
+            .iter()
+            .filter(|(name, link)| name.as_str() != "default" || !matches!(link.route(), Ok(None)))
+            .map(|(name, link)| (name.clone(), link.clone()))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
     /// The link of the named agent, or of `default` when `name` is `None`.
     fn link_for(&self, name: Option<&str>) -> Option<std::sync::Arc<crate::agent::AgentLink>> {
         let agents = self.agents.lock().expect("agent lock");

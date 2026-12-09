@@ -74,6 +74,8 @@ fn sync_secs(path: &Path) -> Option<u64> {
 struct SidebarStatusTpl {
     agent_ok: bool,
     agent_text: String,
+    agents: Vec<AgentRow>,
+    multi: bool,
     eix_ok: bool,
     eix_text: String,
     sync_text: String,
@@ -85,9 +87,18 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Html<String> {
-    let now = now_secs();
-    let (agent_ok, agent_text) = match state.agent.status().await {
+/// One status row of the multi-agent sidebar (S43): the name plus the
+/// already-translated reachability text.
+struct AgentRow {
+    name: String,
+    ok: bool,
+    text: String,
+}
+
+/// Reachability of one agent link as `(ok, text)`, same words as the
+/// single-agent line.
+fn agent_view(status: AgentStatus) -> (bool, String) {
+    match status {
         AgentStatus::NotConfigured => (false, crate::i18n::t("portuale-agent non configurato")),
         AgentStatus::Up { jobs: 0, .. } => (true, crate::i18n::t("portuale-agent raggiungibile")),
         AgentStatus::Up { jobs, active } => (
@@ -101,12 +112,42 @@ pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Ht
             false,
             crate::i18n::tf("portuale-agent non raggiungibile: {0}", &[&why]),
         ),
+    }
+}
+
+pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Html<String> {
+    let now = now_secs();
+    let snapshot = state.agent_snapshot();
+    let multi = snapshot.len() > 1;
+    let mut agents = Vec::new();
+    if multi {
+        for (name, link) in &snapshot {
+            let (ok, text) = agent_view(link.status().await);
+            agents.push(AgentRow {
+                name: name.clone(),
+                ok,
+                text,
+            });
+        }
+    }
+    // The one-agent row probes the one configured link (`snapshot[0]`),
+    // never `state.agent`: with a single named agent (e.g. only
+    // `PONTE_AGENTS=alpha`) `state.agent` stays the unconfigured
+    // `default` link on purpose, so the terminal gate and the job lanes
+    // agree on it.
+    let (agent_ok, agent_text) = if snapshot.len() == 1 {
+        let (_, link) = &snapshot[0];
+        agent_view(link.status().await)
+    } else {
+        agent_view(state.agent.status().await)
     };
     let eix = mtime_secs(&state.config.eix_cache());
     let sync = sync_secs(&state.config.sync_timestamp());
     Html(render_html(SidebarStatusTpl {
         agent_ok,
         agent_text,
+        agents,
+        multi,
         eix_ok: eix.is_some(),
         eix_text: eix.map_or_else(
             || crate::i18n::t("eix: cache assente"),
