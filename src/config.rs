@@ -3,6 +3,7 @@
 //! Every setting comes from a `PONTE_*` environment variable so the
 //! systemd unit can configure the daemon without flags or files.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::path::PathBuf;
 
@@ -96,6 +97,114 @@ impl AgentConfig {
             key: non_empty("PONTE_AGENT_KEY").map(PathBuf::from),
             server_name: non_empty("PONTE_AGENT_SERVER_NAME"),
         }
+    }
+
+    /// Whether an endpoint is set (socket or address).
+    fn has_endpoint(&self) -> bool {
+        self.socket.is_some() || self.addr.is_some()
+    }
+}
+
+/// Whether `name` may appear in `PONTE_AGENTS` (`[a-z0-9_-]+`).
+fn is_valid_agent_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// Env infix of an agent name: uppercase, `-` becomes `_`.
+fn agent_env_infix(name: &str) -> String {
+    name.to_ascii_uppercase().replace('-', "_")
+}
+
+/// Read one `PONTE_AGENT_<INFIX>_*` series; empty values count as unset.
+fn named_agent_from_env(prefix: &str) -> AgentConfig {
+    let var = |suffix: &str| format!("{prefix}{suffix}");
+    AgentConfig {
+        socket: non_empty(&var("SOCKET")).map(PathBuf::from),
+        addr: non_empty(&var("ADDR")),
+        ca: non_empty(&var("CA")).map(PathBuf::from),
+        cert: non_empty(&var("CERT")).map(PathBuf::from),
+        key: non_empty(&var("KEY")).map(PathBuf::from),
+        server_name: non_empty(&var("SERVER_NAME")),
+    }
+}
+
+/// Every configured agent by name: `default` from the legacy `PONTE_AGENT_*`
+/// series plus the extras listed in `PONTE_AGENTS`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentsConfig {
+    agents: BTreeMap<String, AgentConfig>,
+}
+
+impl AgentsConfig {
+    /// Read `PONTE_AGENT_*` (the `default` agent) and `PONTE_AGENTS` from the
+    /// environment. A listed name without socket nor address, the reserved
+    /// name `default`, or a name outside `[a-z0-9_-]+` is a readable error,
+    /// never a panic. Empty values count as unset.
+    pub fn from_env() -> Result<Self, String> {
+        let mut agents = BTreeMap::new();
+        if let Some(list) = non_empty("PONTE_AGENTS") {
+            for raw in list.split(',') {
+                let name = raw.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                if name == "default" {
+                    return Err(
+                        "PONTE_AGENTS: the name \"default\" is reserved for PONTE_AGENT_*"
+                            .to_owned(),
+                    );
+                }
+                if !is_valid_agent_name(name) {
+                    return Err(format!(
+                        "PONTE_AGENTS: invalid agent name {name:?}: use [a-z0-9_-]+"
+                    ));
+                }
+                if agents.contains_key(name) {
+                    return Err(format!("PONTE_AGENTS: duplicate agent name {name:?}"));
+                }
+                let prefix = format!("PONTE_AGENT_{}_", agent_env_infix(name));
+                let cfg = named_agent_from_env(&prefix);
+                if !cfg.has_endpoint() {
+                    return Err(format!(
+                        "PONTE_AGENTS: agent {name:?} has no endpoint: set {prefix}SOCKET or {prefix}ADDR"
+                    ));
+                }
+                agents.insert(name.to_owned(), cfg);
+            }
+        }
+        let legacy = AgentConfig::from_env();
+        if legacy.has_endpoint() {
+            agents.insert("default".to_owned(), legacy);
+        }
+        Ok(Self { agents })
+    }
+
+    /// Whether no agent is configured.
+    pub fn is_empty(&self) -> bool {
+        self.agents.is_empty()
+    }
+
+    /// How many agents are configured.
+    pub fn len(&self) -> usize {
+        self.agents.len()
+    }
+
+    /// Settings of the named agent, if configured.
+    pub fn get(&self, name: &str) -> Option<&AgentConfig> {
+        self.agents.get(name)
+    }
+
+    /// Configured agent names in sorted order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.agents.keys().map(String::as_str)
+    }
+
+    /// Every `(name, settings)` pair in sorted name order.
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &AgentConfig)> {
+        self.agents.iter()
     }
 }
 

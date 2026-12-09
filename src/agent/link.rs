@@ -2,13 +2,14 @@
 //! timeout, remembered for a few seconds so several tabs polling the sidebar
 //! cost one connection, not one each.
 
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use portuale_agent_proto::JobState;
 
 use super::{AgentError, Transport};
-use crate::config::AgentConfig;
+use crate::config::{AgentConfig, AgentsConfig};
 
 /// How long one probe may take, connection and answer together.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -101,4 +102,49 @@ async fn probe(transport: &Transport) -> Result<AgentStatus, AgentError> {
         jobs: jobs.len(),
         active,
     })
+}
+
+/// Every configured [`AgentLink`] by agent name (P60).
+#[derive(Debug, Default)]
+pub struct AgentRegistry {
+    /// One entry per name in [`AgentsConfig`]; a bad transport stays a `Down`
+    /// link instead of failing the whole registry.
+    pub by_name: HashMap<String, Arc<AgentLink>>,
+}
+
+impl AgentRegistry {
+    /// From `PONTE_AGENT_*` and `PONTE_AGENTS`; `Err` only for list errors
+    /// (reserved/invalid name, missing endpoint), never a panic.
+    pub fn from_env() -> Result<Self, String> {
+        Ok(Self::from_configs(&AgentsConfig::from_env()?))
+    }
+
+    /// One link per entry of `configs`.
+    pub fn from_configs(configs: &AgentsConfig) -> Self {
+        let mut by_name = HashMap::new();
+        for (name, cfg) in configs.iter() {
+            by_name.insert(name.clone(), Arc::new(AgentLink::from_config(cfg)));
+        }
+        Self { by_name }
+    }
+
+    /// The link of the named agent, if configured.
+    pub fn get(&self, name: &str) -> Option<&Arc<AgentLink>> {
+        self.by_name.get(name)
+    }
+
+    /// Whether no agent is configured.
+    pub fn is_empty(&self) -> bool {
+        self.by_name.is_empty()
+    }
+
+    /// How many agents are configured.
+    pub fn len(&self) -> usize {
+        self.by_name.len()
+    }
+
+    /// Configured agent names.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.by_name.keys().map(String::as_str)
+    }
 }
