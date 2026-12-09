@@ -1089,6 +1089,21 @@ pub(crate) fn progress_view(job: &Job) -> ProgressView {
     }
 }
 
+/// Diagnosis of a failed remote job from its log file, when the log shows
+/// a known cause. Only jobs with `target_host` are diagnosed: a local job
+/// never changes. Reads the same file the log download serves.
+pub(crate) fn job_diagnosis(state: &AppState, job: &Job) -> Option<crate::remote_diag::Diagnosis> {
+    if job.target_host.is_none() || job.status != Status::Failed {
+        return None;
+    }
+    let bytes = state
+        .jobs
+        .log_path(&job.id)
+        .and_then(|path| std::fs::read(path).ok())
+        .unwrap_or_default();
+    crate::remote_diag::diagnose(&String::from_utf8_lossy(&bytes), job.exit_code)
+}
+
 #[derive(Template)]
 #[template(path = "queue_job.html")]
 struct QueueJobTpl {
@@ -1114,6 +1129,10 @@ struct QueueJobTpl {
     can_retry: bool,
     attachable: bool,
     config_link: bool,
+    /// A known remote failure cause: message and remedy above the log.
+    has_diag: bool,
+    diag_message: String,
+    diag_remedy: String,
 }
 
 /// Finished jobs can be repeated, except config edits (they were applied
@@ -1125,10 +1144,14 @@ fn can_retry(job: &Job) -> bool {
         && !job.argv.is_empty()
 }
 
-fn render_queue_job(job: &Job) -> String {
+fn render_queue_job(state: &AppState, job: &Job) -> String {
     let (status_label, status_cls) = job_status_view(job);
     let terminal = job.status.is_terminal();
     let cancelling = job.status == Status::Running && job.cancelling;
+    let (has_diag, diag_message, diag_remedy) = match job_diagnosis(state, job) {
+        Some(d) => (true, d.message, d.remedy),
+        None => (false, String::new(), String::new()),
+    };
     render_html(QueueJobTpl {
         progress: progress_view(job),
         id: job.id.clone(),
@@ -1155,6 +1178,9 @@ fn render_queue_job(job: &Job) -> String {
         can_retry: can_retry(job),
         attachable: job.status == Status::Running && job.agent_job.is_some(),
         config_link: job.status == Status::Done && job.kind == "update",
+        has_diag,
+        diag_message,
+        diag_remedy,
     })
 }
 
@@ -1398,7 +1424,10 @@ async fn queue_page(
         title: crate::i18n::t("Coda"),
         active: "queue",
         list_html: render_queue_list(&state, &selected),
-        job_html: job.as_ref().map(render_queue_job).unwrap_or_default(),
+        job_html: job
+            .as_ref()
+            .map(|job| render_queue_job(&state, job))
+            .unwrap_or_default(),
         id: if job.is_some() {
             selected
         } else {
@@ -1423,7 +1452,7 @@ async fn fragment_queue_job(
 ) -> Response {
     let id = params.get("job").cloned().unwrap_or_default();
     match state.jobs.get(&id) {
-        Some(job) => Html(render_queue_job(&job)).into_response(),
+        Some(job) => Html(render_queue_job(&state, &job)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
             Html(format!(
@@ -2217,6 +2246,15 @@ mod tests {
         (state, id)
     }
 
+    /// Bare state for rendering a job that needs no log: diagnosis only
+    /// runs on failed remote jobs, so no log file is ever read here.
+    fn bare_state() -> AppState {
+        let dir =
+            std::env::temp_dir().join(format!("ponte-pages-diag-unit-{}", std::process::id()));
+        let jobs = crate::jobs::JobManager::new(dir, 1);
+        AppState::new(crate::config::Config::from_env(), jobs)
+    }
+
     #[test]
     fn packages_tab_lists_the_plan_with_states() {
         let (state, id) = state_with_events(&[
@@ -2290,7 +2328,8 @@ mod tests {
 
     #[test]
     fn without_events_the_bar_stays_indeterminate() {
-        let html = render_queue_job(&running_job(None));
+        let state = bare_state();
+        let html = render_queue_job(&state, &running_job(None));
         assert!(html.contains("bar indeterminate"), "{html}");
         assert!(!html.contains("/answer"), "{html}");
     }
@@ -2321,7 +2360,8 @@ mod tests {
             view.text,
             "pacchetto 2 di 4 · dev-libs/foo-1.0 · compile · scarico foo-1.0.tar.gz 1.5 KiB di 3.0 MiB · 1 completati"
         );
-        let html = render_queue_job(&running_job(Some(progress)));
+        let state = bare_state();
+        let html = render_queue_job(&state, &running_job(Some(progress)));
         assert!(html.contains("aria-valuenow=\"25\""), "{html}");
         assert!(html.contains("style=\"width: 25%\""), "{html}");
         assert!(html.contains("Procedere?"), "{html}");

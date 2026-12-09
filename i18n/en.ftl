@@ -1957,3 +1957,6 @@ m8b9ec44e326bfe35 = Installing a package on the client failed.
 # it: Leggi il log qui sotto, correggi l'errore e riprova.
 mabe4de4cf37594ee = Read the log below, fix the error and try again.
 
+# it: Causa
+m76f39aa17f89acac = Cause
+

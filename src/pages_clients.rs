@@ -689,28 +689,37 @@ fn batch_overall_status(status: BatchStatus) -> (String, &'static str) {
     }
 }
 
-/// Righe host → stato → link al job, per la pagina e per il frammento.
+/// Righe host → stato → link al job → causa, per la pagina e il frammento.
 /// Un job sconosciuto (riavvio: i job sono solo in memoria) si legge
-/// «interrotto», come lo stato del lotto.
+/// «interrotto», come lo stato del lotto. La causa c'e' solo per un job
+/// fallito con `target_host` il cui log mostra un errore noto.
 fn render_batch_table(state: &AppState, batch: &Batch) -> String {
     let mut rows = String::new();
     for item in &batch.items {
-        let (label, cls) = match state.jobs.get(&item.job_id) {
-            Some(job) => batch_job_status(job.status),
+        let job = state.jobs.get(&item.job_id);
+        let (label, cls) = match job.as_ref().map(|job| job.status) {
+            Some(status) => batch_job_status(status),
             None => (crate::i18n::t("interrotto"), "ops-st ops-st-warn"),
         };
+        let cause = job
+            .as_ref()
+            .and_then(|job| crate::pages_ops::job_diagnosis(state, job))
+            .map(|diag| format!("{} — {}", diag.message, diag.remedy))
+            .unwrap_or_default();
         let short: String = item.job_id.chars().take(8).collect();
         rows.push_str(&format!(
-            "<tr><td>{}</td><td><span class=\"{cls}\">{label}</span></td><td><a class=\"mono\" href=\"/queue?job={}\">{short}</a></td></tr>",
+            "<tr><td>{}</td><td><span class=\"{cls}\">{label}</span></td><td><a class=\"mono\" href=\"/queue?job={}\">{short}</a></td><td>{}</td></tr>",
             crate::ansi::escape_html(&item.client),
             crate::ansi::escape_html(&item.job_id),
+            crate::ansi::escape_html(&cause),
         ));
     }
     format!(
-        "<div class=\"card\"><table class=\"pkg\"><thead><tr><th>{host}</th><th>{status}</th><th>{job}</th></tr></thead><tbody>{rows}</tbody></table></div>",
+        "<div class=\"card\"><table class=\"pkg\"><thead><tr><th>{host}</th><th>{status}</th><th>{job}</th><th>{cause}</th></tr></thead><tbody>{rows}</tbody></table></div>",
         host = crate::i18n::t("Host"),
         status = crate::i18n::t("Stato"),
         job = crate::i18n::t("Job"),
+        cause = crate::i18n::t("Causa"),
     )
 }
 

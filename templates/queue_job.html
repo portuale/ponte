@@ -55,6 +55,11 @@
 <button class="btn" type="button" disabled aria-disabled="true" title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Vai all'errore") }}</button>
 </div>
 {% endif %}
+{% if has_diag %}
+<div role="alert" class="ops-note ops-note-diag">
+<strong>{{ crate::i18n::t("Causa") }}</strong><span>{{ diag_message }}</span><span>{{ diag_remedy }}</span>
+</div>
+{% endif %}
 {% if cancelled %}
 <div role="status" class="ops-note"><strong>{{ crate::i18n::t("Annullato") }}</strong></div>
 {% endif %}
