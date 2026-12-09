@@ -888,6 +888,8 @@ struct QueueDockTpl {
     cancel_since: String,
     argv: String,
     agent: String,
+    /// Remote client the running job targets, or empty for local jobs.
+    dest: String,
     queued: usize,
     progress: crate::pages_ops::ProgressView,
 }
@@ -939,6 +941,10 @@ async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
             })
             .unwrap_or_default(),
         agent,
+        dest: running
+            .and_then(|j| state.jobs.get(&j.id))
+            .and_then(|j| j.target_host.clone())
+            .unwrap_or_default(),
         queued,
     }))
 }

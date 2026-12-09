@@ -2007,3 +2007,12 @@ m6d3c7efedb453917 = The preview (--pretend) stays local.
 
 # it: Solo pacchetti binari: nessuna compilazione sul client.
 m176b3973d585c0a4 = Binary packages only: no compiling on the client.
+
+# it: Destinazione
+mbf4918ba9d8a42f8 = Destination
+
+# it: Locale
+m170319768bda4977 = Local
+
+# it: Tutte
+m749961374d523385 = All
