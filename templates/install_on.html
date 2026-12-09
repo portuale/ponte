@@ -1,0 +1,11 @@
+{% if !install_on.is_empty() %}<details class="card install-on">
+<summary>{{ crate::i18n::t("Installa su…") }}</summary>
+<form method="post" action="/batches">
+<input type="hidden" name="atoms" value="{{ cp }}" />
+{% for c in install_on %}<p><label><input type="checkbox" name="clients" value="{{ c.name }}" /> {{ c.name }} <span class="mono muted">{{ c.host }}</span></label></p>
+{% endfor %}<p><label><input type="checkbox" name="keep_going" value="on" checked /> --keep-going</label></p>
+<p class="muted small">{{ crate::i18n::t("Solo pacchetti binari: nessuna compilazione sul client.") }}</p>
+<p class="muted small">{{ crate::i18n::t("L'anteprima (--pretend) resta locale.") }}</p>
+<p><button class="btn primary" type="submit">{{ crate::i18n::t("Installa su selezionati") }}</button></p>
+</form>
+</details>{% endif %}

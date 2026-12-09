@@ -410,6 +410,9 @@ struct PackageDetailTpl {
     /// Preview block, or its "calcolo in corso" placeholder polling only
     /// `/fragments/package-preview` (backlog P26).
     preview_html: String,
+    /// Client registrati per il blocco «Installa su…» (vuoto = nessun blocco,
+    /// il frammento resta identico).
+    install_on: Vec<crate::catalog::InstallOnClient>,
 }
 
 /// Detail panel: always renders the Installa/Rimuovi plain `POST` forms
@@ -428,6 +431,7 @@ async fn render_package_detail(state: &AppState, cp: &str) -> String {
         has_error: false,
         error: String::new(),
         preview_html: String::new(),
+        install_on: crate::catalog::install_on_clients(state),
     };
     if let Err(e) = validate::validate_atom(cp) {
         tpl.has_error = true;

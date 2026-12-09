@@ -1998,3 +1998,12 @@ m8a8d794cc388be01 = Clients to check: { $a0 }
 
 # it: verifica scaduta
 me67db40b5ea4e815 = check expired
+
+# it: Installa su…
+ma34652a8b4c74b27 = Install on…
+
+# it: L'anteprima (--pretend) resta locale.
+m6d3c7efedb453917 = The preview (--pretend) stays local.
+
+# it: Solo pacchetti binari: nessuna compilazione sul client.
+m176b3973d585c0a4 = Binary packages only: no compiling on the client.
