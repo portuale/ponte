@@ -1,0 +1,47 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head head-row">
+<div>
+<h1>{{ title }}</h1>
+<p>{{ crate::i18n::t("Dal database degli installati del client · lettura in cache con ricarica") }}</p>
+</div>
+</header>
+
+{% if !clients.is_empty() %}
+<p class="muted">{{ crate::i18n::t("Host") }}: <a href="/installed">{{ crate::i18n::t("Questo host") }}</a>{% for c in clients %} · {% if c.as_str() == name %}<strong>{{ c }}</strong>{% else %}<a href="/installed?client={{ c }}">{{ c }}</a>{% endif %}{% endfor %}</p>
+{% endif %}
+
+<form method="get" action="/installed" class="inline">
+<input type="hidden" name="client" value="{{ name }}" />
+<input type="text" name="q" value="{{ q }}" placeholder="{{ crate::i18n::t("Filtra per pacchetto") }}" aria-label="{{ crate::i18n::t("Filtra per pacchetto") }}" size="40" />
+<button class="btn" type="submit">{{ crate::i18n::t("Cerca") }}</button>
+</form>
+<form method="post" action="/clients/{{ name }}/installed/refresh" class="inline">
+<button class="btn" type="submit">{{ crate::i18n::t("Aggiorna elenco") }}</button>
+</form>
+
+<div id="client-installed-live" hx-get="{{ frag_url }}" hx-trigger="every 3s" hx-swap="innerHTML">
+{% if age != "" %}
+<p class="muted">{{ age }}</p>
+{% endif %}
+{% if updating %}
+<p>{{ crate::i18n::t("aggiornamento in corso…") }}</p>
+{% endif %}
+{% if has_diag %}
+<div class="error" role="alert"><p>{{ diag_message }}</p><p>{{ diag_remedy }}</p></div>
+{% endif %}
+{% if has_unknown %}
+<div class="error" role="alert"><p>{{ unknown_line }}</p></div>
+{% endif %}
+<section class="card flush" aria-label="{{ crate::i18n::t("Pacchetti installati") }}">
+<table class="pkg flat">
+<thead><tr>
+<th>{{ crate::i18n::t("Pacchetto") }}</th><th>{{ crate::i18n::t("Slot") }}</th><th>{{ crate::i18n::t("Repository") }}</th><th>{{ crate::i18n::t("Installato (UTC)") }}</th>
+</tr></thead>
+<tbody id="client-installed-rows">
+{{ rows|safe }}
+</tbody>
+</table>
+</section>
+</div>
+{% endblock %}

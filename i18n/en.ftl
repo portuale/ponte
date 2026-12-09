@@ -2022,3 +2022,30 @@ m341a1e793f40d742 = unreadable installed list
 
 # it: elenco degli installati non trovato nel log
 m74a73447ed821d92 = installed list not found in the log
+
+# it: Aggiorna elenco
+m7db4a3087d1e81db = Update list
+
+# it: Dal database degli installati del client · lettura in cache con ricarica
+m32ebe8d36a48bc1a = From the client's installed database · cached with reload
+
+# it: Filtra per pacchetto
+m3e87f77c0b1940c9 = Filter by package
+
+# it: Installati di {0}
+mf7c42e73086eb58d = Installed on { $a0 }
+
+# it: Installato (UTC)
+mba0be53ef8ef872f = Installed (UTC)
+
+# it: Questo host
+mb628ca8e2cbb2b4c = This host
+
+# it: Slot
+m919e1724f589c9b1 = Slot
+
+# it: aggiornamento in corso…
+m2eaa2a042dea0149 = update in progress…
+
+# it: dati di {0}
+m153276433192c9aa = data from { $a0 } ago

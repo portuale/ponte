@@ -42,12 +42,13 @@ pub fn parse_listing(log: &str) -> Result<Vec<InstalledPkg>, String> {
 
 /// File di cache di un client (`<dir>/<client>.json`).
 ///
-/// Solo nomi `[a-z0-9-]+`: gli altri non toccano mai il disco.
+/// Solo nomi `[a-z0-9_-]` (come `is_valid_name` in `src/clients.rs`): gli
+/// altri non toccano mai il disco.
 pub fn cache_file(dir: &Path, client: &str) -> Option<PathBuf> {
     if client.is_empty()
         || !client
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
     {
         return None;
     }
@@ -78,6 +79,62 @@ pub fn write_snapshot(dir: &Path, client: &str, snapshot: &Snapshot) -> Result<(
     std::fs::write(&tmp, json)
         .and_then(|()| std::fs::rename(&tmp, &path))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// Assorbe i job `client-installed` finiti nella cache su disco.
+///
+/// Per ogni job di `kind == "client-installed"`, terminale e non annullato,
+/// con `exit_code == Some(0)` e `target_host` di un client esistente il cui
+/// snapshot è assente o più vecchio del job: rilegge il log con
+/// [`parse_listing`] e lo salva con [`write_snapshot`] (`at = job.created_at`).
+/// Idempotente: la condizione `snapshot.at < job.created_at` rende la seconda
+/// chiamata un no-op. I job falliti e i log illeggibili non toccano la cache.
+pub fn absorb_finished(
+    jobs: &crate::jobs::JobManager,
+    dir: &Path,
+    clients: &crate::clients::ClientStore,
+) {
+    for job in jobs.list() {
+        if job.kind != "client-installed" {
+            continue;
+        }
+        if !job.status.is_terminal() {
+            continue;
+        }
+        if job.status == crate::jobs::Status::Cancelled {
+            continue;
+        }
+        if job.exit_code != Some(0) {
+            continue;
+        }
+        let Some(name) = job.target_host.as_deref() else {
+            continue;
+        };
+        if clients.get(name).is_none() {
+            continue;
+        }
+        if let Some(snap) = read_snapshot(dir, name)
+            && !(snap.at < job.created_at)
+        {
+            continue;
+        }
+        let log = jobs
+            .log_path(&job.id)
+            .and_then(|p| std::fs::read(&p).ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        let Ok(packages) = parse_listing(&log) else {
+            continue;
+        };
+        let _ = write_snapshot(
+            dir,
+            name,
+            &Snapshot {
+                at: job.created_at,
+                packages,
+            },
+        );
+    }
 }
 
 /// TTL della cache in secondi: default 3600, non numerico o 0 → default.
@@ -215,11 +272,14 @@ mod tests {
     #[test]
     fn cache_file_rejects_bad_names() {
         let dir = Path::new("/tmp/ponte-x");
-        assert_eq!(
-            cache_file(dir, "client-01"),
-            Some(dir.join("client-01.json"))
-        );
-        for bad in ["", "Client-01", "client_01", "a/b", "a b", "../x", "a.b"] {
+        for good in ["client-01", "client_01"] {
+            assert_eq!(
+                cache_file(dir, good),
+                Some(dir.join(format!("{good}.json"))),
+                "accettato: {good:?}"
+            );
+        }
+        for bad in ["", "Client-01", "a/b", "a b", "../x", "a.b", "a:b"] {
             assert_eq!(cache_file(dir, bad), None, "rifiutato: {bad:?}");
         }
     }

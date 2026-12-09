@@ -16,7 +16,7 @@ use axum::{
     Router,
     extract::{Query, State},
     http::{StatusCode, header},
-    response::Html,
+    response::{Html, IntoResponse, Response},
     routing::get,
 };
 
@@ -46,6 +46,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .route("/fragments/jobs", get(fragment_jobs))
         .route("/fragments/installed-rows", get(fragment_installed_rows))
+        .route(
+            "/fragments/client-installed",
+            get(fragment_client_installed),
+        )
         .route(
             "/fragments/depclean-preview",
             get(fragment_depclean_preview),
@@ -846,12 +850,21 @@ struct InstalledPage {
     depclean_atoms: String,
     depclean: String,
     refresh: String,
+    /// Nomi dei client registrati per il selettore «Host» (vuoto = nessuno).
+    clients: Vec<String>,
 }
 
 async fn installed(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
-) -> Html<String> {
+) -> Response {
+    if let Some(name) = params
+        .get("client")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    {
+        return render_client_installed(&state, &name, &params).await;
+    }
     let depclean_atoms = params.get("atoms").cloned().unwrap_or_default();
     // Server-rendered with `?depclean=1` so the preview works without JS;
     // htmx loads the same markup through `/fragments/depclean-preview`.
@@ -866,6 +879,8 @@ async fn installed(
         &params,
         is_pending(&rows) || is_pending(&depclean),
     );
+    let mut clients: Vec<String> = state.clients.list().into_iter().map(|c| c.name).collect();
+    clients.sort();
     Html(render_html(InstalledPage {
         title: crate::i18n::t("Installate"),
         active: "installed",
@@ -873,7 +888,382 @@ async fn installed(
         depclean_atoms,
         depclean,
         refresh,
+        clients,
     }))
+    .into_response()
+}
+
+// ---------------------------------------------------------------------
+// Installati di un client remoto (`/installed?client=…`, P59)
+// ---------------------------------------------------------------------
+
+/// Secondi correnti (stesso orologio del resto delle pagine).
+fn client_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Un job `client-installed` accodato o in corso per `name`.
+fn client_listing_active(state: &AppState, name: &str) -> bool {
+    state.jobs.list().iter().any(|j| {
+        j.kind == "client-installed"
+            && matches!(
+                j.status,
+                crate::jobs::Status::Queued | crate::jobs::Status::Running
+            )
+            && j.target_host.as_deref() == Some(name)
+    })
+}
+
+/// Avvia il job di lettura se non ce n'è già uno; true se attivo dopo.
+fn ensure_client_listing(state: &AppState, client: &crate::clients::Client) -> bool {
+    if client_listing_active(state, &client.name) {
+        return true;
+    }
+    let argv = crate::remote::list_installed_argv(&crate::api::remote_program(state), client);
+    if client.agent == "default" {
+        state
+            .jobs
+            .create_remote("client-installed", argv, Some(client.name.clone()), None);
+    } else {
+        state.jobs.create_remote_with_agent(
+            "client-installed",
+            argv,
+            Some(client.name.clone()),
+            None,
+            Some(client.agent.clone()),
+        );
+    }
+    client_listing_active(state, &client.name)
+}
+
+/// L'ultimo job `client-installed` fallito del client, se ce n'è uno.
+fn latest_failed_listing(state: &AppState, name: &str) -> Option<crate::jobs::Job> {
+    state
+        .jobs
+        .list()
+        .into_iter()
+        .filter(|j| {
+            j.kind == "client-installed"
+                && j.status == crate::jobs::Status::Failed
+                && j.target_host.as_deref() == Some(name)
+        })
+        .max_by_key(|j| j.created_at)
+}
+
+/// Ultima riga non vuota del log (ANSI e `\r` ignorati).
+fn last_log_line(state: &AppState, job: &crate::jobs::Job) -> String {
+    let bytes = state
+        .jobs
+        .log_path(&job.id)
+        .and_then(|p| std::fs::read(p).ok())
+        .unwrap_or_default();
+    let text = crate::ansi::strip_ansi(&String::from_utf8_lossy(&bytes)).replace('\r', "");
+    text.lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Righe `<tr>` della tabella del client, già escapate.
+fn client_rows_html(packages: &[crate::client_installed::InstalledPkg]) -> String {
+    if packages.is_empty() {
+        return format!(
+            "<tr><td colspan=\"4\">{}</td></tr>",
+            crate::i18n::t("Nessun pacchetto installato trovato.")
+        );
+    }
+    let mut out = String::new();
+    for p in packages {
+        let repo = p.repository.as_deref().unwrap_or("—");
+        let date = p
+            .build_time
+            .map(crate::pages_ops::fmt_ts)
+            .unwrap_or_else(|| "—".to_owned());
+        out.push_str(&format!(
+            "<tr><td class=\"mono\">{}</td><td class=\"mono small\">{}</td><td class=\"small\">{}</td><td class=\"small\">{}</td></tr>",
+            crate::ansi::escape_html(&p.cpv),
+            crate::ansi::escape_html(&p.slot),
+            crate::ansi::escape_html(repo),
+            crate::ansi::escape_html(&date),
+        ));
+    }
+    out
+}
+
+#[derive(Template)]
+#[template(path = "client_installed.html")]
+struct ClientInstalledPage {
+    title: String,
+    active: &'static str,
+    name: String,
+    clients: Vec<String>,
+    q: String,
+    /// `dati di …`, o vuoto senza snapshot.
+    age: String,
+    updating: bool,
+    has_diag: bool,
+    diag_message: String,
+    diag_remedy: String,
+    has_unknown: bool,
+    unknown_line: String,
+    rows: String,
+    frag_url: String,
+}
+
+/// Corpo comune di pagina e frammento: assorbe i job finiti, legge lo
+/// snapshot, filtra per `q` e avvia la rilettura quando serve.
+struct ClientView {
+    rows: String,
+    age: String,
+    updating: bool,
+    has_diag: bool,
+    diag_message: String,
+    diag_remedy: String,
+    has_unknown: bool,
+    unknown_line: String,
+    frag_url: String,
+}
+
+fn client_view(state: &AppState, name: &str, q: &str, start_jobs: bool) -> ClientView {
+    crate::client_installed::absorb_finished(
+        &state.jobs,
+        &state.config.client_installed_dir(),
+        &state.clients,
+    );
+    let Some(client) = state.clients.get(name) else {
+        return ClientView {
+            rows: String::new(),
+            age: String::new(),
+            updating: false,
+            has_diag: false,
+            diag_message: String::new(),
+            diag_remedy: String::new(),
+            has_unknown: false,
+            unknown_line: String::new(),
+            frag_url: String::new(),
+        };
+    };
+    let dir = state.config.client_installed_dir();
+    let snapshot = crate::client_installed::read_snapshot(&dir, name);
+    let now = client_now_secs();
+    let ttl = crate::client_installed::ttl_secs(
+        std::env::var("PONTE_CLIENT_INSTALLED_TTL").ok().as_deref(),
+    );
+    let stale = match &snapshot {
+        None => true,
+        Some(s) => crate::client_installed::is_stale(s.at, now, ttl),
+    };
+    let updating = if stale && start_jobs {
+        let started = ensure_client_listing(state, &client);
+        // Un job appena fallito non è più attivo: la pagina mostra la
+        // diagnosi sotto, non il messaggio di attesa.
+        if started {
+            true
+        } else {
+            client_listing_active(state, name)
+        }
+    } else {
+        // Il frammento poll non avvia mai job: si limita a leggere, così
+        // un fallimento terminale non genera un nuovo job a ogni giro. A
+        // cache fresca l'attesa resta se un refresh manuale è in corso.
+        client_listing_active(state, name)
+    };
+    let query = q.to_lowercase();
+    let packages: Vec<crate::client_installed::InstalledPkg> = snapshot
+        .as_ref()
+        .map(|s| {
+            s.packages
+                .iter()
+                .filter(|p| query.is_empty() || p.cpv.to_lowercase().contains(&query))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    // Lo snapshot mancante non ha righe: il messaggio di attesa sta nella
+    // pagina solo mentre un job è attivo, altrimenti la tabella resta vuota.
+    let rows = if snapshot.is_none() {
+        if updating {
+            format!(
+                "<tr><td colspan=\"4\">{}</td></tr>",
+                crate::i18n::t("aggiornamento in corso…")
+            )
+        } else {
+            client_rows_html(&[])
+        }
+    } else {
+        client_rows_html(&packages)
+    };
+    let age = match &snapshot {
+        None => String::new(),
+        Some(s) => crate::i18n::tf(
+            "dati di {0}",
+            &[&crate::cache::format_age(now.saturating_sub(s.at))],
+        ),
+    };
+    let (has_diag, diag_message, diag_remedy, has_unknown, unknown_line) =
+        match latest_failed_listing(state, name) {
+            None => (false, String::new(), String::new(), false, String::new()),
+            Some(job) => {
+                // Il fallimento si mostra quando riguarda i dati visti: se lo
+                // snapshot manca o è più vecchio del job fallito (tipico dopo
+                // «Aggiorna elenco» a cache fresca). Un fallimento più vecchio
+                // dello snapshot non riguarda questi dati e resta nascosto.
+                let show = match &snapshot {
+                    None => true,
+                    Some(s) => s.at <= job.created_at,
+                };
+                if !show {
+                    (false, String::new(), String::new(), false, String::new())
+                } else {
+                    let log = state
+                        .jobs
+                        .log_path(&job.id)
+                        .and_then(|p| std::fs::read(p).ok())
+                        .map(|b| String::from_utf8_lossy(&b).into_owned())
+                        .unwrap_or_default();
+                    match crate::remote_diag::diagnose(&log, job.exit_code) {
+                        Some(d) => (true, d.message, d.remedy, false, String::new()),
+                        None => (
+                            false,
+                            String::new(),
+                            String::new(),
+                            true,
+                            last_log_line(state, &job),
+                        ),
+                    }
+                }
+            }
+        };
+    let mut frag = format!("/fragments/client-installed?client={}", url_encode(name));
+    if !q.is_empty() {
+        frag.push_str(&format!("&q={}", url_encode(q)));
+    }
+    ClientView {
+        rows,
+        age,
+        updating,
+        has_diag,
+        diag_message,
+        diag_remedy,
+        has_unknown: has_unknown && !unknown_line.is_empty(),
+        unknown_line,
+        frag_url: frag,
+    }
+}
+
+async fn render_client_installed(
+    state: &AppState,
+    name: &str,
+    params: &HashMap<String, String>,
+) -> Response {
+    if state.clients.get(name).is_none() {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Client non trovato."))
+            )),
+        )
+            .into_response();
+    }
+    let q = params
+        .get("q")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    let view = client_view(state, name, &q, true);
+    let mut clients: Vec<String> = state.clients.list().into_iter().map(|c| c.name).collect();
+    clients.sort();
+    Html(render_html(ClientInstalledPage {
+        title: crate::i18n::tf("Installati di {0}", &[&name]),
+        active: "installed",
+        name: name.to_owned(),
+        clients,
+        q,
+        age: view.age,
+        updating: view.updating,
+        has_diag: view.has_diag,
+        diag_message: view.diag_message,
+        diag_remedy: view.diag_remedy,
+        has_unknown: view.has_unknown,
+        unknown_line: view.unknown_line,
+        rows: view.rows,
+        frag_url: view.frag_url,
+    }))
+    .into_response()
+}
+
+/// Contenuto vivo di `/installed?client=…` e del suo frammento: stato
+/// (età, attesa, diagnosi) più la tabella. Il frammento lo riusa così il
+/// poll ogni 3 s aggiorna anche età e diagnosi, non solo le righe.
+fn client_live_inner(view: &ClientView) -> String {
+    let mut out = String::new();
+    if !view.age.is_empty() {
+        out.push_str(&format!(
+            "<p class=\"muted\">{}</p>",
+            crate::ansi::escape_html(&view.age)
+        ));
+    }
+    if view.updating {
+        out.push_str(&format!(
+            "<p>{}</p>",
+            crate::i18n::t("aggiornamento in corso…")
+        ));
+    }
+    if view.has_diag {
+        out.push_str(&format!(
+            "<div class=\"error\" role=\"alert\"><p>{}</p><p>{}</p></div>",
+            crate::ansi::escape_html(&view.diag_message),
+            crate::ansi::escape_html(&view.diag_remedy),
+        ));
+    }
+    if view.has_unknown {
+        out.push_str(&format!(
+            "<div class=\"error\" role=\"alert\"><p>{}</p></div>",
+            crate::ansi::escape_html(&view.unknown_line),
+        ));
+    }
+    out.push_str(&format!(
+        "<section class=\"card flush\" aria-label=\"{}\"><table class=\"pkg flat\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>{}</tbody></table></section>",
+        crate::ansi::escape_html(&crate::i18n::t("Pacchetti installati")),
+        crate::ansi::escape_html(&crate::i18n::t("Pacchetto")),
+        crate::ansi::escape_html(&crate::i18n::t("Slot")),
+        crate::ansi::escape_html(&crate::i18n::t("Repository")),
+        crate::ansi::escape_html(&crate::i18n::t("Installato (UTC)")),
+        view.rows,
+    ));
+    out
+}
+
+/// `GET /fragments/client-installed?client=<nome>[&q=…]`: stato e righe,
+/// per l'aggiornamento della pagina ogni 3 s. Client ignoto = 404.
+async fn fragment_client_installed(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let name = params
+        .get("client")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    if name.is_empty() || state.clients.get(&name).is_none() {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Client non trovato."))
+            )),
+        )
+            .into_response();
+    }
+    let q = params
+        .get("q")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    let view = client_view(&state, &name, &q, false);
+    Html(client_live_inner(&view)).into_response()
 }
 
 // `/updates`, `/queue` and `/config` live in `pages_ops.rs`.

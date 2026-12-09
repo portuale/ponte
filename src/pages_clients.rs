@@ -30,6 +30,10 @@ pub fn router() -> Router<AppState> {
         .route("/clients/new", get(client_new_page))
         .route("/clients/{name}", get(client_edit_page).post(client_update))
         .route("/clients/{name}/check", post(client_check))
+        .route(
+            "/clients/{name}/installed/refresh",
+            post(client_installed_refresh),
+        )
         .route("/clients/{name}/delete", post(client_delete))
         .route("/batches", post(batches_create))
         .route("/batches/{id}", get(batch_page))
@@ -833,6 +837,50 @@ async fn client_check(State(state): State<AppState>, Path(name): Path<String>) -
         }
     }
     Redirect::to("/clients").into_response()
+}
+
+/// `POST /clients/{name}/installed/refresh`: avvia la rilettura degli
+/// installati e torna alla pagina del client. Client ignoto = 404; se c'è
+/// già un job `client-installed` accodato o in corso non ne crea un altro.
+async fn client_installed_refresh(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Response {
+    let Some(client) = state.clients.get(&name) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Client non trovato."))
+            )),
+        )
+            .into_response();
+    };
+    let running = state.jobs.list().iter().any(|j| {
+        j.kind == "client-installed"
+            && matches!(
+                j.status,
+                crate::jobs::Status::Queued | crate::jobs::Status::Running
+            )
+            && j.target_host.as_deref() == Some(name.as_str())
+    });
+    if !running {
+        let argv = crate::remote::list_installed_argv(&crate::api::remote_program(&state), &client);
+        if client.agent == "default" {
+            state
+                .jobs
+                .create_remote("client-installed", argv, Some(name.clone()), None);
+        } else {
+            state.jobs.create_remote_with_agent(
+                "client-installed",
+                argv,
+                Some(name.clone()),
+                None,
+                Some(client.agent.clone()),
+            );
+        }
+    }
+    Redirect::to(&format!("/installed?client={name}")).into_response()
 }
 
 /// `POST /clients/{name}/delete`: elimina e va all'elenco.
