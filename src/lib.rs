@@ -10,6 +10,8 @@ pub mod batches;
 pub mod cache;
 pub mod catalog;
 pub mod cli;
+pub mod client_check;
+pub mod client_installed;
 pub mod clients;
 pub mod config;
 pub mod depgraph;
@@ -18,6 +20,7 @@ pub mod events;
 pub mod i18n;
 pub mod installed;
 pub mod jobs;
+pub mod ledger;
 pub mod logs;
 pub mod openapi_stub;
 pub mod pages_clients;
@@ -66,14 +69,19 @@ impl AppState {
     /// daemon calls [`AppState::start_watcher`] after building it.
     pub fn new(config: Config, jobs: JobManager) -> Self {
         let cache = cache::ReadCache::new();
-        // Un job finito invalida la cache e applica «ferma il lotto al
-        // primo errore»: un solo aggancio per entrambi.
+        // Un job finito invalida la cache, applica «ferma il lotto al
+        // primo errore» e registra le verifiche finite (`client-check`):
+        // un solo aggancio per tutti e tre.
         let batches = batches::BatchManager::new(jobs.clone(), config.batches_dir());
+        let clients = clients::ClientStore::open(config.clients_file.clone());
         let cache_hook = cache.clone();
         let batches_hook = batches.clone();
+        let jobs_hook = jobs.clone();
+        let clients_hook = clients.clone();
         jobs.set_on_finish(move || {
             cache_hook.invalidate();
             batches_hook.handle_finish();
+            crate::client_check::record_finished(&jobs_hook, &clients_hook);
         });
         let agent = std::sync::Arc::new(agent::AgentLink::from_env());
         jobs.set_agent(agent.clone());
@@ -98,7 +106,6 @@ impl AppState {
                 eprintln!("ponte: {why}; using the single default agent");
             }
         }
-        let clients = clients::ClientStore::open(config.clients_file.clone());
         Self {
             config,
             jobs,

@@ -947,6 +947,9 @@ struct JobItem {
     meta: String,
     selected: bool,
     agent: String,
+    /// Remote client this job runs against (`target_host`), or empty for
+    /// local jobs (P54: badge with the same style as the agent name).
+    dest: String,
 }
 
 fn job_item(job: &Job, selected: &str, show_agent: bool, show_default: bool) -> JobItem {
@@ -968,6 +971,7 @@ fn job_item(job: &Job, selected: &str, show_agent: bool, show_default: bool) -> 
         status_cls,
         meta,
         selected: job.id == selected,
+        dest: job.target_host.clone().unwrap_or_default(),
         agent: if show_agent {
             // Local jobs carry no agent: show the `default` name only when
             // several agents are configured and the `default` one is among
@@ -993,9 +997,25 @@ struct QueueListTpl {
     active: Vec<JobItem>,
     queued: Vec<JobItem>,
     history: Vec<JobItem>,
+    /// Current `dest` filter, echoed in the row links so a click keeps
+    /// the selection (empty = no filter, links stay as before).
+    dest: String,
 }
 
-fn render_queue_list(state: &AppState, selected: &str) -> String {
+/// Whether `job` belongs to the `dest` filter (P54): empty shows all,
+/// `_local` only jobs without `target_host`, anything else only the jobs
+/// whose `target_host` is exactly that name (never a prefix match).
+fn job_matches_dest(job: &Job, dest: &str) -> bool {
+    if dest.is_empty() {
+        true
+    } else if dest == "_local" {
+        job.target_host.is_none()
+    } else {
+        job.target_host.as_deref() == Some(dest)
+    }
+}
+
+fn render_queue_list(state: &AppState, selected: &str, dest: &str) -> String {
     let jobs = state.jobs.list();
     let names = state.agent_names();
     let show_agent = names.len() > 1;
@@ -1004,6 +1024,9 @@ fn render_queue_list(state: &AppState, selected: &str) -> String {
     let mut queued = Vec::new();
     let mut history = Vec::new();
     for job in jobs.iter().rev() {
+        if !job_matches_dest(job, dest) {
+            continue;
+        }
         let item = job_item(job, selected, show_agent, show_default);
         match job.status {
             Status::Running => active.push(item),
@@ -1018,17 +1041,21 @@ fn render_queue_list(state: &AppState, selected: &str) -> String {
         active,
         queued,
         history,
+        dest: dest.to_owned(),
     })
 }
 
-/// Default selection: the running job, else the next queued one, else
-/// the most recent finished one.
-fn default_job(state: &AppState) -> String {
+/// Default selection among the jobs visible under `dest`: the running
+/// job, else the next queued one, else the most recent finished one
+/// (an unknown `dest` selects nothing).
+fn default_job(state: &AppState, dest: &str) -> String {
     let jobs = state.jobs.list();
-    jobs.iter()
+    let visible: Vec<&Job> = jobs.iter().filter(|j| job_matches_dest(j, dest)).collect();
+    visible
+        .iter()
         .find(|j| j.status == Status::Running)
-        .or_else(|| jobs.iter().find(|j| j.status == Status::Queued))
-        .or_else(|| jobs.last())
+        .or_else(|| visible.iter().find(|j| j.status == Status::Queued))
+        .or_else(|| visible.last())
         .map(|j| j.id.clone())
         .unwrap_or_default()
 }
@@ -1403,12 +1430,20 @@ struct QueuePage {
     tab_html: String,
     /// The job still runs: the tab refreshes itself.
     live: bool,
+    /// Current `dest` filter (`""` = all, `_local` = local only).
+    dest: String,
+    /// Registered client names for the «Destinazione» selector.
+    clients: Vec<String>,
 }
 
 async fn queue_page(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
+    let dest = params
+        .get("dest")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
     let requested = params.get("job").map(|s| s.trim().to_owned());
     let (selected, job, missing) = match requested.filter(|s| !s.is_empty()) {
         Some(id) => match state.jobs.get(&id) {
@@ -1416,7 +1451,7 @@ async fn queue_page(
             None => (String::new(), None, id),
         },
         None => {
-            let id = default_job(&state);
+            let id = default_job(&state, &dest);
             let job = state.jobs.get(&id);
             (id, job, String::new())
         }
@@ -1437,13 +1472,15 @@ async fn queue_page(
         _ => String::new(),
     };
     let live = job.as_ref().is_some_and(|j| !j.status.is_terminal());
+    let mut clients: Vec<String> = state.clients.list().into_iter().map(|c| c.name).collect();
+    clients.sort();
     let page = QueuePage {
         tab,
         tab_html,
         live,
         title: crate::i18n::t("Coda"),
         active: "queue",
-        list_html: render_queue_list(&state, &selected),
+        list_html: render_queue_list(&state, &selected, &dest),
         job_html: job
             .as_ref()
             .map(|job| render_queue_job(&state, job))
@@ -1454,6 +1491,8 @@ async fn queue_page(
             String::new()
         },
         missing,
+        dest,
+        clients,
     };
     (status, Html(render_html(page))).into_response()
 }
@@ -1463,7 +1502,11 @@ async fn fragment_queue_list(
     Query(params): Query<HashMap<String, String>>,
 ) -> Html<String> {
     let selected = params.get("job").cloned().unwrap_or_default();
-    Html(render_queue_list(&state, &selected))
+    let dest = params
+        .get("dest")
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default();
+    Html(render_queue_list(&state, &selected, &dest))
 }
 
 async fn fragment_queue_job(

@@ -20,6 +20,7 @@ use crate::{
     AppState,
     batches::{Batch, BatchStatus},
     clients::{Client, FieldError, Placement, StrictHostKey},
+    ledger::{LedgerRead, ledger_file, read_server_ledger},
 };
 
 /// Rotte delle pagine `/clients` e dei lotti multi-host (`/batches`).
@@ -28,6 +29,11 @@ pub fn router() -> Router<AppState> {
         .route("/clients", get(clients_page).post(clients_create))
         .route("/clients/new", get(client_new_page))
         .route("/clients/{name}", get(client_edit_page).post(client_update))
+        .route("/clients/{name}/check", post(client_check))
+        .route(
+            "/clients/{name}/installed/refresh",
+            post(client_installed_refresh),
+        )
         .route("/clients/{name}/delete", post(client_delete))
         .route("/batches", post(batches_create))
         .route("/batches/{id}", get(batch_page))
@@ -44,16 +50,81 @@ struct ClientRow {
     host: String,
     user: String,
     agent: String,
-    check: String,
+    check_label: String,
+    check_cls: &'static str,
+    check_title: String,
+    check_date: String,
+    check_reason: String,
     note: String,
 }
 
-/// Testo dell'ultima verifica, o «mai verificato».
-fn check_text(c: &Client) -> String {
-    match &c.last_check {
-        None => crate::i18n::t("mai verificato"),
-        Some(last) if last.ok => crate::i18n::t("verificato"),
-        Some(_) => crate::i18n::t("verifica fallita"),
+/// Secondi correnti (stesso orologio del resto delle pagine).
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Scadenza della verifica da `PONTE_CLIENT_CHECK_MAX_AGE`.
+fn check_max_age() -> u64 {
+    crate::client_check::max_age_secs(std::env::var("PONTE_CLIENT_CHECK_MAX_AGE").ok().as_deref())
+}
+
+/// Etichetta, classe del badge, titolo, data e motivo per la tabella
+/// `/clients` dallo stato di [`crate::client_check::state`].
+fn check_view(
+    c: &Client,
+    now: u64,
+    max_age: u64,
+) -> (String, &'static str, String, String, String) {
+    match crate::client_check::state(c, now, max_age) {
+        crate::client_check::CheckState::Never => (
+            crate::i18n::t("mai verificato"),
+            "badge d",
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
+        crate::client_check::CheckState::Ok => {
+            let date = c
+                .last_check
+                .as_ref()
+                .map_or_else(String::new, |l| crate::pages_ops::fmt_ts(l.at));
+            (
+                crate::i18n::t("verificato"),
+                "badge b-ok",
+                String::new(),
+                date,
+                String::new(),
+            )
+        }
+        crate::client_check::CheckState::Stale => {
+            let date = c
+                .last_check
+                .as_ref()
+                .map_or_else(String::new, |l| crate::pages_ops::fmt_ts(l.at));
+            (
+                crate::i18n::t("verifica scaduta"),
+                "badge b-upd",
+                String::new(),
+                date,
+                String::new(),
+            )
+        }
+        crate::client_check::CheckState::Failed => {
+            let reason = c
+                .last_check
+                .as_ref()
+                .and_then(|l| l.reason.clone())
+                .unwrap_or_default();
+            (
+                crate::i18n::t("verifica fallita"),
+                "badge k-ma",
+                reason.clone(),
+                String::new(),
+                reason,
+            )
+        }
     }
 }
 
@@ -68,28 +139,47 @@ struct ClientsTpl {
 }
 
 fn client_rows(state: &AppState) -> Vec<ClientRow> {
+    let now = now_secs();
+    let max_age = check_max_age();
     state
         .clients
         .list()
         .into_iter()
-        .map(|c| ClientRow {
-            name: c.name.clone(),
-            host: c.host.clone(),
-            user: c.user.clone().unwrap_or_else(|| "—".to_owned()),
-            agent: c.agent.clone(),
-            check: check_text(&c),
-            note: c.note.clone().unwrap_or_default(),
+        .map(|c| {
+            let (check_label, check_cls, check_title, check_date, check_reason) =
+                check_view(&c, now, max_age);
+            ClientRow {
+                name: c.name.clone(),
+                host: c.host.clone(),
+                user: c.user.clone().unwrap_or_else(|| "—".to_owned()),
+                agent: c.agent.clone(),
+                check_label,
+                check_cls,
+                check_title,
+                check_date,
+                check_reason,
+                note: c.note.clone().unwrap_or_default(),
+            }
         })
         .collect()
 }
 
 async fn clients_page(State(state): State<AppState>) -> Html<String> {
+    crate::client_check::record_finished(&state.jobs, &state.clients);
     Html(render_html(ClientsTpl {
         title: crate::i18n::t("Client"),
         active: "clients",
         clients: client_rows(&state),
         notice: String::new(),
     }))
+}
+
+/// Una riga del ledger già formattata per la tabella (`client_form.html`).
+struct LedgerRow {
+    date: String,
+    repo: String,
+    commit: String,
+    cpv: String,
 }
 
 #[derive(Template)]
@@ -120,6 +210,16 @@ struct ClientFormTpl {
     max_clock_skew: String,
     require_ledger_match: bool,
     note: String,
+    ledger_path: String,
+    ledger_notice: String,
+    ledger_rows: Vec<LedgerRow>,
+    /// Badge dello stato di verifica nella pagina di modifica.
+    has_check: bool,
+    check_label: String,
+    check_cls: &'static str,
+    check_title: String,
+    check_date: String,
+    check_reason: String,
     name_error: String,
     agent_error: String,
     host_error: String,
@@ -169,6 +269,15 @@ impl ClientFormTpl {
             max_clock_skew: String::new(),
             require_ledger_match: false,
             note: String::new(),
+            ledger_path: String::new(),
+            ledger_notice: String::new(),
+            ledger_rows: Vec::new(),
+            has_check: false,
+            check_label: String::new(),
+            check_cls: "badge d",
+            check_title: String::new(),
+            check_date: String::new(),
+            check_reason: String::new(),
             name_error: String::new(),
             agent_error: String::new(),
             host_error: String::new(),
@@ -252,7 +361,19 @@ impl ClientFormTpl {
         form.max_clock_skew = c.max_clock_skew.map(|v| v.to_string()).unwrap_or_default();
         form.require_ledger_match = c.require_ledger_match;
         form.note = c.note.clone().unwrap_or_default();
+        form.fill_check(c);
         form
+    }
+
+    /// Badge di stato per la pagina di modifica (`!is_new`).
+    fn fill_check(&mut self, c: &Client) {
+        let (label, cls, title, date, reason) = check_view(c, now_secs(), check_max_age());
+        self.has_check = true;
+        self.check_label = label;
+        self.check_cls = cls;
+        self.check_title = title;
+        self.check_date = date;
+        self.check_reason = reason;
     }
 
     /// Modulo riempito dai valori inviati (errori di validazione: si
@@ -335,6 +456,53 @@ impl ClientFormTpl {
                         self.form_error = msg;
                     }
                 }
+            }
+        }
+    }
+
+    /// Sezione di sola lettura del ledger lato server (P57): solo la
+    /// pagina di modifica la mostra, il modulo nuovo resta senza.
+    fn fill_ledger(&mut self, state: &AppState, host: &str) {
+        let pkgdir = state.config.pkgdir.as_deref();
+        match read_server_ledger(pkgdir, host) {
+            LedgerRead::NotConfigured => {
+                self.ledger_path = String::new();
+                self.ledger_notice = crate::i18n::t(
+                    "PKGDIR non configurato (PONTE_PKGDIR): il ledger non si legge.",
+                );
+                self.ledger_rows = Vec::new();
+            }
+            LedgerRead::Missing => {
+                self.ledger_path = pkgdir
+                    .map(|dir| ledger_file(dir, host).display().to_string())
+                    .unwrap_or_default();
+                self.ledger_notice = crate::i18n::t(
+                    "Nessun ledger per questo client: non è ancora stato installato nulla.",
+                );
+                self.ledger_rows = Vec::new();
+            }
+            LedgerRead::Unreadable(e) => {
+                self.ledger_path = pkgdir
+                    .map(|dir| ledger_file(dir, host).display().to_string())
+                    .unwrap_or_default();
+                self.ledger_notice = crate::i18n::tf("Ledger non leggibile: {0}", &[&e]);
+                self.ledger_rows = Vec::new();
+            }
+            LedgerRead::Lines(lines) => {
+                self.ledger_path = pkgdir
+                    .map(|dir| ledger_file(dir, host).display().to_string())
+                    .unwrap_or_default();
+                self.ledger_notice = String::new();
+                self.ledger_rows = lines
+                    .into_iter()
+                    .rev()
+                    .map(|l| LedgerRow {
+                        date: crate::pages_ops::fmt_ts(l.ts),
+                        repo: l.repo,
+                        commit: l.commit,
+                        cpv: l.cpv,
+                    })
+                    .collect();
             }
         }
     }
@@ -534,6 +702,7 @@ async fn clients_create(
 
 /// `GET /clients/{name}`: modulo di modifica riempito; sconosciuto = 404.
 async fn client_edit_page(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    crate::client_check::record_finished(&state.jobs, &state.clients);
     let Some(client) = state.clients.get(&name) else {
         return (
             StatusCode::NOT_FOUND,
@@ -545,13 +714,10 @@ async fn client_edit_page(State(state): State<AppState>, Path(name): Path<String
             .into_response();
     };
     let action = format!("/clients/{name}");
-    Html(render_html(ClientFormTpl::from_client(
-        &client,
-        &action,
-        crate::i18n::t("Modifica client"),
-        false,
-    )))
-    .into_response()
+    let mut view =
+        ClientFormTpl::from_client(&client, &action, crate::i18n::t("Modifica client"), false);
+    view.fill_ledger(&state, &client.host);
+    Html(render_html(view)).into_response()
 }
 
 /// `POST /clients/{name}`: aggiorna e va all'elenco; input invalido rende
@@ -582,6 +748,8 @@ async fn client_update(
                 false,
             );
             view.apply_errors(&errs);
+            view.fill_check(&existing);
+            view.fill_ledger(&state, &existing.host);
             (StatusCode::OK, Html(render_html(view))).into_response()
         }
         Ok(()) => match state.clients.update(&name, client) {
@@ -594,6 +762,8 @@ async fn client_update(
                     false,
                 );
                 view.apply_errors(&errs);
+                view.fill_check(&existing);
+                view.fill_ledger(&state, &existing.host);
                 (StatusCode::OK, Html(render_html(view))).into_response()
             }
             Err(crate::clients::StoreError::Duplicate) => {
@@ -607,6 +777,8 @@ async fn client_update(
                     field: "name",
                     message: crate::i18n::t("nome già registrato: scegline un altro"),
                 }]);
+                view.fill_check(&existing);
+                view.fill_ledger(&state, &existing.host);
                 (StatusCode::OK, Html(render_html(view))).into_response()
             }
             Err(crate::clients::StoreError::NotFound) => (
@@ -624,6 +796,91 @@ async fn client_update(
                 .into_response(),
         },
     }
+}
+
+/// `POST /clients/{name}/check`: avvia la verifica del client e torna
+/// all'elenco. Client ignoto = 404; se c'e' gia' un job `client-check`
+/// accodato o in corso per quel client non ne crea un altro.
+async fn client_check(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    let Some(client) = state.clients.get(&name) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Client non trovato."))
+            )),
+        )
+            .into_response();
+    };
+    let running = state.jobs.list().iter().any(|j| {
+        j.kind == "client-check"
+            && matches!(
+                j.status,
+                crate::jobs::Status::Queued | crate::jobs::Status::Running
+            )
+            && j.target_host.as_deref() == Some(name.as_str())
+    });
+    if !running {
+        let argv = crate::remote::check_argv(&crate::api::remote_program(&state), &client);
+        if client.agent == "default" {
+            state
+                .jobs
+                .create_remote("client-check", argv, Some(name.clone()), None);
+        } else {
+            state.jobs.create_remote_with_agent(
+                "client-check",
+                argv,
+                Some(name.clone()),
+                None,
+                Some(client.agent.clone()),
+            );
+        }
+    }
+    Redirect::to("/clients").into_response()
+}
+
+/// `POST /clients/{name}/installed/refresh`: avvia la rilettura degli
+/// installati e torna alla pagina del client. Client ignoto = 404; se c'è
+/// già un job `client-installed` accodato o in corso non ne crea un altro.
+async fn client_installed_refresh(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Response {
+    let Some(client) = state.clients.get(&name) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Client non trovato."))
+            )),
+        )
+            .into_response();
+    };
+    let running = state.jobs.list().iter().any(|j| {
+        j.kind == "client-installed"
+            && matches!(
+                j.status,
+                crate::jobs::Status::Queued | crate::jobs::Status::Running
+            )
+            && j.target_host.as_deref() == Some(name.as_str())
+    });
+    if !running {
+        let argv = crate::remote::list_installed_argv(&crate::api::remote_program(&state), &client);
+        if client.agent == "default" {
+            state
+                .jobs
+                .create_remote("client-installed", argv, Some(name.clone()), None);
+        } else {
+            state.jobs.create_remote_with_agent(
+                "client-installed",
+                argv,
+                Some(name.clone()),
+                None,
+                Some(client.agent.clone()),
+            );
+        }
+    }
+    Redirect::to(&format!("/installed?client={name}")).into_response()
 }
 
 /// `POST /clients/{name}/delete`: elimina e va all'elenco.

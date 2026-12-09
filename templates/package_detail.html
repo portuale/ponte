@@ -16,7 +16,7 @@
 <span class="muted small">{{ crate::i18n::t("Anteprima (emerge --pretend, senza root)") }}</span>
 {{ preview_html|safe }}
 </div>
-{% endif %}
+{% endif %}{% if !install_on.is_empty() %}{% include "install_on.html" %}{% endif %}
 <div class="actions">
 <form method="post" action="/api/v1/operations/install"
       hx-post="/api/v1/operations/install" hx-swap="none">

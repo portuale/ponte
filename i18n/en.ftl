@@ -1963,3 +1963,89 @@ m76f39aa17f89acac = Cause
 # it: agent `{0}` non configurato
 m1e5f724d3fcba6be = agent `{ $a0 }` not configured
 
+# it: Commit
+m661045907dd942bc = Commit
+
+# it: Data (UTC)
+mbf9e4085bd91f0ac = Date (UTC)
+
+# it: Ledger di provenienza
+m2835b57ce1ea75c2 = Provenance ledger
+
+# it: Ledger non leggibile: {0}
+ma198196d67cc951f = Ledger unreadable: { $a0 }
+
+# it: Nessun ledger per questo client: non è ancora stato installato nulla.
+m0995431bc950d601 = No ledger for this client: nothing has been installed yet.
+
+# it: PKGDIR non configurato (PONTE_PKGDIR): il ledger non si legge.
+m79bfdda27a432854 = PKGDIR not configured (PONTE_PKGDIR): the ledger cannot be read.
+
+# it: Repository
+m2ad009915a807c75 = Repository
+
+# it: client irraggiungibile
+m286e68ae12d8cff8 = client unreachable
+
+# it: esito della verifica sconosciuto
+mf9f20f88714691a9 = unknown check result
+
+# it: Verifica
+mca64d7fafdade39c = Check
+
+# it: Client da verificare: {0}
+m8a8d794cc388be01 = Clients to check: { $a0 }
+
+# it: verifica scaduta
+me67db40b5ea4e815 = check expired
+
+# it: Installa su…
+ma34652a8b4c74b27 = Install on…
+
+# it: L'anteprima (--pretend) resta locale.
+m6d3c7efedb453917 = The preview (--pretend) stays local.
+
+# it: Solo pacchetti binari: nessuna compilazione sul client.
+m176b3973d585c0a4 = Binary packages only: no compiling on the client.
+
+# it: Destinazione
+mbf4918ba9d8a42f8 = Destination
+
+# it: Locale
+m170319768bda4977 = Local
+
+# it: Tutte
+m749961374d523385 = All
+
+# it: elenco degli installati illeggibile
+m341a1e793f40d742 = unreadable installed list
+
+# it: elenco degli installati non trovato nel log
+m74a73447ed821d92 = installed list not found in the log
+
+# it: Aggiorna elenco
+m7db4a3087d1e81db = Update list
+
+# it: Dal database degli installati del client · lettura in cache con ricarica
+m32ebe8d36a48bc1a = From the client's installed database · cached with reload
+
+# it: Filtra per pacchetto
+m3e87f77c0b1940c9 = Filter by package
+
+# it: Installati di {0}
+mf7c42e73086eb58d = Installed on { $a0 }
+
+# it: Installato (UTC)
+mba0be53ef8ef872f = Installed (UTC)
+
+# it: Questo host
+mb628ca8e2cbb2b4c = This host
+
+# it: Slot
+m919e1724f589c9b1 = Slot
+
+# it: aggiornamento in corso…
+m2eaa2a042dea0149 = update in progress…
+
+# it: dati di {0}
+m153276433192c9aa = data from { $a0 } ago

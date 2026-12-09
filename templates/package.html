@@ -50,7 +50,7 @@
 </form>
 {% endif %}
 </div>
-</header>
+</header>{% if !install_on.is_empty() %}{% include "install_on.html" %}{% endif %}
 
 <div class="cols">
 <div class="col-main">

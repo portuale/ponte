@@ -367,6 +367,27 @@ async fn effective_uses(state: &AppState, cp: &str) -> Result<Vec<(String, bool)
     Ok(parse_equery_uses(&out.stdout))
 }
 
+/// Un client registrato per il blocco «Installa su…» delle pagine del
+/// pacchetto: solo ciò che il modulo mostra (nome e host).
+pub(crate) struct InstallOnClient {
+    pub name: String,
+    pub host: String,
+}
+
+/// Client registrati per il modulo `POST /batches` delle pagine del
+/// pacchetto (vuoto quando non ce n'è: la pagina resta identica).
+pub(crate) fn install_on_clients(state: &AppState) -> Vec<InstallOnClient> {
+    state
+        .clients
+        .list()
+        .into_iter()
+        .map(|c| InstallOnClient {
+            name: c.name,
+            host: c.host,
+        })
+        .collect()
+}
+
 #[derive(Template)]
 #[template(path = "package.html")]
 struct PackagePage {
@@ -396,6 +417,9 @@ struct PackagePage {
     use_error: String,
     /// Preview block (or its "calcolo in corso" placeholder), rendered HTML.
     preview_html: String,
+    /// Client registrati per il blocco «Installa su…» (vuoto = nessun blocco,
+    /// la pagina resta identica).
+    install_on: Vec<InstallOnClient>,
     /// `content` of the no-JS `<meta http-equiv="refresh">`, or empty.
     refresh: String,
 }
@@ -464,6 +488,7 @@ pub(crate) async fn package_page(
         use_cmd,
         use_error,
         preview_html: String::new(),
+        install_on: install_on_clients(&state),
         refresh: String::new(),
     };
     // Current `package.use` settings for this atom.

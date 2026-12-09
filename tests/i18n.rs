@@ -142,6 +142,7 @@ async fn boot() -> String {
         make_profile: "/nonexistent-make.profile".into(),
         log_dir: "/nonexistent-log-dir".into(),
         clients_file: "/nonexistent-clients.json".into(),
+        pkgdir: None,
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

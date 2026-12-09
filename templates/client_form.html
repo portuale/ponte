@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block content %}
 <h1>{{ title }}</h1>
+{% if !is_new %}{% if has_check %}<p><span class="{{ check_cls }}"{% if check_title != "" %} title="{{ check_title }}"{% endif %}>{{ check_label }}</span>{% if check_date != "" %} <span class="muted">{{ check_date }}</span>{% endif %}{% if check_reason != "" %} <span>{{ check_reason }}</span>{% endif %}</p>{% endif %}{% endif %}
 <p class="muted">{{ crate::i18n::t("Registra una macchina remota. Questa pagina non esegue comandi e non tocca chiavi: memorizza solo il percorso della chiave.") }}</p>
 {% if form_error != "" %}<p class="error" role="alert">{{ form_error }}</p>{% endif %}
 <form method="post" action="{{ action }}" class="card ops-form">
@@ -111,4 +112,14 @@
 <button class="btn primary" type="submit">{{ crate::i18n::t("Salva") }}</button>
 <a class="btn" href="/clients">{{ crate::i18n::t("Annulla") }}</a>
 </form>
+{% if !is_new %}
+<form method="post" action="/clients/{{ name }}/check" class="card">
+<p><button class="btn" type="submit">{{ crate::i18n::t("Verifica") }}</button></p>
+</form>
+<section class="card">
+<h2>{{ crate::i18n::t("Ledger di provenienza") }}</h2>
+{% if ledger_path != "" %}<p class="muted">{{ ledger_path }}</p>{% endif %}
+{% if ledger_notice != "" %}<p class="muted">{{ ledger_notice }}</p>{% else %}<table class="pkg"><thead><tr><th>{{ crate::i18n::t("Data (UTC)") }}</th><th>{{ crate::i18n::t("Repository") }}</th><th>{{ crate::i18n::t("Commit") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th></tr></thead><tbody>{% for row in ledger_rows %}<tr><td class="mono">{{ row.date }}</td><td>{{ row.repo }}</td><td class="mono">{{ row.commit }}</td><td class="mono">{{ row.cpv }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

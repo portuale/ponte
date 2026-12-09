@@ -3,7 +3,17 @@
 <div class="ops-queue">
 <aside aria-label="{{ crate::i18n::t("Job") }}" class="ops-queue-side">
 <h1>{{ crate::i18n::t("Coda") }}</h1>
-<div id="queue-list" hx-get="/fragments/queue-list?job={{ id }}" hx-trigger="every 3s" hx-swap="innerHTML">
+<form method="get" action="/queue" class="ops-dest-form">
+<label for="dest">{{ crate::i18n::t("Destinazione") }}</label>
+<select id="dest" name="dest" onchange="this.form.submit()">
+<option value=""{% if dest == "" %} selected{% endif %}>{{ crate::i18n::t("Tutte") }}</option>
+<option value="_local"{% if dest == "_local" %} selected{% endif %}>{{ crate::i18n::t("Locale") }}</option>
+{% for c in clients %}<option value="{{ c }}"{% if dest.as_str() == c.as_str() %} selected{% endif %}>{{ c }}</option>
+{% endfor %}</select>
+{% if id != "" %}<input type="hidden" name="job" value="{{ id }}" />{% endif %}
+<button class="btn" type="submit">{{ crate::i18n::t("Filtra") }}</button>
+</form>
+<div id="queue-list" hx-get="/fragments/queue-list?job={{ id }}{% if dest != "" %}&amp;dest={{ dest }}{% endif %}" hx-trigger="every 3s" hx-swap="innerHTML">
 {{ list_html|safe }}
 </div>
 </aside>

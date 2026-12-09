@@ -8,6 +8,9 @@
 </div>
 <div class="ops-actions"><a class="btn" href="/graph">{{ crate::i18n::t("Grafo delle dipendenze") }}</a></div>
 </header>
+{% if !clients.is_empty() %}
+<p class="muted">{{ crate::i18n::t("Host") }}: <a href="/installed">{{ crate::i18n::t("Questo host") }}</a>{% for c in clients %} · <a href="/installed?client={{ c }}">{{ c }}</a>{% endfor %}</p>
+{% endif %}
 
 <div id="selbar" class="selbar" role="region" aria-label="{{ crate::i18n::t("Azioni sui selezionati") }}" hidden>
 <span id="selcount" class="selcount" aria-live="polite">{{ crate::i18n::t("0 selezionati") }}</span>
