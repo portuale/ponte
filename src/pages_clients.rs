@@ -29,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .route("/clients", get(clients_page).post(clients_create))
         .route("/clients/new", get(client_new_page))
         .route("/clients/{name}", get(client_edit_page).post(client_update))
+        .route("/clients/{name}/check", post(client_check))
         .route("/clients/{name}/delete", post(client_delete))
         .route("/batches", post(batches_create))
         .route("/batches/{id}", get(batch_page))
@@ -85,6 +86,7 @@ fn client_rows(state: &AppState) -> Vec<ClientRow> {
 }
 
 async fn clients_page(State(state): State<AppState>) -> Html<String> {
+    crate::client_check::record_finished(&state.jobs, &state.clients);
     Html(render_html(ClientsTpl {
         title: crate::i18n::t("Client"),
         active: "clients",
@@ -596,6 +598,7 @@ async fn clients_create(
 
 /// `GET /clients/{name}`: modulo di modifica riempito; sconosciuto = 404.
 async fn client_edit_page(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    crate::client_check::record_finished(&state.jobs, &state.clients);
     let Some(client) = state.clients.get(&name) else {
         return (
             StatusCode::NOT_FOUND,
@@ -686,6 +689,47 @@ async fn client_update(
                 .into_response(),
         },
     }
+}
+
+/// `POST /clients/{name}/check`: avvia la verifica del client e torna
+/// all'elenco. Client ignoto = 404; se c'e' gia' un job `client-check`
+/// accodato o in corso per quel client non ne crea un altro.
+async fn client_check(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    let Some(client) = state.clients.get(&name) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Client non trovato."))
+            )),
+        )
+            .into_response();
+    };
+    let running = state.jobs.list().iter().any(|j| {
+        j.kind == "client-check"
+            && matches!(
+                j.status,
+                crate::jobs::Status::Queued | crate::jobs::Status::Running
+            )
+            && j.target_host.as_deref() == Some(name.as_str())
+    });
+    if !running {
+        let argv = crate::remote::check_argv(&crate::api::remote_program(&state), &client);
+        if client.agent == "default" {
+            state
+                .jobs
+                .create_remote("client-check", argv, Some(name.clone()), None);
+        } else {
+            state.jobs.create_remote_with_agent(
+                "client-check",
+                argv,
+                Some(name.clone()),
+                None,
+                Some(client.agent.clone()),
+            );
+        }
+    }
+    Redirect::to("/clients").into_response()
 }
 
 /// `POST /clients/{name}/delete`: elimina e va all'elenco.

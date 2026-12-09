@@ -3,8 +3,9 @@
 //! Legge il log del preflight (`mrg`) e lo stato registrato in
 //! [`Client::last_check`]: niente job, solo testo e tempi.
 
-use crate::clients::{Client, LastCheck};
+use crate::clients::{Client, ClientStore, LastCheck};
 use crate::i18n::t;
+use crate::jobs::JobManager;
 
 /// Esito letto dal log di verifica di un client.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +92,51 @@ pub fn reason(o: &CheckOutcome) -> Option<String> {
         return Some(first.clone());
     }
     Some(t("esito della verifica sconosciuto"))
+}
+
+/// Registra l'esito delle verifiche finite sui client (P53).
+///
+/// Per ogni job di `kind == "client-check"`, terminale e non annullato, con
+/// `target_host` di un client esistente il cui `last_check` e' assente o piu'
+/// vecchio del job: legge il log e salva `LastCheck`. Idempotente: la
+/// condizione `at < job.created_at` rende la seconda chiamata un no-op; un
+/// errore di salvataggio non fa panic (si riprova alla prossima chiamata).
+pub fn record_finished(jobs: &JobManager, clients: &ClientStore) {
+    for job in jobs.list() {
+        if job.kind != "client-check" {
+            continue;
+        }
+        if !job.status.is_terminal() {
+            continue;
+        }
+        if job.status == crate::jobs::Status::Cancelled {
+            continue;
+        }
+        let Some(name) = job.target_host.as_deref() else {
+            continue;
+        };
+        let Some(client) = clients.get(name) else {
+            continue;
+        };
+        if let Some(last) = &client.last_check
+            && !(last.at < job.created_at)
+        {
+            continue;
+        }
+        let log = jobs
+            .log_path(&job.id)
+            .and_then(|p| std::fs::read(&p).ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        let outcome = parse_preflight(&log, job.exit_code);
+        let mut updated = client;
+        updated.last_check = Some(LastCheck {
+            at: job.created_at,
+            ok: outcome.ok,
+            reason: reason(&outcome),
+        });
+        let _ = clients.update(name, updated);
+    }
 }
 
 /// Stato della verifica registrato per un client.

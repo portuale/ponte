@@ -112,6 +112,9 @@
 <a class="btn" href="/clients">{{ crate::i18n::t("Annulla") }}</a>
 </form>
 {% if !is_new %}
+<form method="post" action="/clients/{{ name }}/check" class="card">
+<p><button class="btn" type="submit">{{ crate::i18n::t("Verifica") }}</button></p>
+</form>
 <section class="card">
 <h2>{{ crate::i18n::t("Ledger di provenienza") }}</h2>
 {% if ledger_path != "" %}<p class="muted">{{ ledger_path }}</p>{% endif %}

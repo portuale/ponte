@@ -68,14 +68,19 @@ impl AppState {
     /// daemon calls [`AppState::start_watcher`] after building it.
     pub fn new(config: Config, jobs: JobManager) -> Self {
         let cache = cache::ReadCache::new();
-        // Un job finito invalida la cache e applica «ferma il lotto al
-        // primo errore»: un solo aggancio per entrambi.
+        // Un job finito invalida la cache, applica «ferma il lotto al
+        // primo errore» e registra le verifiche finite (`client-check`):
+        // un solo aggancio per tutti e tre.
         let batches = batches::BatchManager::new(jobs.clone(), config.batches_dir());
+        let clients = clients::ClientStore::open(config.clients_file.clone());
         let cache_hook = cache.clone();
         let batches_hook = batches.clone();
+        let jobs_hook = jobs.clone();
+        let clients_hook = clients.clone();
         jobs.set_on_finish(move || {
             cache_hook.invalidate();
             batches_hook.handle_finish();
+            crate::client_check::record_finished(&jobs_hook, &clients_hook);
         });
         let agent = std::sync::Arc::new(agent::AgentLink::from_env());
         jobs.set_agent(agent.clone());
@@ -100,7 +105,6 @@ impl AppState {
                 eprintln!("ponte: {why}; using the single default agent");
             }
         }
-        let clients = clients::ClientStore::open(config.clients_file.clone());
         Self {
             config,
             jobs,

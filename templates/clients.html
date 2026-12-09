@@ -25,6 +25,7 @@
 <td class="muted">{{ c.check }}</td>
 <td>{{ c.note }}</td>
 <td class="ops-right"><a class="btn" href="/clients/{{ c.name }}">{{ crate::i18n::t("Modifica") }}</a>
+<form method="post" action="/clients/{{ c.name }}/check" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Verifica") }}</button></form>
 <form method="post" action="/clients/{{ c.name }}/delete" class="inline" onsubmit="return window.confirm('{{ crate::i18n::t("Eliminare questo client?") }}')"><button class="btn danger" type="submit">{{ crate::i18n::t("Elimina") }}</button></form>
 </td>
 </tr>

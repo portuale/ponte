@@ -1989,3 +1989,6 @@ m286e68ae12d8cff8 = client unreachable
 
 # it: esito della verifica sconosciuto
 mf9f20f88714691a9 = unknown check result
+
+# it: Verifica
+mca64d7fafdade39c = Check
