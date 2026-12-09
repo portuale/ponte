@@ -2016,3 +2016,9 @@ m170319768bda4977 = Local
 
 # it: Tutte
 m749961374d523385 = All
+
+# it: elenco degli installati illeggibile
+m341a1e793f40d742 = unreadable installed list
+
+# it: elenco degli installati non trovato nel log
+m74a73447ed821d92 = installed list not found in the log

@@ -243,6 +243,18 @@ impl Config {
         PathBuf::from(DEFAULT_STATE_DIR).join("batches")
     }
 
+    /// Directory della cache degli installati dei client:
+    /// `<stato>/client-installed`, con la stessa regola di `batches_dir`.
+    pub fn client_installed_dir(&self) -> PathBuf {
+        if let Some(state) = env::var("PONTE_STATE_DIR").ok().filter(|v| !v.is_empty()) {
+            return PathBuf::from(state).join("client-installed");
+        }
+        if let Some(parent) = self.clients_file.parent() {
+            return parent.join("client-installed");
+        }
+        PathBuf::from(DEFAULT_STATE_DIR).join("client-installed")
+    }
+
     /// Read configuration from the environment, applying spec defaults.
     /// Unparseable `PONTE_MAX_JOBS` falls back to the default (never panics).
     pub fn from_env() -> Self {

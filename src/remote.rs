@@ -100,6 +100,17 @@ pub fn check_argv(program: &[String], c: &Client) -> Vec<String> {
     argv
 }
 
+/// `program` + connessione + elenco degli installati remoti.
+///
+/// Niente `--getbinpkgonly`, niente atomi, niente `--pretend`: il flag
+/// `--remote-list-installed` si usa da solo dopo la connessione.
+pub fn list_installed_argv(program: &[String], c: &Client) -> Vec<String> {
+    let mut argv: Vec<String> = program.to_vec();
+    argv.extend(connection_args(c));
+    argv.push("--remote-list-installed".to_owned());
+    argv
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,5 +333,42 @@ mod tests {
                 "nessun --pretend: {argv:?}"
             );
         }
+    }
+
+    #[test]
+    fn list_installed_argv_has_the_flag_and_no_getbinpkgonly() {
+        let c = minimal("h.example");
+        let argv = list_installed_argv(&program(), &c);
+        assert_eq!(argv[0], "/usr/bin/portuale");
+        assert_eq!(argv[1], "mrg");
+        assert!(
+            argv.contains(&"--remote-list-installed".to_owned()),
+            "il flag c'è: {argv:?}"
+        );
+        assert_eq!(
+            argv.last().map(String::as_str),
+            Some("--remote-list-installed"),
+            "il flag chiude l'argv: {argv:?}"
+        );
+        assert!(
+            !argv.iter().any(|a| a == "--getbinpkgonly"),
+            "mai --getbinpkgonly qui: {argv:?}"
+        );
+    }
+
+    #[test]
+    fn list_installed_argv_has_no_atoms_and_no_pretend() {
+        let c = full();
+        let argv = list_installed_argv(&program(), &c);
+        let mut expected = program();
+        expected.extend(connection_args(&c));
+        expected.push("--remote-list-installed".to_owned());
+        assert_eq!(argv, expected, "solo programma + connessione + flag");
+        assert!(
+            !argv
+                .iter()
+                .any(|a| a == "--pretend" || a.starts_with("--pretend=")),
+            "nessun --pretend: {argv:?}"
+        );
     }
 }
