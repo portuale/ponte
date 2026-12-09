@@ -1963,3 +1963,23 @@ m76f39aa17f89acac = Cause
 # it: agent `{0}` non configurato
 m1e5f724d3fcba6be = agent `{ $a0 }` not configured
 
+# it: Commit
+m661045907dd942bc = Commit
+
+# it: Data (UTC)
+mbf9e4085bd91f0ac = Date (UTC)
+
+# it: Ledger di provenienza
+m2835b57ce1ea75c2 = Provenance ledger
+
+# it: Ledger non leggibile: {0}
+ma198196d67cc951f = Ledger unreadable: { $a0 }
+
+# it: Nessun ledger per questo client: non è ancora stato installato nulla.
+m0995431bc950d601 = No ledger for this client: nothing has been installed yet.
+
+# it: PKGDIR non configurato (PONTE_PKGDIR): il ledger non si legge.
+m79bfdda27a432854 = PKGDIR not configured (PONTE_PKGDIR): the ledger cannot be read.
+
+# it: Repository
+m2ad009915a807c75 = Repository

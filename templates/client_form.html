@@ -111,4 +111,11 @@
 <button class="btn primary" type="submit">{{ crate::i18n::t("Salva") }}</button>
 <a class="btn" href="/clients">{{ crate::i18n::t("Annulla") }}</a>
 </form>
+{% if !is_new %}
+<section class="card">
+<h2>{{ crate::i18n::t("Ledger di provenienza") }}</h2>
+{% if ledger_path != "" %}<p class="muted">{{ ledger_path }}</p>{% endif %}
+{% if ledger_notice != "" %}<p class="muted">{{ ledger_notice }}</p>{% else %}<table class="pkg"><thead><tr><th>{{ crate::i18n::t("Data (UTC)") }}</th><th>{{ crate::i18n::t("Repository") }}</th><th>{{ crate::i18n::t("Commit") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th></tr></thead><tbody>{% for row in ledger_rows %}<tr><td class="mono">{{ row.date }}</td><td>{{ row.repo }}</td><td class="mono">{{ row.commit }}</td><td class="mono">{{ row.cpv }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

@@ -20,6 +20,7 @@ use crate::{
     AppState,
     batches::{Batch, BatchStatus},
     clients::{Client, FieldError, Placement, StrictHostKey},
+    ledger::{LedgerRead, ledger_file, read_server_ledger},
 };
 
 /// Rotte delle pagine `/clients` e dei lotti multi-host (`/batches`).
@@ -92,6 +93,14 @@ async fn clients_page(State(state): State<AppState>) -> Html<String> {
     }))
 }
 
+/// Una riga del ledger già formattata per la tabella (`client_form.html`).
+struct LedgerRow {
+    date: String,
+    repo: String,
+    commit: String,
+    cpv: String,
+}
+
 #[derive(Template)]
 #[template(path = "client_form.html")]
 struct ClientFormTpl {
@@ -120,6 +129,9 @@ struct ClientFormTpl {
     max_clock_skew: String,
     require_ledger_match: bool,
     note: String,
+    ledger_path: String,
+    ledger_notice: String,
+    ledger_rows: Vec<LedgerRow>,
     name_error: String,
     agent_error: String,
     host_error: String,
@@ -169,6 +181,9 @@ impl ClientFormTpl {
             max_clock_skew: String::new(),
             require_ledger_match: false,
             note: String::new(),
+            ledger_path: String::new(),
+            ledger_notice: String::new(),
+            ledger_rows: Vec::new(),
             name_error: String::new(),
             agent_error: String::new(),
             host_error: String::new(),
@@ -335,6 +350,53 @@ impl ClientFormTpl {
                         self.form_error = msg;
                     }
                 }
+            }
+        }
+    }
+
+    /// Sezione di sola lettura del ledger lato server (P57): solo la
+    /// pagina di modifica la mostra, il modulo nuovo resta senza.
+    fn fill_ledger(&mut self, state: &AppState, host: &str) {
+        let pkgdir = state.config.pkgdir.as_deref();
+        match read_server_ledger(pkgdir, host) {
+            LedgerRead::NotConfigured => {
+                self.ledger_path = String::new();
+                self.ledger_notice = crate::i18n::t(
+                    "PKGDIR non configurato (PONTE_PKGDIR): il ledger non si legge.",
+                );
+                self.ledger_rows = Vec::new();
+            }
+            LedgerRead::Missing => {
+                self.ledger_path = pkgdir
+                    .map(|dir| ledger_file(dir, host).display().to_string())
+                    .unwrap_or_default();
+                self.ledger_notice = crate::i18n::t(
+                    "Nessun ledger per questo client: non è ancora stato installato nulla.",
+                );
+                self.ledger_rows = Vec::new();
+            }
+            LedgerRead::Unreadable(e) => {
+                self.ledger_path = pkgdir
+                    .map(|dir| ledger_file(dir, host).display().to_string())
+                    .unwrap_or_default();
+                self.ledger_notice = crate::i18n::tf("Ledger non leggibile: {0}", &[&e]);
+                self.ledger_rows = Vec::new();
+            }
+            LedgerRead::Lines(lines) => {
+                self.ledger_path = pkgdir
+                    .map(|dir| ledger_file(dir, host).display().to_string())
+                    .unwrap_or_default();
+                self.ledger_notice = String::new();
+                self.ledger_rows = lines
+                    .into_iter()
+                    .rev()
+                    .map(|l| LedgerRow {
+                        date: crate::pages_ops::fmt_ts(l.ts),
+                        repo: l.repo,
+                        commit: l.commit,
+                        cpv: l.cpv,
+                    })
+                    .collect();
             }
         }
     }
@@ -545,13 +607,10 @@ async fn client_edit_page(State(state): State<AppState>, Path(name): Path<String
             .into_response();
     };
     let action = format!("/clients/{name}");
-    Html(render_html(ClientFormTpl::from_client(
-        &client,
-        &action,
-        crate::i18n::t("Modifica client"),
-        false,
-    )))
-    .into_response()
+    let mut view =
+        ClientFormTpl::from_client(&client, &action, crate::i18n::t("Modifica client"), false);
+    view.fill_ledger(&state, &client.host);
+    Html(render_html(view)).into_response()
 }
 
 /// `POST /clients/{name}`: aggiorna e va all'elenco; input invalido rende
@@ -582,6 +641,7 @@ async fn client_update(
                 false,
             );
             view.apply_errors(&errs);
+            view.fill_ledger(&state, &existing.host);
             (StatusCode::OK, Html(render_html(view))).into_response()
         }
         Ok(()) => match state.clients.update(&name, client) {
@@ -594,6 +654,7 @@ async fn client_update(
                     false,
                 );
                 view.apply_errors(&errs);
+                view.fill_ledger(&state, &existing.host);
                 (StatusCode::OK, Html(render_html(view))).into_response()
             }
             Err(crate::clients::StoreError::Duplicate) => {
@@ -607,6 +668,7 @@ async fn client_update(
                     field: "name",
                     message: crate::i18n::t("nome già registrato: scegline un altro"),
                 }]);
+                view.fill_ledger(&state, &existing.host);
                 (StatusCode::OK, Html(render_html(view))).into_response()
             }
             Err(crate::clients::StoreError::NotFound) => (
