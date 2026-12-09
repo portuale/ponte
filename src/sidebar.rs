@@ -79,6 +79,9 @@ struct SidebarStatusTpl {
     eix_ok: bool,
     eix_text: String,
     sync_text: String,
+    has_clients: bool,
+    to_check_text: String,
+    to_check_muted: bool,
 }
 
 fn now_secs() -> u64 {
@@ -143,6 +146,18 @@ pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Ht
     };
     let eix = mtime_secs(&state.config.eix_cache());
     let sync = sync_secs(&state.config.sync_timestamp());
+    let max_age = crate::client_check::max_age_secs(
+        std::env::var("PONTE_CLIENT_CHECK_MAX_AGE").ok().as_deref(),
+    );
+    let clients = state.clients.list();
+    let has_clients = !clients.is_empty();
+    let to_check = clients
+        .iter()
+        .filter(|c| {
+            crate::client_check::state(c, now, max_age) != crate::client_check::CheckState::Ok
+        })
+        .count();
+    let to_check_text = crate::i18n::tf("Client da verificare: {0}", &[&to_check]);
     Html(render_html(SidebarStatusTpl {
         agent_ok,
         agent_text,
@@ -162,6 +177,9 @@ pub(crate) async fn fragment_sidebar_status(State(state): State<AppState>) -> Ht
                 )
             },
         ),
+        has_clients,
+        to_check_text,
+        to_check_muted: to_check == 0,
     }))
 }
 

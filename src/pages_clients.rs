@@ -46,16 +46,81 @@ struct ClientRow {
     host: String,
     user: String,
     agent: String,
-    check: String,
+    check_label: String,
+    check_cls: &'static str,
+    check_title: String,
+    check_date: String,
+    check_reason: String,
     note: String,
 }
 
-/// Testo dell'ultima verifica, o «mai verificato».
-fn check_text(c: &Client) -> String {
-    match &c.last_check {
-        None => crate::i18n::t("mai verificato"),
-        Some(last) if last.ok => crate::i18n::t("verificato"),
-        Some(_) => crate::i18n::t("verifica fallita"),
+/// Secondi correnti (stesso orologio del resto delle pagine).
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Scadenza della verifica da `PONTE_CLIENT_CHECK_MAX_AGE`.
+fn check_max_age() -> u64 {
+    crate::client_check::max_age_secs(std::env::var("PONTE_CLIENT_CHECK_MAX_AGE").ok().as_deref())
+}
+
+/// Etichetta, classe del badge, titolo, data e motivo per la tabella
+/// `/clients` dallo stato di [`crate::client_check::state`].
+fn check_view(
+    c: &Client,
+    now: u64,
+    max_age: u64,
+) -> (String, &'static str, String, String, String) {
+    match crate::client_check::state(c, now, max_age) {
+        crate::client_check::CheckState::Never => (
+            crate::i18n::t("mai verificato"),
+            "badge d",
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
+        crate::client_check::CheckState::Ok => {
+            let date = c
+                .last_check
+                .as_ref()
+                .map_or_else(String::new, |l| crate::pages_ops::fmt_ts(l.at));
+            (
+                crate::i18n::t("verificato"),
+                "badge b-ok",
+                String::new(),
+                date,
+                String::new(),
+            )
+        }
+        crate::client_check::CheckState::Stale => {
+            let date = c
+                .last_check
+                .as_ref()
+                .map_or_else(String::new, |l| crate::pages_ops::fmt_ts(l.at));
+            (
+                crate::i18n::t("verifica scaduta"),
+                "badge b-upd",
+                String::new(),
+                date,
+                String::new(),
+            )
+        }
+        crate::client_check::CheckState::Failed => {
+            let reason = c
+                .last_check
+                .as_ref()
+                .and_then(|l| l.reason.clone())
+                .unwrap_or_default();
+            (
+                crate::i18n::t("verifica fallita"),
+                "badge k-ma",
+                reason.clone(),
+                String::new(),
+                reason,
+            )
+        }
     }
 }
 
@@ -70,17 +135,27 @@ struct ClientsTpl {
 }
 
 fn client_rows(state: &AppState) -> Vec<ClientRow> {
+    let now = now_secs();
+    let max_age = check_max_age();
     state
         .clients
         .list()
         .into_iter()
-        .map(|c| ClientRow {
-            name: c.name.clone(),
-            host: c.host.clone(),
-            user: c.user.clone().unwrap_or_else(|| "—".to_owned()),
-            agent: c.agent.clone(),
-            check: check_text(&c),
-            note: c.note.clone().unwrap_or_default(),
+        .map(|c| {
+            let (check_label, check_cls, check_title, check_date, check_reason) =
+                check_view(&c, now, max_age);
+            ClientRow {
+                name: c.name.clone(),
+                host: c.host.clone(),
+                user: c.user.clone().unwrap_or_else(|| "—".to_owned()),
+                agent: c.agent.clone(),
+                check_label,
+                check_cls,
+                check_title,
+                check_date,
+                check_reason,
+                note: c.note.clone().unwrap_or_default(),
+            }
         })
         .collect()
 }
@@ -134,6 +209,13 @@ struct ClientFormTpl {
     ledger_path: String,
     ledger_notice: String,
     ledger_rows: Vec<LedgerRow>,
+    /// Badge dello stato di verifica nella pagina di modifica.
+    has_check: bool,
+    check_label: String,
+    check_cls: &'static str,
+    check_title: String,
+    check_date: String,
+    check_reason: String,
     name_error: String,
     agent_error: String,
     host_error: String,
@@ -186,6 +268,12 @@ impl ClientFormTpl {
             ledger_path: String::new(),
             ledger_notice: String::new(),
             ledger_rows: Vec::new(),
+            has_check: false,
+            check_label: String::new(),
+            check_cls: "badge d",
+            check_title: String::new(),
+            check_date: String::new(),
+            check_reason: String::new(),
             name_error: String::new(),
             agent_error: String::new(),
             host_error: String::new(),
@@ -269,7 +357,19 @@ impl ClientFormTpl {
         form.max_clock_skew = c.max_clock_skew.map(|v| v.to_string()).unwrap_or_default();
         form.require_ledger_match = c.require_ledger_match;
         form.note = c.note.clone().unwrap_or_default();
+        form.fill_check(c);
         form
+    }
+
+    /// Badge di stato per la pagina di modifica (`!is_new`).
+    fn fill_check(&mut self, c: &Client) {
+        let (label, cls, title, date, reason) = check_view(c, now_secs(), check_max_age());
+        self.has_check = true;
+        self.check_label = label;
+        self.check_cls = cls;
+        self.check_title = title;
+        self.check_date = date;
+        self.check_reason = reason;
     }
 
     /// Modulo riempito dai valori inviati (errori di validazione: si
@@ -644,6 +744,7 @@ async fn client_update(
                 false,
             );
             view.apply_errors(&errs);
+            view.fill_check(&existing);
             view.fill_ledger(&state, &existing.host);
             (StatusCode::OK, Html(render_html(view))).into_response()
         }
@@ -657,6 +758,7 @@ async fn client_update(
                     false,
                 );
                 view.apply_errors(&errs);
+                view.fill_check(&existing);
                 view.fill_ledger(&state, &existing.host);
                 (StatusCode::OK, Html(render_html(view))).into_response()
             }
@@ -671,6 +773,7 @@ async fn client_update(
                     field: "name",
                     message: crate::i18n::t("nome già registrato: scegline un altro"),
                 }]);
+                view.fill_check(&existing);
                 view.fill_ledger(&state, &existing.host);
                 (StatusCode::OK, Html(render_html(view))).into_response()
             }

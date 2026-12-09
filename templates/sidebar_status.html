@@ -1,3 +1,4 @@
 {% if multi %}{% for a in agents %}<div class="status-line"><span class="dot{% if !a.ok %} dot-off{% endif %}" aria-hidden="true"></span><span>{{ a.name }}: {{ a.text }}</span></div>{% endfor %}{% else %}<div class="status-line"><span class="dot{% if !agent_ok %} dot-off{% endif %}" aria-hidden="true"></span><span>{{ agent_text }}</span></div>{% endif %}
 <span{% if !eix_ok %} class="warn"{% endif %}>{{ eix_text }}</span>
 <span>{{ sync_text }}</span>
+{% if has_clients %}<a href="/clients"{% if to_check_muted %} class="muted"{% endif %}>{{ to_check_text }}</a>{% endif %}

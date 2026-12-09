@@ -1992,3 +1992,9 @@ mf9f20f88714691a9 = unknown check result
 
 # it: Verifica
 mca64d7fafdade39c = Check
+
+# it: Client da verificare: {0}
+m8a8d794cc388be01 = Clients to check: { $a0 }
+
+# it: verifica scaduta
+me67db40b5ea4e815 = check expired

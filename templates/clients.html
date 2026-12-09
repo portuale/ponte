@@ -22,7 +22,7 @@
 <td class="mono">{{ c.host }}</td>
 <td class="mono">{{ c.user }}</td>
 <td>{{ c.agent }}</td>
-<td class="muted">{{ c.check }}</td>
+<td><span class="{{ c.check_cls }}"{% if c.check_title != "" %} title="{{ c.check_title }}"{% endif %}>{{ c.check_label }}</span>{% if c.check_date != "" %} <span class="muted">{{ c.check_date }}</span>{% endif %}{% if c.check_reason != "" %} <span>{{ c.check_reason }}</span>{% endif %}</td>
 <td>{{ c.note }}</td>
 <td class="ops-right"><a class="btn" href="/clients/{{ c.name }}">{{ crate::i18n::t("Modifica") }}</a>
 <form method="post" action="/clients/{{ c.name }}/check" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Verifica") }}</button></form>
