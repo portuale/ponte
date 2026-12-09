@@ -238,6 +238,7 @@ La frequenza la decide il browser: scheda visibile e in coda 10–15 fps; scroll
 - API `/api/v1/clients` e pagine `/clients`, `/clients/new`, `/clients/{name}` (modulo a gruppi Connessione / Posizionamento / Avanzate); nessun comando parte da qui, la verifica preflight è P53.
 - Lotti multi-host (P55): la scelta multipla in `/clients` crea un lotto con un job per host, tutti subito in coda (`batch_id` nei job, `batches/<id>.json` scritto in modo atomico); ogni job ha il proprio argv perché ogni client ha il proprio `etc-portage`, e l'agent esegue un job alla volta, quindi i lotti vanno in sequenza (il parallelismo è P60).
 - «Ferma il lotto al primo errore» (spento di default) annulla i job ancora in coda; `/batches/{id}` ha una riga per host con stato e link al job; dopo un riavvio i job non sono più in memoria e il lotto risulta «interrotto», in attesa di «Riprendi gli host rimasti» (proposta di S12, da confermare).
+- Diagnosi degli errori remoti (P58): `src/remote_diag.rs` riconosce nel log le otto cause note (rc 255, host-key cambiata, orologio, ROOT non scrivibile, architettura, directory del binario, ledger, unità fallita) e la pagina del job e quella del lotto mostrano causa e rimedio sopra il log; solo testo, gli eventi `remote_*` aspettano portuale #1027.
 
 ## 7. Struttura del codice
 

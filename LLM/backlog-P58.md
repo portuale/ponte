@@ -1,6 +1,8 @@
 # P58 — Diagnosi leggibile degli errori remoti
 
-Status: OPEN.
+Status: DONE.
+
+Solo testo; il passaggio agli eventi `remote_*` resta con portuale #1027.
 
 Prima versione sul testo (`portuale-remote: <stage> <rc>`, `>>> Remote summary`), poi passaggio agli eventi `remote_*` di portuale #1027 senza cambiare i messaggi.
 
