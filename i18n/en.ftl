@@ -1983,3 +1983,9 @@ m79bfdda27a432854 = PKGDIR not configured (PONTE_PKGDIR): the ledger cannot be r
 
 # it: Repository
 m2ad009915a807c75 = Repository
+
+# it: client irraggiungibile
+m286e68ae12d8cff8 = client unreachable
+
+# it: esito della verifica sconosciuto
+mf9f20f88714691a9 = unknown check result

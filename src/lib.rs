@@ -10,6 +10,7 @@ pub mod batches;
 pub mod cache;
 pub mod catalog;
 pub mod cli;
+pub mod client_check;
 pub mod clients;
 pub mod config;
 pub mod depgraph;
