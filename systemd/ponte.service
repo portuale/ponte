@@ -13,6 +13,10 @@ Environment=PONTE_LISTEN=127.0.0.1:8080
 Environment=PONTE_PORTUALE_BIN=/usr/lib/portuale/portuale
 Environment=PONTE_MAX_JOBS=1
 Environment=PONTE_JOB_DIR=/run/ponte/jobs
+# Secondo agent (P60): decommenta e adatta. Con TLS al posto di SOCKET servono
+# ADDR, CA, CERT e KEY (più SERVER_NAME se diverso dall'host di ADDR).
+#Environment=PONTE_AGENTS=gruppo-est
+#Environment=PONTE_AGENT_GRUPPO_EST_SOCKET=/run/portuale/agent-gruppo-est.sock
 RuntimeDirectory=ponte/jobs
 RuntimeDirectoryMode=0700
 StateDirectory=ponte

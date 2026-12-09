@@ -76,6 +76,40 @@ export PONTE_AGENT_SERVER_NAME=agent.example   # solo se diverso dall'host di AD
 
 `PONTE_AGENT_SOCKET` e `PONTE_AGENT_ADDR` sono alternative: impostarle entrambe è un errore di configurazione.
 
+## Più agent
+
+Una installazione può parlare con più agent, uno per gruppo di host: l'agent esegue un job alla volta, quindi il parallelo si ottiene con più agent e non con più job sullo stesso.
+
+La serie `PONTE_AGENT_*` descritta sopra resta l'agent di nome `default`. Altri agent si elencano in `PONTE_AGENTS` (separati da virgola) e ognuno legge la propria serie `PONTE_AGENT_<NOME>_*`, con il nome in maiuscolo e `-` diventato `_`:
+
+| Variabile | Significato |
+|---|---|
+| `PONTE_AGENTS` | nomi degli agent oltre a `default`, es. `gruppo-est,gruppo-ovest` |
+| `PONTE_AGENT_<NOME>_SOCKET` | socket Unix dell'agent |
+| `PONTE_AGENT_<NOME>_ADDR` | `host:porta` del listener TLS dell'agent |
+| `PONTE_AGENT_<NOME>_CA` | CA che firma il certificato server dell'agent |
+| `PONTE_AGENT_<NOME>_CERT` | certificato client che ponte presenta a quell'agent |
+| `PONTE_AGENT_<NOME>_KEY` | chiave privata del certificato client |
+| `PONTE_AGENT_<NOME>_SERVER_NAME` | nome da verificare nel certificato server (default: host di `ADDR`) |
+
+I nomi ammessi sono `[a-z0-9_-]+`; `default` è riservato alla serie `PONTE_AGENT_*`. Ogni nome elencato deve avere `SOCKET` oppure `ADDR` (con `ADDR` servono anche `CA`, `CERT` e `KEY`). Gli errori di **lista** — nome riservato, non valido o duplicato, oppure nome senza endpoint — sono un errore di configurazione: ponte lo scrive su stderr e resta con il solo agent `default` (niente panic). Un errore di **trasporto** di un singolo agent — `SOCKET` e `ADDR` insieme, oppure `ADDR` senza `CA`/`CERT`/`KEY` — invece non coinvolge gli altri: quel link resta `Down` e la sidebar ne mostra il motivo (`portuale-agent non raggiungibile: …`), e i job a lui diretti falliscono invece di girare in locale. Le variabili con valore vuoto valgono come non impostate.
+
+Ogni agent ha il proprio certificato: un certificato client per agent permette di revocare o distinguere un agent senza toccare gli altri, mentre la CA può essere la stessa per tutti o una per gruppo. I file si generano come sopra, con un `CN` diverso (es. `ponte-gruppo-est`).
+
+Esempio: agent `default` su socket più `gruppo-est` in TLS.
+
+```sh
+export PONTE_AGENT_SOCKET=/run/portuale/agent.sock
+
+export PONTE_AGENTS=gruppo-est
+export PONTE_AGENT_GRUPPO_EST_ADDR=gruppo-est.example.lan:7443
+export PONTE_AGENT_GRUPPO_EST_CA=/etc/ponte/gruppo-est/ca.pem
+export PONTE_AGENT_GRUPPO_EST_CERT=/etc/ponte/gruppo-est/cli.pem
+export PONTE_AGENT_GRUPPO_EST_KEY=/etc/ponte/gruppo-est/cli.key
+```
+
+Nel registro dei client (P52) il campo `agent` sceglie su quale agent gira il lavoro di quel client; senza campo vale `default`. I job diretti ad agent diversi girano in parallelo, quelli dello stesso agent in sequenza.
+
 ## Errori frequenti
 
 | Sintomo | Causa |
