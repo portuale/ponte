@@ -31,6 +31,9 @@ a{color:#1d4ed8}a:hover{color:#1e3a8a}
 .tile span{font-size:13px;color:#565d6b}
 .useadd{color:#166534}
 .usedel{color:#a11d1d}
+.tog-hl{border:1px solid #f3c98b;background:#fff8ec;border-radius:8px;padding:0 10px}
+.badge-warn{background:#fff4e5;color:#9a4a07;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:600}
+.fake{border:1px dashed #f3c98b;background:#fffaf2}
 </style>
 </helmet>
 <div style="display: flex; flex-wrap: wrap; min-height: 960px; font-family: Inter, system-ui, sans-serif; color: #1c1c1e; background: #f4f4f6">
@@ -65,13 +68,30 @@ a{color:#1d4ed8}a:hover{color:#1e3a8a}
         <div class="tile"><b>5</b><span>da binario</span></div>
       </div>
 
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fff; border: 1px solid #e3e4e8; border-radius: 10px; padding: 10px 14px">
+        <label for="dest" style="font-size: 14px; font-weight: 600">Destinazione</label>
+        <sc-if value="{{ isLocal }}" hint-placeholder-val="{{ true }}">
+          <select id="dest" style="min-height: 40px; border: 1px solid #d4d6dc; border-radius: 8px; padding: 0 10px; font: inherit; background: #fff">
+            <option selected>questo host</option>
+            <option>client-01.example.lan</option>
+          </select>
+        </sc-if>
+        <sc-if value="{{ isRemote }}" hint-placeholder-val="{{ false }}">
+          <select id="dest" style="min-height: 40px; border: 1px solid #d4d6dc; border-radius: 8px; padding: 0 10px; font: inherit; background: #fff">
+            <option>questo host</option>
+            <option selected>client-01.example.lan</option>
+          </select>
+        </sc-if>
+        <span style="font-size: 13px; color: #565d6b">Su un client: solo pacchetti binari, nessuna compilazione; i job restano in coda uno alla volta.</span>
+      </div>
+
       <fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center">
         <legend style="font-size: 12px; color: #565d6b; padding: 0; margin-bottom: 4px">Opzioni</legend>
         <label class="tog"><input type="checkbox" checked=""> --deep</label>
         <label class="tog"><input type="checkbox" checked=""> --newuse</label>
         <label class="tog"><input type="checkbox"> --with-bdeps</label>
         <label class="tog"><input type="checkbox" checked=""> usa pacchetti binari</label>
-        <label class="tog"><input type="checkbox"> --keep-going</label>
+        <label class="{{ keepCls }}"><input type="checkbox"> --keep-going<sc-if value="{{ isRemote }}" hint-placeholder-val="{{ false }}"> <span class="badge-warn">in evidenza</span></sc-if></label>
         <div style="flex: 1 1 280px; display: flex; align-items: center; gap: 8px; min-width: 0">
           <label for="extra" style="font-size: 14px; white-space: nowrap">Argomenti extra</label>
           <input id="extra" class="mono" placeholder="es. --exclude dev-lang/rust --jobs 4" style="flex: 1; min-width: 0; min-height: 40px; border: 1px solid #d4d6dc; border-radius: 8px; padding: 0 12px; font-size: 13px; background: #fff">
@@ -79,6 +99,7 @@ a{color:#1d4ed8}a:hover{color:#1e3a8a}
         <button class="btn" type="button">Ricalcola</button>
       </fieldset>
 
+      <sc-if value="{{ isLocal }}" hint-placeholder-val="{{ true }}">
       <section aria-label="Piano di aggiornamento" style="background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; overflow-x: auto">
         <table class="tbl">
           <thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th><th><span style="position: absolute; left: -9999px">Escludi</span></th></tr></thead>
@@ -99,12 +120,35 @@ a{color:#1d4ed8}a:hover{color:#1e3a8a}
         </table>
       </section>
       <p style="margin: 0; font-size: 13px; color: #565d6b">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. «Escludi» aggiunge --exclude e ricalcola il piano; gli esclusi restano elencati sopra la tabella con «Riammetti».</p>
+      </sc-if>
+
+      <sc-if value="{{ isRemote }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div role="note" style="font-size: 13px; color: #565d6b">solo pacchetti binari, nessuna compilazione sul client</div>
+        <section data-fake-preview="portuale-1021" aria-label="Anteprima finta" class="fake" style="border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+          <p style="margin: 0; font-size: 14px; color: #7a3a05"><strong>Anteprima non ancora disponibile (portuale #1021):</strong> questo è un esempio, non il piano di <span class="mono">client-01.example.lan</span></p>
+          <table class="tbl">
+            <thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>Perché</th></tr></thead>
+            <tbody>
+              <tr><td style="color: #565d6b; font-size: 13px">1</td><td><span class="o o-U" title="aggiornamento">U</span></td><td class="mono">example-cat/example-pkg-a</td><td class="mono" style="font-size: 13px; color: #565d6b">1.0</td><td class="mono" style="font-size: 13px">1.1</td><td style="font-size: 13px; color: #3f4552">—</td></tr>
+              <tr><td style="color: #565d6b; font-size: 13px">2</td><td><span class="o o-U" title="aggiornamento">U</span></td><td class="mono">example-cat/example-pkg-b</td><td class="mono" style="font-size: 13px; color: #565d6b">2.3</td><td class="mono" style="font-size: 13px">2.4</td><td style="font-size: 13px; color: #3f4552">—</td></tr>
+              <tr><td style="color: #565d6b; font-size: 13px">3</td><td><span class="o o-N" title="nuovo">N</span></td><td class="mono">example-cat/example-pkg-c</td><td class="mono" style="font-size: 13px; color: #565d6b">—</td><td class="mono" style="font-size: 13px">0.9</td><td style="font-size: 13px; color: #3f4552">—</td></tr>
+            </tbody>
+          </table>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <label for="packages" style="font-size: 14px; white-space: nowrap">pacchetti</label>
+            <input id="packages" class="mono" placeholder="@world" value="" style="flex: 1 1 200px; min-width: 0; min-height: 40px; border: 1px solid #d4d6dc; border-radius: 8px; padding: 0 12px; font-size: 13px; background: #fff">
+            <button class="btn primary" type="button">Aggiorna client</button>
+          </div>
+        </section>
+      </div>
+      </sc-if>
     </div>
     <dc-import name="QueueDock" hint-size="100%,64px"></dc-import>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+<script type="text/x-dc" data-dc-script data-props='{"destinazione":{"editor":"enum","options":["questo host","client-01.example.lan"],"default":"questo host"},"$preview":{"width":1440,"height":960}}'>
 class Component extends DCLogic {
   renderVals() {
     const T = { U: 'aggiornamento', N: 'nuovo', NS: 'nuovo slot', R: 'ricompilazione', D: 'downgrade' };
@@ -125,7 +169,13 @@ class Component extends DCLogic {
     const rows = data.map(([o, cp, from, to, add, del, why], i) => ({
       n: i + 1, o, ocls: 'o o-' + o, otitle: T[o], cp, from, to, add, del, why
     }));
-    return { rows };
+    const isRemote = (this.props.destinazione ?? 'questo host') !== 'questo host';
+    return {
+      rows,
+      isLocal: !isRemote,
+      isRemote,
+      keepCls: isRemote ? 'tog tog-hl' : 'tog'
+    };
   }
 }
 </script>

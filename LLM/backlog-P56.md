@@ -10,3 +10,6 @@ Decisione del proprietario 2026-12-08: niente anteprima del solo server, una pag
 
 ## Nota @world (S20, domanda aperta non bloccante)
 - L'avvio da `/updates?dest=<client>` usa il campo «pacchetti» (vuoto di default, `@world` solo come suggerimento) e crea il lotto via `install_argv`: la forma `@world` come atomo di `mrg --getbinpkgonly` **va verificata con portuale** (oggi `install_argv` accetta solo atomi `categoria/pacchetto`; un `@set` come `@world` torna 422 in italiano, il campo vuoto torna «indica i pacchetti o `@world`»). Non si è deciso qui l'argv di aggiornamento remoto (`--update --deep --newuse @world`?): quando portuale chiarisce, si adegua il costruttore senza riaprire questa voce.
+
+## S21 (2026-12-09)
+- fatto (commit 05ddd3550460d1f8edde852b2a699ab6fd2da76d3693b33908cb6f9065649eae, S20): destinazione e pagina finta; resta la fonte vera quando portuale #1021 chiude (nuova voce).
