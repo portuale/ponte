@@ -1,0 +1,2 @@
+# origine: crates/portuale/src/remote/client_binary.rs:268 («mrg: no writable client directory …»)
+mrg: no writable client directory for the portuale binary (/opt/bin and /usr/local/bin are missing, unwritable, or world-writable without the sticky bit): pass --remote-portuale-dir=<abs dir> pointing at a directory the client login can write, or run as a root login

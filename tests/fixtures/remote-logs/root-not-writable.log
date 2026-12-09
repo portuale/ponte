@@ -1,0 +1,3 @@
+# origine: crates/portuale/src/remote/preflight.rs:188 («client target ROOT is not writable»)
+mrg:   root-writable: fail client target ROOT is not writable
+>>> Remote preflight remoto: fail

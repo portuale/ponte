@@ -1,0 +1,3 @@
+# origine: crates/portuale/src/remote/preflight.rs:296 (riga «client/server clocks differ …»)
+mrg:   clock-skew: fail client/server clocks differ by 412s (limit 300s)
+>>> Remote preflight remoto: fail

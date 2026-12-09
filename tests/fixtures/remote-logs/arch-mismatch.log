@@ -1,0 +1,2 @@
+# origine: crates/portuale/src/remote/client_binary.rs:215 («client architecture is …»)
+mrg: client architecture is "armv7l" but the shipped binary (--remote-portuale-binary /usr/bin/portuale) is built for x86_64: build the client architecture and pass it with --remote-portuale-binary

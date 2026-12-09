@@ -28,6 +28,7 @@ pub mod profile;
 pub mod profile_chain;
 pub mod progress;
 pub mod remote;
+pub mod remote_diag;
 pub mod sidebar;
 pub mod templates;
 pub mod terminal;

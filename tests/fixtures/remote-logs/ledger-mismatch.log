@@ -1,0 +1,4 @@
+# origine: crates/portuale/src/remote/ledger.rs:165 («mrg: --remote-require-ledger-match: … disagrees …»)
+mrg: --remote-require-ledger-match: the client ledger provenance disagrees with the server record for remoto:
+mrg:   client: (no ledger)
+mrg:   server: 9f2c4a1e gentoo sys-libs/zlib-1.3.1

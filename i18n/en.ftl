@@ -1909,3 +1909,51 @@ m2247a6baf001e3b1 = set { $a0 } is not yet supported for clients: enter category
 
 # it: atomo non valido: {0}
 mba35b2ffd6c4b347 = invalid atom: { $a0 }
+# it: Il client non risponde: la connessione SSH si è interrotta.
+m7e5cb400dc38b73c = The client is not responding: the SSH connection broke.
+
+# it: Controlla che il client sia acceso e raggiungibile in rete, poi riprova.
+m8b930e812b7b4c14 = Check that the client is up and reachable on the network, then try again.
+
+# it: La chiave SSH del client è cambiata e non corrisponde più a quella registrata.
+mec3d35deff898e69 = The client SSH key changed and no longer matches the recorded one.
+
+# it: Controlla che il client sia quello giusto, aggiorna la chiave nota e riprova.
+meb2c8c7bb002cc0a = Check that this is the right client, update the known key and try again.
+
+# it: Gli orologi del server e del client sono troppo distanti tra loro.
+m32532ad4c48ea161 = The server and client clocks are too far apart.
+
+# it: Sincronizza l'orologio del client e riprova.
+m054831a112c1eb4c = Sync the client clock and try again.
+
+# it: La directory di destinazione sul client non è scrivibile.
+m990cbd1ff9a5eb4c = The target directory on the client is not writable.
+
+# it: Accedi con un utente che può scriverci oppure cambia destinazione, poi riprova.
+mfaf7fc05c1736d7c = Log in as a user who can write there, or change the target, then try again.
+
+# it: Il binario portuale non gira sull'architettura del client.
+ma2315310de9dc521 = The portuale binary does not run on the client's architecture.
+
+# it: Prepara un binario per l'architettura del client, passalo con l'apposita opzione e riprova.
+m72b2fdbfe525c8f0 = Build a binary for the client's architecture, pass it with the dedicated option and try again.
+
+# it: Sul client non c'è una directory scrivibile per il binario portuale.
+m18ef386315bdda05 = There is no writable directory for the portuale binary on the client.
+
+# it: Indica una directory che il tuo utente può scrivere, oppure accedi come root, e riprova.
+m0a77835166ca1c87 = Point to a directory your user can write to, or log in as root, and try again.
+
+# it: Il registro del client non coincide con quello registrato sul server.
+mc3272da381432d75 = The client ledger does not match the server record.
+
+# it: Controlla che nessun altro stia aggiornando lo stesso client, poi riprova.
+me5fe3ae2652d5817 = Check that nobody else is updating the same client, then try again.
+
+# it: L'installazione di un pacchetto sul client è fallita.
+m8b9ec44e326bfe35 = Installing a package on the client failed.
+
+# it: Leggi il log qui sotto, correggi l'errore e riprova.
+mabe4de4cf37594ee = Read the log below, fix the error and try again.
+

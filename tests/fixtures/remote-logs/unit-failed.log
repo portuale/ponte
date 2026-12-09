@@ -1,0 +1,5 @@
+# origine: crates/portuale/src/remote/stages.rs:23 («mrg: client merge failed (exit …)»)
+mrg: client merge failed (exit 1):
+mrg:   MERGE_FAIL=postinst sys-libs/zlib-1.3.1
+!!! Remote sys-libs/zlib-1.3.1: failed: mrg: client merge failed (exit 1):
+>>> Remote summary: 4 merged, 1 failed, 0 skipped

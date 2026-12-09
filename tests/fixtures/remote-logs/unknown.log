@@ -1,0 +1,4 @@
+# origine: righe di successo, nessuna riga di errore (plan.rs:393, binpkg_flow.rs:570)
+>>> Remote preflight remoto: ok
+>>> Remote merged sys-libs/zlib-1.3.1
+>>> Remote summary: 1 merged, 0 failed, 0 skipped
