@@ -314,6 +314,8 @@ struct UpdatesPage {
     notice: String,
     /// `content` of the no-JS `<meta http-equiv="refresh">`, or empty.
     refresh: String,
+    /// Remote destination (`?dest=<client>`): fake preview, no resolver.
+    dest: Option<String>,
 }
 
 #[derive(Template)]
@@ -514,12 +516,33 @@ async fn render_updates(
     notice: String,
     force: bool,
     page_params: Option<&HashMap<String, String>>,
+    dest: Option<String>,
 ) -> String {
     let (opts, arg_error) = match opts {
         Ok(o) => (o, None),
         Err((e, o)) => (o, Some(ArgErrView::from(&e))),
     };
     let plan_cmd = format!("portuale {}", plan_tail(&opts).join(" "));
+    // A remote destination shows the fake preview: the resolver never runs.
+    if dest.is_some() {
+        let news = news_count(state).await;
+        return render_html(UpdatesPage {
+            title: crate::i18n::t("Aggiornamenti"),
+            active: "updates",
+            opts: OptsView::from(&opts),
+            arg_error,
+            plan_cmd,
+            plan: PlanView {
+                exclude: opts.exclude.clone(),
+                ..plan_view_error(String::new(), false)
+            },
+            news_known: news.is_some(),
+            news_count: news.unwrap_or(0),
+            notice,
+            refresh: String::new(),
+            dest,
+        });
+    }
     let (plan, news) = if arg_error.is_none() {
         tokio::join!(plan_view(state, &opts, force, false), news_count(state))
     } else {
@@ -551,6 +574,7 @@ async fn render_updates(
         news_count: news.unwrap_or(0),
         notice,
         refresh,
+        dest,
     })
 }
 
@@ -617,7 +641,19 @@ fn opts_from_map(map: &HashMap<String, String>) -> Result<UpdateOpts, OptsError>
 async fn exclude_rejected(state: &AppState, msg: String) -> Response {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
-        Html(render_updates(state, Ok(UpdateOpts::default()), msg, false, None).await),
+        Html(render_updates(state, Ok(UpdateOpts::default()), msg, false, None, None).await),
+    )
+        .into_response()
+}
+
+/// 404 page for an unknown remote destination.
+fn unknown_dest(name: &str) -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Html(format!(
+            "<p>{}</p>",
+            crate::ansi::escape_html(&crate::i18n::tf("client sconosciuto: {0}", &[&name]))
+        )),
     )
         .into_response()
 }
@@ -626,6 +662,64 @@ async fn updates_page(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
+    if let Some(dest) = params
+        .get("dest")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    {
+        if state.clients.get(&dest).is_none() {
+            return unknown_dest(&dest);
+        }
+        let no_marker = !params.contains_key("opts");
+        let mut opts = match opts_from_map(&params) {
+            Ok(o) => Ok(o),
+            Err(OptsError::Arg(b)) => Err(*b),
+            Err(OptsError::Exclude(msg)) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Html(
+                        render_updates(
+                            &state,
+                            Ok(UpdateOpts::default()),
+                            msg,
+                            false,
+                            None,
+                            Some(dest),
+                        )
+                        .await,
+                    ),
+                )
+                    .into_response();
+            }
+        };
+        // `--keep-going` acceso di default sulla pagina di un client.
+        if no_marker && !params.contains_key("keep_going") {
+            match &mut opts {
+                Ok(o) => o.keep_going = true,
+                Err((_, o)) => o.keep_going = true,
+            }
+        }
+        let status = if opts.is_err() {
+            StatusCode::UNPROCESSABLE_ENTITY
+        } else {
+            StatusCode::OK
+        };
+        return (
+            status,
+            Html(
+                render_updates(
+                    &state,
+                    opts,
+                    String::new(),
+                    false,
+                    Some(&params),
+                    Some(dest),
+                )
+                .await,
+            ),
+        )
+            .into_response();
+    }
     let opts = match opts_from_map(&params) {
         Ok(o) => Ok(o),
         Err(OptsError::Arg(b)) => Err(*b),
@@ -639,7 +733,7 @@ async fn updates_page(
     };
     (
         status,
-        Html(render_updates(&state, opts, String::new(), force, Some(&params)).await),
+        Html(render_updates(&state, opts, String::new(), force, Some(&params), None).await),
     )
         .into_response()
 }
@@ -647,17 +741,129 @@ async fn updates_page(
 /// `POST /updates`: validate the options (and the free field) and start
 /// the update job, then go to its queue page; invalid input re-renders the
 /// page with the message under the field (422), nothing is started.
+///
+/// With `dest=<client>` the update runs on that client: the `packages`
+/// field carries atoms (empty is a 422); sets like `@world` and invalid
+/// atoms are 422 in Italian (see the `@world` note in `LLM/backlog-P56.md`).
+/// A one-item batch (S12) is created with `install_argv`.
 async fn updates_start(
     State(state): State<AppState>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
+    if let Some(dest) = form
+        .get("dest")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    {
+        let Some(client) = state.clients.get(&dest) else {
+            return unknown_dest(&dest);
+        };
+        let opts = match opts_from_map(&form) {
+            Ok(o) => o,
+            Err(OptsError::Arg(b)) => {
+                let (e, o) = *b;
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Html(
+                        render_updates(&state, Err((e, o)), String::new(), false, None, Some(dest))
+                            .await,
+                    ),
+                )
+                    .into_response();
+            }
+            Err(OptsError::Exclude(msg)) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Html(
+                        render_updates(
+                            &state,
+                            Ok(UpdateOpts::default()),
+                            msg,
+                            false,
+                            None,
+                            Some(dest),
+                        )
+                        .await,
+                    ),
+                )
+                    .into_response();
+            }
+        };
+        let atoms: Vec<String> = form
+            .get("packages")
+            .map(|s| s.split_whitespace().map(str::to_owned).collect())
+            .unwrap_or_default();
+        if atoms.is_empty() {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Html(
+                    render_updates(
+                        &state,
+                        Ok(opts),
+                        crate::i18n::t("indica i pacchetti o `@world`"),
+                        false,
+                        None,
+                        Some(dest),
+                    )
+                    .await,
+                ),
+            )
+                .into_response();
+        }
+        // `install_argv` accetta solo atomi `categoria/pacchetto`: un `@set`
+        // come `@world` torna 422 in italiano qui, senza mostrare il
+        // messaggio inglese del validatore.
+        if let Some(set) = atoms.iter().find(|a| a.starts_with('@')).cloned() {
+            // `notice` fuori dall'espressione con `.await`: il temporaneo
+            // `&[&dyn Display]` di `tf` non deve finire nello stato del future
+            // (`&dyn Display` non è `Send` e l'handler lo richiede).
+            let notice = crate::i18n::tf(
+                "il set {0} non è ancora supportato per i client: indica gli atomi categoria/pacchetto",
+                &[&set],
+            );
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Html(render_updates(&state, Ok(opts), notice, false, None, Some(dest)).await),
+            )
+                .into_response();
+        }
+        if let Some(bad) = atoms
+            .iter()
+            .find(|a| validate::validate_atom(a).is_err())
+            .cloned()
+        {
+            // Come sopra: `notice` fuori dall'espressione con `.await`.
+            let notice = crate::i18n::tf("atomo non valido: {0}", &[&bad]);
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Html(render_updates(&state, Ok(opts), notice, false, None, Some(dest)).await),
+            )
+                .into_response();
+        }
+        let program = crate::api::remote_program(&state);
+        return match state.batches.start(
+            "update",
+            &program,
+            std::slice::from_ref(&client),
+            &atoms,
+            opts.keep_going,
+            false,
+        ) {
+            Ok(batch) => Redirect::to(&format!("/batches/{}", batch.id)).into_response(),
+            Err(e) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Html(render_updates(&state, Ok(opts), e, false, None, Some(dest)).await),
+            )
+                .into_response(),
+        };
+    }
     let opts = match opts_from_map(&form) {
         Ok(o) => o,
         Err(OptsError::Arg(b)) => {
             let (e, o) = *b;
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Html(render_updates(&state, Err((e, o)), String::new(), false, None).await),
+                Html(render_updates(&state, Err((e, o)), String::new(), false, None, None).await),
             )
                 .into_response();
         }
@@ -671,7 +877,7 @@ async fn updates_start(
             Err(e) => {
                 return (
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    Html(render_updates(&state, Ok(opts), e, false, None).await),
+                    Html(render_updates(&state, Ok(opts), e, false, None, None).await),
                 )
                     .into_response();
             }

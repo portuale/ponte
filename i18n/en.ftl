@@ -1885,3 +1885,27 @@ mae4b229fa759fb49 = enter the atoms to install
 
 # it: client sconosciuto: {0}
 m3d39054d143381d9 = unknown client: { $a0 }
+
+# it: solo pacchetti binari, nessuna compilazione sul client
+mb8d5cbd15dbc47f0 = binary packages only, no compiling on the client
+
+# it: Anteprima non ancora disponibile (portuale #1021): questo è un esempio, non il piano di {0}
+mce4b451bf438dd14 = Preview not yet available (portuale #1021): this is an example, not the plan for { $a0 }
+
+# it: indica i pacchetti o `@world`
+m4b12c58fe0254092 = enter the packages or `@world`
+
+# it: pacchetti
+mcf82d9ef51914b52 = packages
+
+# it: Aggiorna client
+mef0cd63f8a135d9c = Update client
+
+# it: Aggiornamento di {0}: nessun piano calcolato, l'anteprima è finta
+m1550b5b054a4316d = Update of { $a0 }: no plan computed, the preview is fake
+
+# it: il set {0} non è ancora supportato per i client: indica gli atomi categoria/pacchetto
+m2247a6baf001e3b1 = set { $a0 } is not yet supported for clients: enter category/package atoms
+
+# it: atomo non valido: {0}
+mba35b2ffd6c4b347 = invalid atom: { $a0 }

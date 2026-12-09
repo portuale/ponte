@@ -4,11 +4,11 @@
 <header class="page-head ops-head">
 <div>
 <h1>{{ crate::i18n::t("Aggiornamenti") }}</h1>
-<p>{{ crate::i18n::t("Piano di") }} <code class="mono">{{ plan_cmd }}</code> · {{ crate::i18n::t("l'elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola") }}</p>
+<p>{% if let Some(d) = dest %}{{ crate::i18n::tf("Aggiornamento di {0}: nessun piano calcolato, l'anteprima è finta", [&d]) }}{% else %}{{ crate::i18n::t("Piano di") }} <code class="mono">{{ plan_cmd }}</code> · {{ crate::i18n::t("l'elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola") }}{% endif %}</p>
 </div>
 <div class="ops-actions">
-<form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Sincronizza repository") }}</button></form>
-{% include "updates_apply.html" %}
+{% if dest.is_none() %}<form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Sincronizza repository") }}</button></form>{% endif %}
+{% if dest.is_none() %}{% include "updates_apply.html" %}{% endif %}
 </div>
 </header>
 
@@ -24,27 +24,27 @@
 
 {% if notice != "" %}<p class="error" role="alert">{{ notice }}</p>{% endif %}
 
-<form id="updates-opts" method="post" action="/updates" class="ops-opts"
-      hx-get="/fragments/updates-plan" hx-trigger="change delay:500ms" hx-target="#ops-plan-wrap" hx-swap="outerHTML" hx-sync="this:replace">
+<form id="updates-opts" method="post" action="/updates" class="ops-opts"{% if dest.is_none() %}
+      hx-get="/fragments/updates-plan" hx-trigger="change delay:500ms" hx-target="#ops-plan-wrap" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
 <input type="hidden" name="opts" value="1" />
-<input type="hidden" name="target" value="world" />
+<input type="hidden" name="target" value="world" />{% if let Some(d) = dest %}<input type="hidden" name="dest" value="{{ d }}" />{% endif %}
 <fieldset>
 <legend>{{ crate::i18n::t("Opzioni") }}</legend>
 <label class="ops-tog"><input type="checkbox" name="deep" value="on"{% if opts.deep %} checked{% endif %} /> --deep</label>
 <label class="ops-tog"><input type="checkbox" name="newuse" value="on"{% if opts.newuse %} checked{% endif %} /> --newuse</label>
 <label class="ops-tog"><input type="checkbox" name="with_bdeps" value="on"{% if opts.with_bdeps %} checked{% endif %} /> --with-bdeps</label>
 <label class="ops-tog"><input type="checkbox" name="usepkg" value="on"{% if opts.usepkg %} checked{% endif %} /> {{ crate::i18n::t("usa pacchetti binari") }}</label>
-<label class="ops-tog"><input type="checkbox" name="keep_going" value="on"{% if opts.keep_going %} checked{% endif %} /> --keep-going</label>
+<label class="ops-tog{% if dest.is_some() %} ops-keepgoing-hl{% endif %}"><input type="checkbox" name="keep_going" value="on"{% if opts.keep_going %} checked{% endif %} /> --keep-going{% if dest.is_some() %} <span class="ops-st ops-st-warn">{{ crate::i18n::t("in evidenza") }}</span>{% endif %}</label>
 <div class="ops-extra">
 <label for="extra">{{ crate::i18n::t("Argomenti extra") }}</label>
 <input id="extra" name="extra" class="mono" value="{{ opts.extra }}" placeholder="{{ crate::i18n::t("es. --exclude dev-lang/rust --jobs 4") }}" autocomplete="off" spellcheck="false"{% if arg_error.is_some() %} aria-invalid="true" aria-describedby="extra-error"{% endif %} />
 </div>
-<button class="btn" type="submit" name="refresh" value="1" formmethod="get" formaction="/updates">{{ crate::i18n::t("Ricalcola") }}</button>
+{% if dest.is_none() %}<button class="btn" type="submit" name="refresh" value="1" formmethod="get" formaction="/updates">{{ crate::i18n::t("Ricalcola") }}</button>{% endif %}
 </fieldset>
 {% if let Some(e) = arg_error %}
 <p id="extra-error" class="error ops-argerr" role="alert">{{ crate::i18n::tf("Argomento {0}:", [&e.number]) }} <mark class="mono">{{ e.token }}</mark> — {{ e.reason }}</p>
 {% endif %}
 </form>
 
-{% include "updates_plan.html" %}
+{% if dest.is_some() %}{% include "updates_remote_preview.html" %}{% else %}{% include "updates_plan.html" %}{% endif %}
 {% endblock %}

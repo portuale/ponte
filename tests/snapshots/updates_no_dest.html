@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Aggiornamenti — Ponte</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 118%22 role=%22img%22 aria-label=%22Favicon Ponte%22%3E%3Cpath fill=%22%230F5C9A%22 fill-rule=%22evenodd%22 d=%22M10 98L10 62Q60 26 110 62L110 98L94 98A34.64 34.64 0 0 0 26 98Z%22/%3E%3Cpath fill=%22none%22 stroke=%22%232E8FD0%22 stroke-width=%226%22 stroke-linecap=%22round%22 d=%22M14 109q7-5 14 0t14 0t14 0t14 0t14 0t14 0t14 0%22/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="/static/style.css" />
+<!-- Vendored same-origin JS (pinned, see static/README.md): htmx 2.0.4 + htmx-ext-sse 2.2.2. No CDN: the daemon often runs offline. -->
+<script src="/static/htmx.min.js"></script>
+<script src="/static/htmx-ext-sse.js"></script>
+<script type="module" src="/static/ponte.js"></script>
+
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" aria-label="Navigazione principale">
+<a class="brand" href="/">
+<svg width="30" height="29" viewBox="0 0 120 118" aria-hidden="true"><path fill="#F2F8FD" fill-rule="evenodd" d="M10 98L10 62Q60 26 110 62L110 98L94 98A34.64 34.64 0 0 0 26 98ZM33 62V57A3 3 0 0 1 39 57V62ZM45 62V57A3 3 0 0 1 51 57V62ZM57 62V57A3 3 0 0 1 63 57V62ZM69 62V57A3 3 0 0 1 75 57V62ZM81 62V57A3 3 0 0 1 87 57V62Z"></path><path fill="none" stroke="#7CC3F0" stroke-width="3.5" stroke-linecap="round" d="M14 106q7-4 14 0t14 0t14 0t14 0t14 0t14 0t14 0M22 113q7-4 14 0t14 0t14 0t14 0t14 0t14 0"></path></svg>
+<span class="brand-text"><span class="brand-name">ponte</span><span class="brand-host">localhost</span></span>
+</a>
+<a href="/discover" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+Scopri</a>
+<a href="/installed" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"></path><path d="M4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
+Installati</a>
+<a href="/updates" class="nav active on">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"></path><path d="M20 4v5h-5"></path></svg>
+Aggiornamenti</a>
+<a href="/queue" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+Coda</a>
+<a href="/clients" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg>
+Client</a>
+<a href="/config" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg>
+Configurazione</a>
+<a href="/tools" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0 5 5L13 18l-3 3-4-4 3-3 6.5-6.5z"></path><path d="M6 17l1 1"></path></svg>
+Strumenti</a>
+<a href="/logs" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h6"></path></svg>
+Log</a>
+<a href="/shell" class="nav">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3M12 15h5"></path></svg>
+Terminale</a>
+<div class="sidebar-status" aria-label="Stato">
+<div class="sidebar-status-live" hx-get="/fragments/sidebar-status" hx-trigger="load, every 30s" hx-swap="innerHTML">
+<div class="status-line"><span class="dot dot-off" aria-hidden="true"></span><span>portuale-agent: …</span></div>
+<span>eix: …</span>
+<span>ultimo sync: …</span>
+</div>
+</div>
+<label class="lang-pick">Lingua
+<select aria-label="Lingua" onchange="var u=new window.URL(location.href);u.searchParams.set('lang',this.value);location.href=u.href">
+<option value="it" selected>Italiano</option>
+<option value="en">English</option>
+</select></label>
+</nav>
+<div class="main-col">
+<main class="content">
+
+<header class="page-head ops-head">
+<div>
+<h1>Aggiornamenti</h1>
+<p>Piano di <code class="mono">portuale emerge -puDN @world</code> · l&#39;elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola</p>
+</div>
+<div class="ops-actions">
+<form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">Sincronizza repository</button></form>
+<div id="ops-apply" class="ops-apply">
+
+
+
+<button class="btn primary" type="submit" form="updates-opts">Aggiorna tutto (2)</button>
+
+
+</div>
+</div>
+</header>
+
+
+
+<div role="status" class="ops-banner">
+<strong>2 news non lette</strong>
+<span>Leggile prima di aggiornare: possono richiedere passi manuali.</span>
+<a href="/config?s=news">Leggi le news</a>
+</div>
+
+
+
+
+
+<form id="updates-opts" method="post" action="/updates" class="ops-opts"
+      hx-get="/fragments/updates-plan" hx-trigger="change delay:500ms" hx-target="#ops-plan-wrap" hx-swap="outerHTML" hx-sync="this:replace">
+<input type="hidden" name="opts" value="1" />
+<input type="hidden" name="target" value="world" />
+<fieldset>
+<legend>Opzioni</legend>
+<label class="ops-tog"><input type="checkbox" name="deep" value="on" checked /> --deep</label>
+<label class="ops-tog"><input type="checkbox" name="newuse" value="on" checked /> --newuse</label>
+<label class="ops-tog"><input type="checkbox" name="with_bdeps" value="on" /> --with-bdeps</label>
+<label class="ops-tog"><input type="checkbox" name="usepkg" value="on" /> usa pacchetti binari</label>
+<label class="ops-tog"><input type="checkbox" name="keep_going" value="on" /> --keep-going</label>
+<div class="ops-extra">
+<label for="extra">Argomenti extra</label>
+<input id="extra" name="extra" class="mono" value="" placeholder="es. --exclude dev-lang/rust --jobs 4" autocomplete="off" spellcheck="false" />
+</div>
+<button class="btn" type="submit" name="refresh" value="1" formmethod="get" formaction="/updates">Ricalcola</button>
+</fieldset>
+
+</form>
+
+<div id="ops-plan-wrap" class="ops-plan-wrap" data-stale="false" aria-live="polite" aria-busy="false">
+<p class="ops-fresh" role="status">Piano calcolato 0 s fa.</p>
+
+<input type="hidden" name="exclude" form="updates-opts" value="" />
+
+<div class="ops-tiles" aria-label="Riepilogo del piano">
+<div class="ops-tile"><b>1</b><span>aggiornamenti</span></div>
+<div class="ops-tile"><b>1</b><span>nuovi pacchetti</span></div>
+<div class="ops-tile"><b>0</b><span>nuovo slot</span></div>
+<div class="ops-tile"><b>0</b><span>ricompilazioni (USE cambiate)</span></div>
+<div class="ops-tile"><b>0</b><span>da binario</span></div>
+</div>
+
+<section class="ops-plan" aria-label="Piano di aggiornamento">
+
+
+<table class="pkg ops-tbl">
+<thead><tr><th>#</th><th>Tipo</th><th>Pacchetto</th><th>Da</th><th>A</th><th>USE</th><th>Perché</th><th><span class="sr-only">Escludi</span></th></tr></thead>
+<tbody>
+
+<tr>
+<td class="muted">1</td>
+<td><span class="ops-o ops-o-U" title="aggiornamento">U</span></td>
+<td><a class="ops-pkg" href="/packages/sys-apps/portage">sys-apps/portage</a></td>
+<td class="mono muted">3.0.65</td>
+<td class="mono">3.0.66</td>
+<td class="mono"><span class="ops-useadd"></span> <span class="ops-usedel"></span></td>
+<td class="ops-why">@world</td>
+<td><button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="add_exclude" value="sys-apps/portage" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"add_exclude": "sys-apps/portage"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="Escludi sys-apps/portage dal piano">Escludi</button></td>
+</tr>
+
+<tr>
+<td class="muted">2</td>
+<td><span class="ops-o ops-o-N" title="nuovo">N</span></td>
+<td><a class="ops-pkg" href="/packages/app-shells/bash">app-shells/bash</a></td>
+<td class="mono muted">—</td>
+<td class="mono">5.2_p37</td>
+<td class="mono"><span class="ops-useadd"></span> <span class="ops-usedel"></span></td>
+<td class="ops-why">dipendenza di sys-apps/portage</td>
+<td><button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="add_exclude" value="app-shells/bash" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"add_exclude": "app-shells/bash"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="Escludi app-shells/bash dal piano">Escludi</button></td>
+</tr>
+
+<tr>
+<td class="muted">3</td>
+<td><span class="ops-o ops-o-=" title="già installato">=</span></td>
+<td><a class="ops-pkg" href="/packages/sys-libs/glibc">sys-libs/glibc</a></td>
+<td class="mono muted">—</td>
+<td class="mono">2.39-r7</td>
+<td class="mono"><span class="ops-useadd"></span> <span class="ops-usedel"></span></td>
+<td class="ops-why">—</td>
+<td><button class="btn" type="submit" form="updates-opts" formmethod="get" formaction="/updates" name="add_exclude" value="sys-libs/glibc" hx-get="/fragments/updates-plan" hx-include="#updates-opts" hx-vals='{"add_exclude": "sys-libs/glibc"}' hx-target="#ops-plan-wrap" hx-swap="outerHTML" aria-label="Escludi sys-libs/glibc dal piano">Escludi</button></td>
+</tr>
+
+</tbody>
+</table>
+
+
+</section>
+<p class="muted ops-legend">Legenda: U aggiornamento · N nuovo · NS nuovo slot · R ricompilazione · D downgrade. Il progresso per pacchetto durante l&#39;esecuzione richiede portuale-agent.</p>
+</div>
+
+</main>
+<section id="queue-dock" class="queue-dock" aria-label="Coda operazioni"
+         hx-get="/fragments/queue-dock" hx-trigger="load, every 3s" hx-swap="innerHTML">
+<span class="muted">Coda operazioni…</span>
+</section>
+</div>
+</div>
+</body>
+</html>

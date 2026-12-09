@@ -7,3 +7,6 @@ Decisione del proprietario 2026-12-08: niente anteprima del solo server, una pag
 - Il marcatore «finta» è nel template e nei test, così non si dimentica di toglierlo.
 - I dati d'esempio sono plausibili e non sembrano un piano vero (nessun nome di pacchetto reale oltre agli esempi del wireframe).
 - Alla chiusura di #1021: nuova voce per sostituire la fonte, non riaprire questa.
+
+## Nota @world (S20, domanda aperta non bloccante)
+- L'avvio da `/updates?dest=<client>` usa il campo «pacchetti» (vuoto di default, `@world` solo come suggerimento) e crea il lotto via `install_argv`: la forma `@world` come atomo di `mrg --getbinpkgonly` **va verificata con portuale** (oggi `install_argv` accetta solo atomi `categoria/pacchetto`; un `@set` come `@world` torna 422 in italiano, il campo vuoto torna «indica i pacchetti o `@world`»). Non si è deciso qui l'argv di aggiornamento remoto (`--update --deep --newuse @world`?): quando portuale chiarisce, si adegua il costruttore senza riaprire questa voce.

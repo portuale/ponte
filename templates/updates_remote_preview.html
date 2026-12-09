@@ -1,0 +1,17 @@
+<div class="ops-binary-note" role="note">{{ crate::i18n::t("solo pacchetti binari, nessuna compilazione sul client") }}</div>
+<div data-fake-preview="portuale-1021" class="fake-preview">
+{% if let Some(d) = dest %}<p class="ops-fake-text">{{ crate::i18n::tf("Anteprima non ancora disponibile (portuale #1021): questo è un esempio, non il piano di {0}", [&d]) }}</p>{% endif %}
+<table class="pkg ops-tbl">
+<thead><tr><th>#</th><th>{{ crate::i18n::t("Tipo") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th><th>{{ crate::i18n::t("Da") }}</th><th>{{ crate::i18n::t("A") }}</th><th>{{ crate::i18n::t("Perché") }}</th></tr></thead>
+<tbody>
+<tr><td class="muted">1</td><td><span class="ops-o ops-o-U" title="{{ crate::i18n::t("aggiornamento") }}">U</span></td><td><span class="mono">example-cat/example-pkg-a</span></td><td class="mono muted">1.0</td><td class="mono">1.1</td><td class="ops-why">—</td></tr>
+<tr><td class="muted">2</td><td><span class="ops-o ops-o-U" title="{{ crate::i18n::t("aggiornamento") }}">U</span></td><td><span class="mono">example-cat/example-pkg-b</span></td><td class="mono muted">2.3</td><td class="mono">2.4</td><td class="ops-why">—</td></tr>
+<tr><td class="muted">3</td><td><span class="ops-o ops-o-N" title="{{ crate::i18n::t("nuovo") }}">N</span></td><td><span class="mono">example-cat/example-pkg-c</span></td><td class="mono muted">—</td><td class="mono">0.9</td><td class="ops-why">—</td></tr>
+</tbody>
+</table>
+<div class="ops-remote-start">
+<label for="packages">{{ crate::i18n::t("pacchetti") }}</label>
+<input id="packages" name="packages" form="updates-opts" class="mono" value="" placeholder="@world" autocomplete="off" spellcheck="false" />
+<button class="btn primary" type="submit" form="updates-opts">{{ crate::i18n::t("Aggiorna client") }}</button>
+</div>
+</div>
