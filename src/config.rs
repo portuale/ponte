@@ -59,6 +59,10 @@ pub struct Config {
     pub log_dir: PathBuf,
     /// JSON registry of remote clients (`{"version":1,"clients":[…]}`).
     pub clients_file: PathBuf,
+    /// Package directory of the server (`PONTE_PKGDIR`): the remote
+    /// ledgers live in `<pkgdir>/remote-ledger/<host>`. Empty or absent
+    /// means the ledgers are not configured.
+    pub pkgdir: Option<PathBuf>,
 }
 
 /// Optional agent connection settings (`PONTE_AGENT_*`). Every field is
@@ -280,6 +284,10 @@ impl Config {
                 Some(p) => PathBuf::from(p),
                 None => Self::state_dir_from_env().join("clients.json"),
             },
+            pkgdir: env::var("PONTE_PKGDIR")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
         }
     }
 
@@ -339,6 +347,7 @@ mod tests {
         "PONTE_MAKE_PROFILE",
         "PONTE_LOG_DIR",
         "PONTE_CLIENTS_FILE",
+        "PONTE_PKGDIR",
         "PONTE_STATE_DIR",
         "PONTE_AGENT_SOCKET",
         "PONTE_AGENT_ADDR",
@@ -420,6 +429,7 @@ mod tests {
             cfg.clients_file,
             PathBuf::from("/var/lib/ponte/clients.json")
         );
+        assert_eq!(cfg.pkgdir, None);
     }
 
     #[test]
@@ -483,6 +493,25 @@ mod tests {
             env::set_var("PONTE_MAX_JOBS", "lots");
         }
         assert_eq!(Config::from_env().max_jobs, 1);
+    }
+
+    #[test]
+    fn pkgdir_comes_from_the_environment() {
+        let _guard = EnvGuard::cleared();
+        assert_eq!(Config::from_env().pkgdir, None);
+        // SAFETY: env is locked by the guard for the whole test.
+        unsafe {
+            env::set_var("PONTE_PKGDIR", "/var/cache/binpkgs");
+        }
+        assert_eq!(
+            Config::from_env().pkgdir,
+            Some(PathBuf::from("/var/cache/binpkgs"))
+        );
+        // SAFETY: env is locked by the guard for the whole test.
+        unsafe {
+            env::set_var("PONTE_PKGDIR", "");
+        }
+        assert_eq!(Config::from_env().pkgdir, None);
     }
 
     #[test]

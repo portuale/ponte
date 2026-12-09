@@ -117,6 +117,7 @@ async fn boot(cache: Option<bool>, agent: Option<AgentLink>) -> TestApp {
         make_profile: std::path::PathBuf::from("/nonexistent-make.profile"),
         log_dir: std::path::PathBuf::from("/nonexistent-log-dir"),
         clients_file: std::path::PathBuf::from("/nonexistent-clients.json"),
+        pkgdir: None,
     };
     let jobs = JobManager::new(config.job_dir.clone(), config.max_jobs);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

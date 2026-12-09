@@ -18,6 +18,7 @@ pub mod events;
 pub mod i18n;
 pub mod installed;
 pub mod jobs;
+pub mod ledger;
 pub mod logs;
 pub mod openapi_stub;
 pub mod pages_clients;
