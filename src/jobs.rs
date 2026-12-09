@@ -364,7 +364,10 @@ struct Record {
 struct Inner {
     jobs: HashMap<String, Record>,
     queue: VecDeque<String>,
+    /// Running jobs without an agent (local lane, bounded by `max_jobs`).
     running: usize,
+    /// Running jobs per named agent (one slot each, S42).
+    agent_running: HashMap<String, usize>,
     max_jobs: usize,
     next_seq: u64,
 }
@@ -412,6 +415,7 @@ impl JobManager {
                 jobs: HashMap::new(),
                 queue: VecDeque::new(),
                 running: 0,
+                agent_running: HashMap::new(),
                 max_jobs: max_jobs.max(1),
                 next_seq: 0,
             })),
@@ -432,7 +436,7 @@ impl JobManager {
     }
 
     /// Use every entry of `registry` for the jobs that name it
-    /// (S41; the scheduler stays single-flight, S42 parallelizza).
+    /// (S42: one running job per agent, local jobs under `max_jobs`).
     pub fn set_agents(&self, registry: crate::agent::link::AgentRegistry) {
         *self.agents.lock().expect("agent lock") = registry.by_name;
     }
@@ -456,7 +460,7 @@ impl JobManager {
     /// stays off meanwhile, backlog P23).
     pub fn is_active(&self) -> bool {
         let inner = self.inner.lock().expect("jobs lock");
-        inner.running > 0 || !inner.queue.is_empty()
+        inner.running > 0 || inner.agent_running.values().any(|&n| n > 0) || !inner.queue.is_empty()
     }
 
     pub(crate) fn now_secs() -> u64 {
@@ -725,31 +729,61 @@ impl JobManager {
         self.job_dir.join(format!("{id}.log"))
     }
 
-    /// Start queued jobs while slots are free (single-flight by default).
+    /// Start queued jobs whose lane is free: local jobs (`agent` unset)
+    /// while `running < max_jobs`, named-agent jobs while no job of the
+    /// same agent runs. Lanes never block each other; FIFO holds within
+    /// each lane because the queue is scanned in insertion order.
     fn pump(&self) {
-        loop {
-            let (id, cancel_rx) = {
-                let mut inner = self.inner.lock().expect("jobs lock");
-                if inner.running >= inner.max_jobs {
-                    return;
-                }
-                let Some(id) = inner.queue.pop_front() else {
-                    return;
-                };
-                let Some(record) = inner.jobs.get_mut(&id) else {
+        let to_start: Vec<(String, oneshot::Receiver<()>)> = {
+            let mut inner = self.inner.lock().expect("jobs lock");
+            let mut started = Vec::new();
+            let queue = std::mem::take(&mut inner.queue);
+            let mut rest = VecDeque::with_capacity(queue.len());
+            for id in queue {
+                // Snapshot the lane and the cancel flag first, so the
+                // mutable borrow below never overlaps an immutable one.
+                let Some((agent, cancel_requested, queued)) = inner.jobs.get(&id).map(|r| {
+                    (
+                        r.job.agent.clone(),
+                        r.cancel_requested,
+                        r.job.status == Status::Queued,
+                    )
+                }) else {
                     continue;
                 };
                 // A cancel that landed between `create` and this pop leaves
                 // the record `Cancelled`: never start it, never count it.
-                if record.cancel_requested || record.job.status != Status::Queued {
+                if cancel_requested || !queued {
                     continue;
                 }
+                let lane_free = match agent.as_deref() {
+                    // Local lane, bounded by `max_jobs` as before.
+                    None => inner.running < inner.max_jobs,
+                    // One running job per named agent (S42).
+                    Some(name) => inner.agent_running.get(name).copied().unwrap_or(0) == 0,
+                };
+                if !lane_free {
+                    rest.push_back(id);
+                    continue;
+                }
+                let Some(record) = inner.jobs.get_mut(&id) else {
+                    continue;
+                };
                 record.job.status = Status::Running;
                 let (tx, rx) = oneshot::channel();
                 record.cancel_tx = Some(tx);
-                inner.running += 1;
-                (id, rx)
-            };
+                match agent {
+                    None => inner.running += 1,
+                    Some(name) => {
+                        *inner.agent_running.entry(name).or_insert(0) += 1;
+                    }
+                }
+                started.push((id, rx));
+            }
+            inner.queue = rest;
+            started
+        };
+        for (id, cancel_rx) in to_start {
             let owned = self.clone();
             tokio::spawn(async move {
                 owned.run_job(id, cancel_rx).await;
@@ -765,12 +799,23 @@ impl JobManager {
         {
             let mut inner = self.inner.lock().expect("jobs lock");
             if inner.jobs.get(&id).is_some_and(|r| r.cancel_requested) {
+                let agent = inner.jobs.get(&id).and_then(|r| r.job.agent.clone());
                 if let Some(record) = inner.jobs.get_mut(&id) {
                     record.job.status = Status::Cancelled;
                     record.job.cancelling = false;
                     record.cancel_tx = None;
                 }
-                inner.running = inner.running.saturating_sub(1);
+                match agent.as_deref() {
+                    None => inner.running = inner.running.saturating_sub(1),
+                    Some(name) => {
+                        if let Some(n) = inner.agent_running.get_mut(name) {
+                            *n = n.saturating_sub(1);
+                            if *n == 0 {
+                                inner.agent_running.remove(name);
+                            }
+                        }
+                    }
+                }
                 drop(inner);
                 self.pump();
                 return;
@@ -1059,13 +1104,24 @@ impl JobManager {
     fn settle(&self, id: &str, status: Status, exit_code: Option<i32>) {
         {
             let mut inner = self.inner.lock().expect("jobs lock");
+            let agent = inner.jobs.get(id).and_then(|r| r.job.agent.clone());
             if let Some(record) = inner.jobs.get_mut(id) {
                 record.job.status = status;
                 record.job.exit_code = exit_code;
                 record.job.cancelling = false;
                 record.cancel_tx = None;
             }
-            inner.running = inner.running.saturating_sub(1);
+            match agent.as_deref() {
+                None => inner.running = inner.running.saturating_sub(1),
+                Some(name) => {
+                    if let Some(n) = inner.agent_running.get_mut(name) {
+                        *n = n.saturating_sub(1);
+                        if *n == 0 {
+                            inner.agent_running.remove(name);
+                        }
+                    }
+                }
+            }
         }
         let hook = self.on_finish.lock().expect("hook lock").clone();
         if let Some(hook) = hook {
