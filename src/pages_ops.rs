@@ -2232,6 +2232,7 @@ mod tests {
             agent_job: None,
             target_host: None,
             batch_id: None,
+            agent: None,
         }
     }
 

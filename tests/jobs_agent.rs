@@ -601,3 +601,191 @@ async fn real_agent_dispatch_conf_applies_a_pending_update() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), wanted);
     assert!(!update.exists());
 }
+
+fn fake_agent_on(dir: &std::path::Path, sock_name: &str, fake: Arc<Fake>) {
+    let sock = dir.join(sock_name);
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (s, _) = listener.accept().await.unwrap();
+            tokio::spawn(serve_one(s, fake.clone()));
+        }
+    });
+}
+
+fn registry_with(tag: &str, entries: &[(&str, &str)]) -> (JobManager, PathBuf, Vec<Arc<Fake>>) {
+    let dir = scratch(tag);
+    let mut by_name = std::collections::HashMap::new();
+    let mut fakes = Vec::new();
+    for (name, sock) in entries {
+        let fake = Arc::new(Fake::default());
+        fake_agent_on(&dir, sock, fake.clone());
+        let link = Arc::new(AgentLink::from_config(&AgentConfig {
+            socket: Some(dir.join(sock)),
+            ..AgentConfig::default()
+        }));
+        by_name.insert((*name).to_owned(), link);
+        fakes.push(fake);
+    }
+    let manager = JobManager::new(dir.join("jobs"), 1);
+    manager.set_agents(ponte_daemon::agent::link::AgentRegistry { by_name });
+    (manager, dir, fakes)
+}
+
+#[tokio::test]
+async fn default_agent_behaves_as_before() {
+    let (manager, _dir, fakes) = registry_with("s41-default", &[("default", "agent.sock")]);
+    let id = manager.create(
+        "update",
+        argv(&["/usr/bin/portuale", "emerge", "-uD", "@world"]),
+    );
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Done, "{job:?}");
+    assert_eq!(
+        job.agent, None,
+        "default jobs carry no explicit agent: {job:?}"
+    );
+    assert_eq!(log_of(&manager, &id).as_bytes(), OUTPUT);
+    assert_eq!(fakes[0].runs.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn job_runs_on_the_agent_named_in_the_job() {
+    let (manager, _dir, fakes) = registry_with(
+        "s41-named",
+        &[("alpha", "alpha.sock"), ("beta", "beta.sock")],
+    );
+    let id = manager.create_remote_with_agent(
+        "update",
+        argv(&["/usr/bin/portuale", "emerge", "-uD", "@world"]),
+        None,
+        None,
+        Some("alpha".to_owned()),
+    );
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Done, "{job:?}");
+    assert_eq!(job.agent.as_deref(), Some("alpha"), "{job:?}");
+    assert_eq!(fakes[0].runs.load(Ordering::SeqCst), 1, "alpha ran the job");
+    assert_eq!(fakes[1].runs.load(Ordering::SeqCst), 0, "beta stayed idle");
+}
+
+#[tokio::test]
+async fn unknown_agent_fails_immediately_with_reason() {
+    let (manager, _dir, fakes) = registry_with("s41-unknown", &[("default", "agent.sock")]);
+    let id = manager.create_remote_with_agent(
+        "update",
+        argv(&["/usr/bin/portuale", "emerge", "-p", "@world"]),
+        Some("host-1".to_owned()),
+        None,
+        Some("missing".to_owned()),
+    );
+    let job = manager.get(&id).expect("failed job is still listed");
+    assert_eq!(job.status, Status::Failed, "{job:?}");
+    let error = job.error.clone().expect("a reason is recorded");
+    assert!(
+        error.contains("agent `missing` non configurato"),
+        "reason names the agent: {error}"
+    );
+    assert!(
+        !manager.is_active(),
+        "the job never queues, the pump stays idle"
+    );
+    assert_eq!(
+        fakes[0].runs.load(Ordering::SeqCst),
+        0,
+        "no agent was contacted"
+    );
+}
+
+#[tokio::test]
+async fn job_json_has_agent_only_when_set() {
+    let (manager, _dir, _fakes) = registry_with("s41-json", &[("default", "agent.sock")]);
+    let plain_id = manager.create("sync", argv(&["echo", "hi"]));
+    let plain = manager.get(&plain_id).unwrap();
+    assert_eq!(plain.agent, None);
+    let plain_json = serde_json::to_string(&plain).unwrap();
+    assert!(!plain_json.contains("\"agent\""), "{plain_json}");
+    let old: Job = serde_json::from_str(
+        r#"{"id":"X","kind":"sync","argv":["p"],"status":"done","exit_code":0,"created_at":1}"#,
+    )
+    .unwrap();
+    assert_eq!(old.agent, None);
+
+    let named_id = manager.create_remote_with_agent(
+        "update",
+        argv(&["/usr/bin/portuale", "emerge", "-p", "@world"]),
+        None,
+        None,
+        Some("default".to_owned()),
+    );
+    let named = manager.get(&named_id).unwrap();
+    assert_eq!(named.agent.as_deref(), Some("default"));
+    let named_json = serde_json::to_string(&named).unwrap();
+    assert!(named_json.contains("\"agent\":\"default\""), "{named_json}");
+    let back: Job = serde_json::from_str(&named_json).unwrap();
+    assert_eq!(back.agent.as_deref(), Some("default"));
+    manager.cancel(&plain_id);
+    manager.cancel(&named_id);
+}
+
+#[tokio::test]
+async fn job_queued_then_agent_removed_fails_with_reason() {
+    let (manager, _dir, fakes) = registry_with(
+        "s41-removed",
+        &[("alpha", "alpha.sock"), ("beta", "beta.sock")],
+    );
+    // Occupy the single slot so the next job stays queued behind it.
+    let blocker = manager.create_remote_with_agent(
+        "update",
+        argv(&["/usr/bin/portuale", "emerge", "hang"]),
+        None,
+        None,
+        Some("alpha".to_owned()),
+    );
+    wait_for(&manager, &blocker, |j| j.status == Status::Running).await;
+    // The `Running` flag is set before the worker contacts the agent:
+    // wait for the `Run` request so the blocker really holds the slot
+    // on alpha before queueing the victim behind it.
+    for _ in 0..200 {
+        if fakes[0].runs.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        fakes[0].runs.load(Ordering::SeqCst),
+        1,
+        "blocker reached alpha"
+    );
+    let id = manager.create_remote_with_agent(
+        "update",
+        argv(&["/usr/bin/portuale", "emerge", "-p", "@world"]),
+        None,
+        None,
+        Some("alpha".to_owned()),
+    );
+    assert_eq!(
+        manager.get(&id).unwrap().status,
+        Status::Queued,
+        "victim waits behind the blocker: {:?}",
+        manager.get(&id)
+    );
+    // The agent disappears while the victim waits: it must fail at start
+    // instead of running locally.
+    manager.set_agents(Default::default());
+    assert!(manager.cancel(&blocker));
+    let job = wait_for(&manager, &id, |j| j.status.is_terminal()).await;
+    assert_eq!(job.status, Status::Failed, "{job:?}");
+    assert_eq!(job.agent.as_deref(), Some("alpha"), "{job:?}");
+    let error = job.error.clone().expect("a reason is recorded");
+    assert!(
+        error.contains("agent `alpha` non configurato"),
+        "reason names the vanished agent: {error}"
+    );
+    assert_eq!(
+        fakes[0].runs.load(Ordering::SeqCst),
+        1,
+        "only the blocker ran on alpha"
+    );
+    assert_eq!(fakes[1].runs.load(Ordering::SeqCst), 0, "beta stayed idle");
+}

@@ -339,6 +339,10 @@ pub struct Job {
     /// Batch this job belongs to, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_id: Option<String>,
+    /// Named agent this job runs on, if any. `None` means the `default`
+    /// agent when one is configured, else here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// Internal record: the served snapshot plus the cancel signal for a
@@ -371,8 +375,10 @@ pub struct JobManager {
     inner: std::sync::Arc<std::sync::Mutex<Inner>>,
     job_dir: PathBuf,
     on_finish: std::sync::Arc<std::sync::Mutex<Option<FinishHook>>>,
-    /// Where write jobs run: the agent when it is configured, else here.
-    agent: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<crate::agent::AgentLink>>>>,
+    /// Where write jobs run: the named agent of each job when it is
+    /// configured, else here. `set_agent` registers the `default` entry.
+    agents:
+        std::sync::Arc<std::sync::Mutex<HashMap<String, std::sync::Arc<crate::agent::AgentLink>>>>,
 }
 
 /// Why [`JobManager::answer`] did not answer.
@@ -411,14 +417,33 @@ impl JobManager {
             })),
             job_dir: job_dir.into(),
             on_finish: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            agent: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            agents: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 
     /// Run write jobs on the agent behind `link` when it is configured
     /// (read-only `tool` jobs and local file edits stay here).
+    /// Registers the `default` entry of the registry.
     pub fn set_agent(&self, link: std::sync::Arc<crate::agent::AgentLink>) {
-        *self.agent.lock().expect("agent lock") = Some(link);
+        self.agents
+            .lock()
+            .expect("agent lock")
+            .insert("default".to_owned(), link);
+    }
+
+    /// Use every entry of `registry` for the jobs that name it
+    /// (S41; the scheduler stays single-flight, S42 parallelizza).
+    pub fn set_agents(&self, registry: crate::agent::link::AgentRegistry) {
+        *self.agents.lock().expect("agent lock") = registry.by_name;
+    }
+
+    /// The link of the named agent, or of `default` when `name` is `None`.
+    fn link_for(&self, name: Option<&str>) -> Option<std::sync::Arc<crate::agent::AgentLink>> {
+        let agents = self.agents.lock().expect("agent lock");
+        match name {
+            Some(wanted) => agents.get(wanted).cloned(),
+            None => agents.get("default").cloned(),
+        }
     }
 
     /// Run `hook` each time a job finishes (done, failed or cancelled):
@@ -477,6 +502,7 @@ impl JobManager {
                         agent_job: None,
                         target_host: None,
                         batch_id: None,
+                        agent: None,
                     },
                     detail: JobDetail::default(),
                     cancel_tx: None,
@@ -491,6 +517,8 @@ impl JobManager {
     }
 
     /// Like `create`, recording the remote client and batch the job belongs to.
+    /// The agent stays `None` (local or `default`): use
+    /// [`Self::create_remote_with_agent`] for a named agent.
     pub fn create_remote(
         &self,
         kind: impl Into<String>,
@@ -498,6 +526,55 @@ impl JobManager {
         target_host: Option<String>,
         batch_id: Option<String>,
     ) -> String {
+        self.create_remote_with_agent(kind, argv, target_host, batch_id, None)
+    }
+
+    /// Like [`Self::create_remote`], running on the named agent.
+    /// An unknown agent fails immediately with a reason and never queues.
+    pub fn create_remote_with_agent(
+        &self,
+        kind: impl Into<String>,
+        argv: Vec<String>,
+        target_host: Option<String>,
+        batch_id: Option<String>,
+        agent: Option<String>,
+    ) -> String {
+        if let Some(name) = agent.as_deref()
+            && self.link_for(Some(name)).is_none()
+        {
+            let id = Ulid::new().to_string();
+            let cause = crate::i18n::tf("agent `{0}` non configurato", &[&name]);
+            let mut inner = self.inner.lock().expect("jobs lock");
+            let seq = inner.next_seq;
+            inner.next_seq += 1;
+            inner.jobs.insert(
+                id.clone(),
+                Record {
+                    job: Job {
+                        id: id.clone(),
+                        kind: kind.into(),
+                        argv,
+                        user_extra: None,
+                        status: Status::Failed,
+                        exit_code: None,
+                        error: Some(cause),
+                        created_at: Self::now_secs(),
+                        cancel_requested_at: None,
+                        cancelling: false,
+                        progress: None,
+                        agent_job: None,
+                        target_host,
+                        batch_id,
+                        agent,
+                    },
+                    detail: JobDetail::default(),
+                    cancel_tx: None,
+                    cancel_requested: false,
+                    seq,
+                },
+            );
+            return id;
+        }
         let id = Ulid::new().to_string();
         {
             let mut inner = self.inner.lock().expect("jobs lock");
@@ -521,6 +598,7 @@ impl JobManager {
                         agent_job: None,
                         target_host,
                         batch_id,
+                        agent,
                     },
                     detail: JobDetail::default(),
                     cancel_tx: None,
@@ -564,6 +642,7 @@ impl JobManager {
                     agent_job: None,
                     target_host: None,
                     batch_id: None,
+                    agent: None,
                 },
                 detail: JobDetail::default(),
                 cancel_tx: None,
@@ -697,7 +776,7 @@ impl JobManager {
                 return;
             }
         }
-        let (argv, log_path, kind, user_extra) = {
+        let (argv, log_path, kind, user_extra, agent_name) = {
             let inner = self.inner.lock().expect("jobs lock");
             let job = &inner.jobs.get(&id).expect("pumped job exists").job;
             (
@@ -705,19 +784,31 @@ impl JobManager {
                 self.log_path_for(&id),
                 job.kind.clone(),
                 job.user_extra.clone(),
+                job.agent.clone(),
             )
         };
         if let Some(parent) = log_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let link = self.agent.lock().expect("agent lock").clone();
-        if kind != "tool"
-            && let Some(link) = link
-            && !matches!(link.route(), Ok(None))
-        {
-            self.run_job_on_agent(&id, &link, argv, user_extra, log_path, cancel_rx)
-                .await;
-            return;
+        if kind != "tool" {
+            match self.link_for(agent_name.as_deref()) {
+                Some(link) if !matches!(link.route(), Ok(None)) => {
+                    self.run_job_on_agent(&id, &link, argv, user_extra, log_path, cancel_rx)
+                        .await;
+                    return;
+                }
+                Some(_) => {}
+                None if agent_name.is_some() => {
+                    let name = agent_name.as_deref().unwrap_or_default();
+                    let cause = crate::i18n::tf("agent `{0}` non configurato", &[&name]);
+                    if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(&id) {
+                        r.job.error = Some(cause);
+                    }
+                    self.settle(&id, Status::Failed, None);
+                    return;
+                }
+                None => {}
+            }
         }
         // Truncate: one log per job id, ids are unique per creation.
         let log_open = std::fs::OpenOptions::new()
@@ -924,7 +1015,7 @@ impl JobManager {
     /// Answer the question a job on the agent waits on. `text` must be one of
     /// the choices the job offered; the answer is typed into its terminal.
     pub async fn answer(&self, id: &str, text: &str) -> Result<(), AnswerError> {
-        let (agent_job, choices) = {
+        let (agent_job, choices, agent_name) = {
             let inner = self.inner.lock().expect("jobs lock");
             let record = inner.jobs.get(id).ok_or(AnswerError::NoSuchJob)?;
             let prompt = record
@@ -937,12 +1028,13 @@ impl JobManager {
             (
                 record.job.agent_job.clone().ok_or(AnswerError::NoPrompt)?,
                 prompt.choices.clone(),
+                record.job.agent.clone(),
             )
         };
         if !choices.iter().any(|c| c == text) {
             return Err(AnswerError::NotAChoice);
         }
-        let link = self.agent.lock().expect("agent lock").clone();
+        let link = self.link_for(agent_name.as_deref());
         let transport = match link.as_ref().map(|l| l.route()) {
             Some(Ok(Some(t))) => t.clone(),
             _ => return Err(AnswerError::NoPrompt),

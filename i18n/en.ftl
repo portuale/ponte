@@ -1960,3 +1960,6 @@ mabe4de4cf37594ee = Read the log below, fix the error and try again.
 # it: Causa
 m76f39aa17f89acac = Cause
 
+# it: agent `{0}` non configurato
+m1e5f724d3fcba6be = agent `{ $a0 }` not configured
+
