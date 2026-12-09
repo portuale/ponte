@@ -31,3 +31,20 @@ S44 F
 # fine
 SZ1 F
 # SZ2 (revisione finale dell'intero diff) è manuale: vedi il piano.
+# ==== piano 2026-12-09 (client remoti, seconda parte). Lanciare le fette M con GATE_SKIP_I18N=0. ====
+# onda 2A — P57 ledger lato server (ramo opencode/onda-2a)
+T01 M
+T02 M
+# onda 2B — P53 verifica (ramo opencode/onda-2b, da onda-2a)
+T10 M
+T11 M
+T12 M
+# onda 2C — P54 «Installa su…» (ramo opencode/onda-2c)
+T20 M
+T21 M
+# onda 2D — P59 installati per client (ramo opencode/onda-2d)
+T30 M
+T31 M
+# chiusura
+CZ  F
+TZ  F
