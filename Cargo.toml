@@ -21,9 +21,9 @@ axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-askama = "0.14"
-ulid = "1"
-tower-http = { version = "0.6", features = ["fs"] }
+askama = "0.16"
+ulid = "3"
+tower-http = { version = "0.7", features = ["fs"] }
 # Already in the tree via axum; promoted to direct so `events.rs` can name
 # `futures_core::Stream` for the SSE tail without new crates.
 futures-core = "0.3"
@@ -51,5 +51,5 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "rin
 # Test-only: `tokio::time::pause` for the deterministic eager-refresh tests.
 tokio = { version = "1", features = ["test-util"] }
 # Test-only WebSocket client for the terminal endpoint (already in the tree via axum).
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 futures-util = "0.3"

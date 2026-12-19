@@ -337,7 +337,7 @@ fn tempfile_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "ponte-agent-{tag}-{}-{}",
         std::process::id(),
-        ulid::Ulid::new()
+        ulid::Ulid::generate()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir

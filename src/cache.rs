@@ -923,7 +923,7 @@ mod tests {
     #[tokio::test]
     async fn concurrent_lookups_share_one_computation() {
         let cache = ReadCache::new();
-        let dir = std::env::temp_dir().join(format!("ponte-cache-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-cache-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("runs");
         let a = argv(&format!("echo x >> {}; sleep 0.1; echo ok", log.display()));
@@ -1008,7 +1008,7 @@ mod tests {
     #[tokio::test]
     async fn lookup_fresh_reuses_a_fresh_value_and_recomputes_after_invalidate() {
         let cache = ReadCache::new();
-        let dir = std::env::temp_dir().join(format!("ponte-fresh-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-fresh-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("runs");
         let a = argv(&format!("echo x >> {}; sleep 0.1; echo ok", log.display()));
@@ -1148,7 +1148,7 @@ mod tests {
 
     #[tokio::test]
     async fn watcher_bumps_generation_when_a_file_changes() {
-        let dir = std::env::temp_dir().join(format!("ponte-watch-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-watch-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         let world = dir.join("world");
         std::fs::write(&world, "a/b\n").unwrap();
@@ -1179,7 +1179,7 @@ mod tests {
 
     #[tokio::test]
     async fn watcher_sees_make_conf_and_the_profile_symlink() {
-        let dir = std::env::temp_dir().join(format!("ponte-cfgwatch-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-cfgwatch-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(dir.join("make.conf.d")).unwrap();
         let cfg = config_in(&dir);
         std::fs::write(&cfg.make_conf, "USE=\"a\"\n").unwrap();
@@ -1232,7 +1232,7 @@ mod tests {
 
     #[tokio::test]
     async fn watcher_sees_sourced_files_and_the_profile_chain() {
-        let dir = std::env::temp_dir().join(format!("ponte-dynwatch-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-dynwatch-{}", ulid::Ulid::generate()));
         let top = dir.join("profiles/top");
         let base = dir.join("profiles/base");
         std::fs::create_dir_all(&top).unwrap();
@@ -1297,7 +1297,7 @@ mod tests {
     #[tokio::test]
     async fn watcher_sees_news_of_every_repo() {
         let _env = REPOS_ENV.lock().await;
-        let dir = std::env::temp_dir().join(format!("ponte-newswatch-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-newswatch-{}", ulid::Ulid::generate()));
         let ovl = dir.join("ovl");
         let extra = dir.join("extra");
         std::fs::create_dir_all(ovl.join("metadata")).unwrap();
@@ -1349,7 +1349,7 @@ mod tests {
     #[tokio::test]
     async fn watcher_follows_repo_colon_parents_through_repos_conf() {
         let _env = REPOS_ENV.lock().await;
-        let dir = std::env::temp_dir().join(format!("ponte-repowatch-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-repowatch-{}", ulid::Ulid::generate()));
         let top = dir.join("ovl/profiles/top");
         let far = dir.join("gentoo/profiles/far");
         std::fs::create_dir_all(&top).unwrap();
@@ -1396,7 +1396,7 @@ mod tests {
 
     #[test]
     fn fingerprint_tracks_new_entries_in_directories() {
-        let dir = std::env::temp_dir().join(format!("ponte-fp-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-fp-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(dir.join("cat")).unwrap();
         let roots = vec![(dir.clone(), 1)];
         let a = fingerprint(&roots);
@@ -1469,7 +1469,7 @@ mod tests {
     #[tokio::test]
     async fn refresh_hot_recomputes_only_stale_recent_and_pinned_reads() {
         let cache = ReadCache::new();
-        let dir = std::env::temp_dir().join(format!("ponte-eager-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-eager-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         let counted = |name: &str| {
             let log = dir.join(name);

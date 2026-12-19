@@ -197,7 +197,7 @@ impl BatchManager {
             let argv = crate::remote::install_argv(program, client, atoms, keep_going)?;
             argvs.push(argv);
         }
-        let id = Ulid::new().to_string();
+        let id = Ulid::generate().to_string();
         let created_at = now_secs();
         // Registra subito il lotto (id + `stop_on_error`) cosi` un job che
         // fallisce subito su runtime multi-thread trova il lotto nella

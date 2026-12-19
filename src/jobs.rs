@@ -513,7 +513,7 @@ impl JobManager {
         argv: Vec<String>,
         user_extra: Option<Vec<usize>>,
     ) -> String {
-        let id = Ulid::new().to_string();
+        let id = Ulid::generate().to_string();
         {
             let mut inner = self.inner.lock().expect("jobs lock");
             let seq = inner.next_seq;
@@ -576,7 +576,7 @@ impl JobManager {
         if let Some(name) = agent.as_deref()
             && self.link_for(Some(name)).is_none()
         {
-            let id = Ulid::new().to_string();
+            let id = Ulid::generate().to_string();
             let cause = crate::i18n::tf("agent `{0}` non configurato", &[&name]);
             let mut inner = self.inner.lock().expect("jobs lock");
             let seq = inner.next_seq;
@@ -609,7 +609,7 @@ impl JobManager {
             );
             return id;
         }
-        let id = Ulid::new().to_string();
+        let id = Ulid::generate().to_string();
         {
             let mut inner = self.inner.lock().expect("jobs lock");
             let seq = inner.next_seq;
@@ -649,7 +649,7 @@ impl JobManager {
     /// Record an already-finished operation (synchronous config-file
     /// edits): `Done` with exit 0 and an empty log, still served as `202`.
     pub fn create_done(&self, kind: impl Into<String>, argv: Vec<String>) -> String {
-        let id = Ulid::new().to_string();
+        let id = Ulid::generate().to_string();
         let path = self.log_path_for(&id);
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -1186,7 +1186,7 @@ mod tests {
         let dir: PathBuf = std::env::temp_dir().join(format!(
             "ponte-jobs-unit-{}-{}",
             std::process::id(),
-            Ulid::new()
+            Ulid::generate()
         ));
         std::fs::create_dir_all(&dir).expect("test dir");
         (JobManager::new(dir.clone(), 1), dir)
@@ -1394,7 +1394,7 @@ mod tests {
 
     #[tokio::test]
     async fn unwritable_log_dir_keeps_the_cause_on_the_job() {
-        let dir = std::env::temp_dir().join(format!("ponte-jobs-ro-{}", Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-jobs-ro-{}", Ulid::generate()));
         std::fs::write(&dir, "a file, not a directory").expect("blocker file");
         let manager = JobManager::new(dir.join("jobs"), 1);
         let id = manager.create("tool", s(&["echo", "x"]));

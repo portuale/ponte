@@ -433,7 +433,7 @@ mod tests {
     use super::*;
 
     fn tmp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ponte-{tag}-{}", ulid::Ulid::new()));
+        let d = std::env::temp_dir().join(format!("ponte-{tag}-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }

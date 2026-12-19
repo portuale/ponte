@@ -1292,7 +1292,7 @@ mod tests {
 
     #[tokio::test]
     async fn log_cache_follows_the_file_never_serves_old_data() {
-        let d = std::env::temp_dir().join(format!("ponte-logcache-{}", ulid::Ulid::new()));
+        let d = std::env::temp_dir().join(format!("ponte-logcache-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join("emerge.log");
         std::fs::write(&file, "one\n").unwrap();
@@ -1331,7 +1331,7 @@ mod tests {
 
     #[tokio::test]
     async fn log_cache_is_bounded_lru_and_skips_failures() {
-        let d = std::env::temp_dir().join(format!("ponte-logcache-lru-{}", ulid::Ulid::new()));
+        let d = std::env::temp_dir().join(format!("ponte-logcache-lru-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join("emerge.log");
         std::fs::write(&file, "x\n").unwrap();

@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[1], ("x86".into(), "a/b".into(), "dev".into()));
 
-        let dir = std::env::temp_dir().join(format!("ponte-prof-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-prof-{}", ulid::Ulid::generate()));
         let prof = dir.join("repo/profiles");
         std::fs::create_dir_all(prof.join("default/linux/amd64/23.0")).unwrap();
         std::fs::write(
@@ -817,7 +817,7 @@ mod tests {
 
     #[test]
     fn profile_vars_follow_repo_parents_and_the_user_profile() {
-        let dir = std::env::temp_dir().join(format!("ponte-pv-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-pv-{}", ulid::Ulid::generate()));
         let g = dir.join("gentoo/profiles/base");
         let top = dir.join("ovl/profiles/top");
         let etc = dir.join("etc");
@@ -881,7 +881,7 @@ mod tests {
 
     #[test]
     fn profile_chain_follows_parents_with_a_cap() {
-        let dir = std::env::temp_dir().join(format!("ponte-chain-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-chain-{}", ulid::Ulid::generate()));
         let base = dir.join("profiles/base");
         let mid = dir.join("profiles/arch/mid");
         let top = dir.join("profiles/top");

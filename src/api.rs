@@ -2252,7 +2252,7 @@ mod source_tests {
 
     #[test]
     fn expanded_sources_are_followed_and_unsupported_ones_are_noted() {
-        let dir = std::env::temp_dir().join(format!("ponte-exp-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-exp-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(dir.join("d")).unwrap();
         let d = dir.join("d");
         std::fs::write(
@@ -2275,7 +2275,7 @@ mod source_tests {
 
     #[test]
     fn a_fifo_is_not_read() {
-        let dir = std::env::temp_dir().join(format!("ponte-fifo-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-fifo-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         let fifo = dir.join("pipe");
         let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
@@ -2289,7 +2289,7 @@ mod source_tests {
 
     #[test]
     fn sourced_files_are_followed_with_their_origin() {
-        let dir = std::env::temp_dir().join(format!("ponte-src-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-src-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(
             dir.join("make.conf"),
@@ -2327,7 +2327,7 @@ mod source_tests {
 
     #[test]
     fn source_depth_is_capped() {
-        let dir = std::env::temp_dir().join(format!("ponte-depth-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("ponte-depth-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         // make.conf -> f1 -> ... -> f8, each assigning V<n>.
         std::fs::write(dir.join("make.conf"), "source f1\n").unwrap();
