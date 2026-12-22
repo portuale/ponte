@@ -9,7 +9,7 @@
 <h1>{{ crate::i18n::t("Grafo delle dipendenze") }}</h1>
 <p>{{ crate::i18n::t("Chi richiede chi tra i pacchetti installati, raggruppati per set · dipendenze di runtime e post") }}</p>
 </div>
-<div class="ops-actions"><a class="btn" href="/installed">{{ crate::i18n::t("Installati") }}</a></div>
+<div class="ops-actions"><a class="btn" href="/graph/table">{{ crate::i18n::t("Vista a tabella") }}</a> <a class="btn" href="/installed">{{ crate::i18n::t("Installati") }}</a></div>
 </header>
 
 <section class="card dg-bar" aria-label="{{ crate::i18n::t("Ricerca e filtri") }}">
@@ -34,5 +34,5 @@
 </p>
 </aside>
 </div>
-<noscript><p class="error" role="alert">{{ crate::i18n::t("Il grafo richiede JavaScript.") }}</p></noscript>
+<noscript><p class="error" role="alert">{{ crate::i18n::t("Il grafo richiede JavaScript.") }} <a href="/graph/table">{{ crate::i18n::t("Vista a tabella") }}</a></p></noscript>
 {% endblock %}

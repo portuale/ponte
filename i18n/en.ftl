@@ -2052,3 +2052,30 @@ m153276433192c9aa = data from { $a0 } ago
 
 # it: Sul client: {0} installati, {1} falliti, {2} saltati
 md390fa6a1f14624f = On the client: { $a0 } installed, { $a1 } failed, { $a2 } skipped
+
+# it: Anche in
+mcb4bc28e2840090f = Also in
+
+# it: Dipendenze in tabella
+me1189b256d47af55 = Dependencies as a table
+
+# it: Richiede
+mece85ffa62ee89ba = Requires
+
+# it: Richiedono {0}
+m959eabdf87285105 = Requiring { $a0 }
+
+# it: Richiesti da {0}
+me6792f69ee7e7416 = Required by { $a0 }
+
+# it: Richiesto da
+mb1314128e5a3e04e = Required by
+
+# it: Vista a tabella
+m6e800670b3fac308 = Table view
+
+# it: tutti i pacchetti
+mee901d40ff1c148f = all packages
+
+# it: {0} pacchetti · pagina {1} di {2}
+mfce44b7dd2cc6963 = { $a0 } packages · page { $a1 } of { $a2 }

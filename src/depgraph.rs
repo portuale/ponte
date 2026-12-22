@@ -18,7 +18,13 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 
 use askama::Template;
-use axum::{Json, Router, extract::State, http::StatusCode, response::Html, routing::get};
+use axum::{
+    Json, Router,
+    extract::{Query, State},
+    http::StatusCode,
+    response::Html,
+    routing::get,
+};
 use serde_json::{Value, json};
 
 use crate::{AppState, api, profile_chain};
@@ -368,6 +374,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/depgraph", get(depgraph))
         .route("/graph", get(page))
+        .route("/graph/table", get(table))
 }
 
 #[derive(Template)]
@@ -394,6 +401,173 @@ fn failure(code: &str, message: String) -> (StatusCode, Json<Value>) {
 
 /// `GET /api/v1/depgraph`: `{nodes, edges, clusters, unresolved}`.
 async fn depgraph(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    match load(&state).await {
+        Ok((graph, analysis)) => (StatusCode::OK, Json(to_json(&graph, &analysis))),
+        Err((code, message)) => failure(code, message),
+    }
+}
+
+/// Rows of the table per page.
+const TABLE_PAGE: usize = 200;
+
+/// Query of `GET /graph/table`.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct TableQuery {
+    /// Substring of `cat/pkg-ver`.
+    q: String,
+    /// `system`, `profile`, `world`, `none`, or empty for all.
+    set: String,
+    /// A `cpv`: list only what it needs (`rel=needs`) or what needs it.
+    of: String,
+    rel: String,
+    page: usize,
+}
+
+/// The nodes the query selects, in graph (name) order.
+fn select(graph: &Graph, analysis: &Analysis, query: &TableQuery) -> Vec<usize> {
+    let related: Option<HashSet<usize>> =
+        graph
+            .nodes
+            .iter()
+            .position(|n| n.cpv == query.of)
+            .map(|of| {
+                graph
+                    .edges
+                    .iter()
+                    .filter_map(|&(from, to)| {
+                        if query.rel == "needs" {
+                            (from == of).then_some(to)
+                        } else {
+                            (to == of).then_some(from)
+                        }
+                    })
+                    .collect()
+            });
+    let q = query.q.trim().to_lowercase();
+    (0..graph.nodes.len())
+        // An unknown `of` selects nothing rather than everything.
+        .filter(|i| query.of.is_empty() || related.as_ref().is_some_and(|r| r.contains(i)))
+        .filter(|i| query.set.is_empty() || analysis.cluster[*i] == query.set)
+        .filter(|i| q.is_empty() || graph.nodes[*i].cpv.to_lowercase().contains(&q))
+        .collect()
+}
+
+struct TableRow {
+    cpv: String,
+    cpv_url: String,
+    cp: String,
+    ver: String,
+    slot: String,
+    set: String,
+    also: String,
+    needs: usize,
+    needed_by: usize,
+}
+
+#[derive(Template)]
+#[template(path = "graph_table.html")]
+struct TablePage {
+    title: String,
+    active: &'static str,
+    q: String,
+    set: String,
+    of: String,
+    needs_rel: bool,
+    sets: Vec<(&'static str, String)>,
+    rows: Vec<TableRow>,
+    summary: String,
+    previous: String,
+    next: String,
+    error: String,
+}
+
+fn set_label(set: &str) -> String {
+    match set {
+        "none" => crate::i18n::t("senza set"),
+        other => format!("@{other}"),
+    }
+}
+
+/// `GET /graph/table`: the graph as a table, for keyboards, screen readers
+/// and browsers without JavaScript (backlog P50).
+async fn table(State(state): State<AppState>, Query(query): Query<TableQuery>) -> Html<String> {
+    let mut page = TablePage {
+        title: crate::i18n::t("Dipendenze in tabella"),
+        active: "installed",
+        q: query.q.clone(),
+        set: query.set.clone(),
+        of: query.of.clone(),
+        needs_rel: query.rel == "needs",
+        sets: SETS
+            .iter()
+            .copied()
+            .chain(["none"])
+            .map(|s| (s, set_label(s)))
+            .collect(),
+        rows: Vec::new(),
+        summary: String::new(),
+        previous: String::new(),
+        next: String::new(),
+        error: String::new(),
+    };
+    match load(&state).await {
+        Ok((graph, analysis)) => {
+            let found = select(&graph, &analysis, &query);
+            let pages = found.len().div_ceil(TABLE_PAGE).max(1);
+            let current = query.page.clamp(1, pages);
+            page.summary = crate::i18n::tf(
+                "{0} pacchetti · pagina {1} di {2}",
+                &[&found.len(), &current, &pages],
+            );
+            let url = |to: usize| {
+                use crate::templates::url_encode as enc;
+                format!(
+                    "/graph/table?q={}&set={}&of={}&rel={}&page={to}",
+                    enc(&query.q),
+                    enc(&query.set),
+                    enc(&query.of),
+                    enc(&query.rel),
+                )
+            };
+            if current > 1 {
+                page.previous = url(current - 1);
+            }
+            if current < pages {
+                page.next = url(current + 1);
+            }
+            page.rows = found
+                .into_iter()
+                .skip((current - 1) * TABLE_PAGE)
+                .take(TABLE_PAGE)
+                .map(|i| {
+                    let node = &graph.nodes[i];
+                    let also: Vec<String> = names(&analysis.reached[i])
+                        .into_iter()
+                        .filter(|s| *s != analysis.cluster[i])
+                        .map(set_label)
+                        .collect();
+                    TableRow {
+                        cpv: node.cpv.clone(),
+                        cpv_url: crate::templates::url_encode(&node.cpv),
+                        cp: node.cp.clone(),
+                        ver: node.ver.clone(),
+                        slot: node.slot.clone(),
+                        set: set_label(analysis.cluster[i]),
+                        also: also.join(", "),
+                        needs: analysis.needs[i],
+                        needed_by: analysis.needed_by[i],
+                    }
+                })
+                .collect();
+        }
+        Err((_, message)) => page.error = message,
+    }
+    Html(crate::templates::render_html(page))
+}
+
+/// Read the installed packages and place them in their sets.
+async fn load(state: &AppState) -> Result<(Graph, Analysis), (&'static str, String)> {
     let sestante = |args: &[&str]| -> Vec<String> {
         std::iter::once(state.config.sestante_bin.clone())
             .chain(args.iter().map(|a| (*a).to_owned()))
@@ -414,16 +588,16 @@ async fn depgraph(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let deps = match deps {
         Ok(out) if out.exit == 0 => out,
         Ok(out) => {
-            return failure(
+            return Err((
                 "qdepends_failed",
                 format!(
                     "sestante qdepends exited {}: {}",
                     out.exit,
                     out.stderr.trim()
                 ),
-            );
+            ));
         }
-        Err(e) => return failure("cli_error", e.to_string()),
+        Err(e) => return Err(("cli_error", e.to_string())),
     };
     // Slots are a refinement: without them every dependency on a package
     // matches all of its installed slots.
@@ -439,7 +613,7 @@ async fn depgraph(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
         .unwrap_or_default();
     let graph = build(&parse_qdepends(&deps.stdout), &slots);
     let (system, profile) = profile_atoms(&state.config.make_profile);
-    let world = crate::catalog::world_set(&state)
+    let world = crate::catalog::world_set(state)
         .iter()
         .filter_map(|a| parse_atom(a))
         .collect();
@@ -449,7 +623,7 @@ async fn depgraph(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
         world,
     };
     let analysis = analyse(&graph, &sets);
-    (StatusCode::OK, Json(to_json(&graph, &analysis)))
+    Ok((graph, analysis))
 }
 
 #[cfg(test)]

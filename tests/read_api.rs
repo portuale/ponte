@@ -582,3 +582,24 @@ async fn graph_page_loads_the_graph_script_and_links_back() {
     assert_eq!(status, 200);
     assert!(installed.contains("href=\"/graph\""), "link to the graph");
 }
+
+#[tokio::test]
+async fn graph_table_lists_filters_and_follows_dependencies() {
+    let app = setup("app-misc/a\n", true).await;
+    let rows = |html: &str| html.matches("<th scope=\"row\"").count();
+    let (status, html) = get_text(&app.base, "/graph/table").await;
+    assert_eq!(status, 200);
+    assert_eq!(rows(&html), 4, "{html}");
+    let (_, html) = get_text(&app.base, "/graph/table?set=none").await;
+    assert_eq!(rows(&html), 1);
+    assert!(html.contains("/packages/z/z"));
+    let (_, html) = get_text(&app.base, "/graph/table?q=LIB").await;
+    assert_eq!(rows(&html), 2);
+    let (_, html) = get_text(&app.base, "/graph/table?of=app-misc%2Fa-1&rel=needs").await;
+    assert_eq!(rows(&html), 2, "a needs b and c");
+    let (_, html) = get_text(&app.base, "/graph/table?of=lib%2Fb-2&rel=needed").await;
+    assert_eq!(rows(&html), 1);
+    assert!(html.contains("/packages/app-misc/a"));
+    let (_, html) = get_text(&app.base, "/graph/table?of=no%2Fsuch-1").await;
+    assert_eq!(rows(&html), 0, "an unknown package selects nothing");
+}

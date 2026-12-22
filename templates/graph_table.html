@@ -1,0 +1,49 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head head-row">
+<div>
+<h1>{{ crate::i18n::t("Dipendenze in tabella") }}</h1>
+<p>{{ crate::i18n::t("Chi richiede chi tra i pacchetti installati, raggruppati per set · dipendenze di runtime e post") }}</p>
+</div>
+<div class="ops-actions"><a class="btn" href="/graph">{{ crate::i18n::t("Grafo delle dipendenze") }}</a></div>
+</header>
+
+<form class="card dg-bar" method="get" action="/graph/table" role="search">
+<label for="dgt-q">{{ crate::i18n::t("Cerca un pacchetto") }}</label>
+<input type="search" id="dgt-q" name="q" value="{{ q }}" size="30" />
+<label for="dgt-set">Set</label>
+<select id="dgt-set" name="set">
+<option value="">{{ crate::i18n::t("tutti") }}</option>
+{% for (value, label) in sets %}<option value="{{ value }}"{% if set == *value %} selected{% endif %}>{{ label }}</option>
+{% endfor %}
+</select>
+<button class="btn" type="submit">{{ crate::i18n::t("Filtra") }}</button>
+</form>
+
+{% if error != "" %}
+<p class="error" role="alert">{{ error }}</p>
+{% else %}
+{% if of != "" %}
+<p>{% if needs_rel %}{{ crate::i18n::tf("Richiesti da {0}", [&of]) }}{% else %}{{ crate::i18n::tf("Richiedono {0}", [&of]) }}{% endif %} · <a href="/graph/table">{{ crate::i18n::t("tutti i pacchetti") }}</a></p>
+{% endif %}
+<p class="muted" role="status">{{ summary }}</p>
+<section class="card flush">
+<table class="pkg flat" aria-label="{{ crate::i18n::t("Dipendenze in tabella") }}">
+<thead><tr><th scope="col">{{ crate::i18n::t("Pacchetto") }}</th><th scope="col">{{ crate::i18n::t("Versione") }}</th><th scope="col">Slot</th><th scope="col">Set</th><th scope="col">{{ crate::i18n::t("Anche in") }}</th><th scope="col">{{ crate::i18n::t("Richiede") }}</th><th scope="col">{{ crate::i18n::t("Richiesto da") }}</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr>
+<th scope="row" class="mono"><a href="/packages/{{ r.cp }}">{{ r.cp }}</a></th>
+<td class="mono">{{ r.ver }}</td><td>{{ r.slot }}</td><td>{{ r.set }}</td><td>{{ r.also }}</td>
+<td>{% if r.needs > 0 %}<a href="/graph/table?of={{ r.cpv_url }}&amp;rel=needs" aria-label="{{ crate::i18n::tf("Richiesti da {0}", [&r.cpv]) }}">{{ r.needs }}</a>{% else %}0{% endif %}</td>
+<td>{% if r.needed_by > 0 %}<a href="/graph/table?of={{ r.cpv_url }}&amp;rel=needed" aria-label="{{ crate::i18n::tf("Richiedono {0}", [&r.cpv]) }}">{{ r.needed_by }}</a>{% else %}0{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</section>
+<nav class="ops-actions" aria-label="{{ crate::i18n::t("Pagine") }}">
+{% if previous != "" %}<a class="btn" href="{{ previous }}" rel="prev">{{ crate::i18n::t("Precedente") }}</a>{% endif %}
+{% if next != "" %}<a class="btn" href="{{ next }}" rel="next">{{ crate::i18n::t("Successiva") }}</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

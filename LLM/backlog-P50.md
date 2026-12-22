@@ -17,3 +17,7 @@ Dopo P49:
   loro set e dipendenti;
 - una prova in un browser dell'utente (resa dei colori, dimensioni, lentezza
   con tutti i cluster aperti).
+
+## Fatto
+
+- 2026-12-22: vista a tabella `/graph/table` (resa dal server, senza JS): filtri per testo e set, 200 righe per pagina, da «Richiede»/«Richiesto da» si passa ai pacchetti collegati. Provata con i dati veri (2.200 pacchetti, ~0,1 s).
