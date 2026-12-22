@@ -603,3 +603,15 @@ async fn graph_table_lists_filters_and_follows_dependencies() {
     let (_, html) = get_text(&app.base, "/graph/table?of=no%2Fsuch-1").await;
     assert_eq!(rows(&html), 0, "an unknown package selects nothing");
 }
+
+#[tokio::test]
+async fn graph_revision_changes_with_the_sets() {
+    let app = setup("app-misc/a\n", true).await;
+    let (_, graph) = get(&app.base, "/api/v1/depgraph").await;
+    let (status, first) = get(&app.base, "/api/v1/depgraph/revision").await;
+    assert_eq!(status, 200);
+    assert_eq!(first["revision"], graph["revision"]);
+    std::fs::write(app.dir.join("world"), "z/z\n").expect("world file");
+    let (_, second) = get(&app.base, "/api/v1/depgraph/revision").await;
+    assert_ne!(first["revision"], second["revision"]);
+}

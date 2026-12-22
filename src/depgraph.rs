@@ -21,6 +21,7 @@
 //! pulled in by no set (what `emerge --depclean` would take out).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use askama::Template;
@@ -469,6 +470,7 @@ pub fn to_json(graph: &Graph, analysis: &Analysis) -> Value {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/depgraph", get(depgraph))
+        .route("/api/v1/depgraph/revision", get(revision))
         .route("/graph", get(page))
         .route("/graph/table", get(table))
 }
@@ -495,12 +497,34 @@ fn failure(code: &str, message: String) -> (StatusCode, Json<Value>) {
     )
 }
 
-/// `GET /api/v1/depgraph`: `{nodes, edges, clusters, unresolved}`.
+/// `GET /api/v1/depgraph`: `{nodes, edges, build_edges, clusters,
+/// unresolved, revision}`.
 async fn depgraph(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     match load(&state).await {
-        Ok((graph, analysis)) => (StatusCode::OK, Json(to_json(&graph, &analysis))),
+        Ok((graph, analysis)) => (StatusCode::OK, Json(with_revision(&graph, &analysis))),
         Err((code, message)) => failure(code, message),
     }
+}
+
+/// `GET /api/v1/depgraph/revision`: `{revision}` alone, for an open page to
+/// notice that the installed packages or the sets changed.
+async fn revision(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    match load(&state).await {
+        Ok((graph, analysis)) => {
+            let revision = with_revision(&graph, &analysis)["revision"].take();
+            (StatusCode::OK, Json(json!({ "revision": revision })))
+        }
+        Err((code, message)) => failure(code, message),
+    }
+}
+
+/// [`to_json`] plus a hash of its content.
+fn with_revision(graph: &Graph, analysis: &Analysis) -> Value {
+    let mut value = to_json(graph, analysis);
+    let mut hasher = DefaultHasher::new();
+    value.to_string().hash(&mut hasher);
+    value["revision"] = Value::String(format!("{:016x}", hasher.finish()));
+    value
 }
 
 /// Rows of the table per page.

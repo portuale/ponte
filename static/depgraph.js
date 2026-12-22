@@ -235,6 +235,12 @@ function isCollapsed(g, expanded, idx) {
   return !expanded.has(g.nodes[idx].cluster);
 }
 
+/** Where the packages of `old` (indices) are in `next`, by name and version. */
+export function remap(old, next, indices) {
+  const at = new Map(next.nodes.map((node, i) => [node.cpv, i]));
+  return indices.map((i) => at.get(old.nodes[i].cpv)).filter((i) => i !== undefined);
+}
+
 export const palette = COLORS;
 
 // ---------------------------------------------------------------------------
@@ -258,6 +264,8 @@ export class PonteDepgraph extends HTMLElement {
   #build = false;
   /** How many packages of a cluster are drawn, once more were asked for. */
   #limits = new Map();
+  #revision = null;
+  #timer = null;
   #byId = (id) => document.getElementById(id);
 
   connectedCallback() {
@@ -266,16 +274,49 @@ export class PonteDepgraph extends HTMLElement {
       this.#status(t("libreria del grafo non disponibile"));
       return;
     }
-    fetch(this.getAttribute("src") ?? "/api/v1/depgraph", { headers: { accept: "application/json" } })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
+    this.#fetch()
       .then((data) => this.#start(data))
       .catch((e) => this.#status(t("grafo non disponibile: {0}", e.message)));
   }
 
+  async #fetch(suffix = "") {
+    const src = this.getAttribute("src") ?? "/api/v1/depgraph";
+    const res = await fetch(src + suffix, { headers: { accept: "application/json" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  /** Offer a reload when the server's graph is no longer the drawn one. */
+  async checkRevision() {
+    const button = this.#byId("dg-reload");
+    if (!button || document.hidden) return;
+    try {
+      const { revision } = await this.#fetch("/revision");
+      button.hidden = revision === this.#revision;
+    } catch {
+      // A server that is away says so elsewhere; ask again later.
+    }
+  }
+
+  /** Load the graph again, keeping what is open and selected. */
+  async #reload() {
+    const data = await this.#fetch();
+    const old = this.#g;
+    const next = indexGraph(data);
+    this.#pinned = new Set(remap(old, next, [...this.#pinned]));
+    this.#selected = this.#selected === null ? null : (remap(old, next, [this.#selected])[0] ?? null);
+    this.#focus = this.#focus === null ? null : (remap(old, next, [this.#focus])[0] ?? null);
+    this.#g = next;
+    this.#revision = data.revision;
+    this.#showCounts(data);
+    this.#hits = matchSet(next, this.#byId("dg-q")?.value ?? "");
+    this.#render(true);
+    if (this.#selected === null) this.#panel(null);
+    this.#byId("dg-reload").hidden = true;
+  }
+
   disconnectedCallback() {
+    clearInterval(this.#timer);
     this.#cy?.destroy();
   }
 
@@ -291,11 +332,8 @@ export class PonteDepgraph extends HTMLElement {
 
   #start(data) {
     this.#g = indexGraph(data);
-    const total = data.nodes.length;
-    const parts = CLUSTERS.filter((c) => (data.clusters[c] ?? 0) > 0).map(
-      (c) => `${CLUSTER_LABEL[c]} ${data.clusters[c]}`,
-    );
-    this.#status(t("{0} pacchetti · {1} dipendenze · {2}", total, data.edges.length, parts.join(" · ")));
+    this.#revision = data.revision;
+    this.#showCounts(data);
     this.#cy = globalThis.cytoscape({
       container: this,
       elements: [],
@@ -310,6 +348,14 @@ export class PonteDepgraph extends HTMLElement {
     });
     this.#bindControls();
     this.#render(true);
+    this.#timer = setInterval(() => this.checkRevision(), 30_000);
+  }
+
+  #showCounts(data) {
+    const parts = CLUSTERS.filter((c) => (data.clusters[c] ?? 0) > 0).map(
+      (c) => `${CLUSTER_LABEL[c]} ${data.clusters[c]}`,
+    );
+    this.#status(t("{0} pacchetti · {1} dipendenze · {2}", data.nodes.length, data.edges.length, parts.join(" · ")));
   }
 
   #style() {
@@ -429,6 +475,9 @@ export class PonteDepgraph extends HTMLElement {
     build?.addEventListener("change", () => {
       this.#build = build.checked;
       this.#render(false);
+    });
+    this.#byId("dg-reload")?.addEventListener("click", () => {
+      this.#reload().catch((e) => this.#status(t("grafo non disponibile: {0}", e.message)));
     });
     this.#byId("dg-reset")?.addEventListener("click", () => {
       this.#expanded.clear();

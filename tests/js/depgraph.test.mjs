@@ -4,7 +4,7 @@ import test from "node:test";
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {}, get() {} };
-const { buildScene, indexGraph, isBuildStep, matchSet, members, neighbourhood, searchNodes, whyPath } =
+const { buildScene, indexGraph, isBuildStep, matchSet, members, neighbourhood, remap, searchNodes, whyPath } =
   await import("../../static/depgraph.js");
 
 // w/a -> w/b -> l/c <- s/s ; l/hub needed by everyone ; z/z alone.
@@ -131,4 +131,9 @@ test("packages past the limit stand as one node until asked for", () => {
   assert.equal(more.count, 2);
   const all = buildScene(g, { ...open, limits: new Map([["system", 3]]) });
   assert.equal(all.nodes.some((n) => n.kind === "more"), false);
+});
+
+test("a reloaded graph keeps the same packages by name, dropping the gone", () => {
+  const next = indexGraph({ nodes: [node("l/c", "system", 1), node("w/a", "world", 0)], edges: [], clusters: {} });
+  assert.deepEqual(remap(g, next, [0, 1, 2]), [1, 0]);
 });

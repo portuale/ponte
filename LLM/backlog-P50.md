@@ -24,3 +24,4 @@ Dopo P49:
 - 2026-12-22: dipendenze di build e installazione (`DEPEND`, `BDEPEND`, `IDEPEND`) contate nei set, come `emerge --depclean` (prima 210 pacchetti risultavano «senza set», 191 a torto; ora 12, di cui 11 nella lista di `depclean`); archi tratteggiati a richiesta, colonna «Per la build di» nella tabella. Resta l'approssimazione sugli slot: `depclean` toglie anche versioni vecchie in altri slot che il grafo tiene.
 - 2026-12-22: i set statici nominati in `world_sets` (anche annidati) contano come `@world`; quelli calcolati da Portage non sono seguiti. Su questa macchina `world_sets` è vuoto: provato solo con file di test.
 - 2026-12-22: oltre i 150 pacchetti di un gruppo c'è un nodo «altri N» (e un bottone nel pannello) che ne mostra altri 150.
+- 2026-12-22: la pagina aperta chiede ogni 30 s `/api/v1/depgraph/revision`; se pacchetti o set sono cambiati offre un bottone che ricarica il grafo tenendo aperto e selezionato quel che c'era.
