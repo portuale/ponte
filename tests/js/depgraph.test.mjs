@@ -122,3 +122,13 @@ test("a build dependency explains why a package is installed", () => {
   assert.equal(buildScene(g, { ...open, build: true }).edges.length, 1);
   assert.equal(buildScene(g, { ...open, path: [1, 0] }).edges.length, 1);
 });
+
+test("packages past the limit stand as one node until asked for", () => {
+  const open = { expanded: new Set(["system"]), pinned: new Set(), hubLimit: Infinity, limit: 1 };
+  const more = buildScene(g, open).nodes.find((n) => n.kind === "more");
+  assert.equal(more.id, "more:system");
+  assert.equal(more.parent, "c:system");
+  assert.equal(more.count, 2);
+  const all = buildScene(g, { ...open, limits: new Map([["system", 3]]) });
+  assert.equal(all.nodes.some((n) => n.kind === "more"), false);
+});

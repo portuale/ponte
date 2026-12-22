@@ -2097,3 +2097,9 @@ m11bf71ad7848787a = Sets keep build and install dependencies too, as emerge --de
 
 # it: Mostra le dipendenze di build e installazione (tratteggiate)
 m969c47173a63f167 = Show build and install dependencies (dashed)
+
+# it: Mostra altri {0}
+m0391e9773178c8fb = Show { $a0 } more
+
+# it: altri {0}
+mc22f27ec82d75137 = { $a0 } more

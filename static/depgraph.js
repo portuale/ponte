@@ -158,7 +158,7 @@ export function neighbourhood(g, idx, limit = 60) {
  * packages; edges to packages that are not drawn are folded into an edge to
  * their cluster when that one is collapsed, and dropped otherwise.
  */
-export function buildScene(g, { expanded, pinned, hubLimit, limit = 150, build = false, path = null }) {
+export function buildScene(g, { expanded, pinned, hubLimit, limit = 150, limits = new Map(), build = false, path = null }) {
   const nodes = [];
   const shown = new Set();
   const counts = {};
@@ -170,7 +170,7 @@ export function buildScene(g, { expanded, pinned, hubLimit, limit = 150, build =
       nodes.push({ id: `c:${c}`, kind: "cluster", cluster: c, label: `${CLUSTER_LABEL[c]} (${total})`, count: total });
       continue;
     }
-    const m = members(g, c, { hubLimit, limit, pinned });
+    const m = members(g, c, { hubLimit, limit: limits.get(c) ?? limit, pinned });
     const hidden = m.hubs + m.rest;
     const note = hidden > 0 ? t(" · {0} di {1}", m.shown.length, total) : ` (${total})`;
     nodes.push({ id: `c:${c}`, kind: "group", cluster: c, label: `${CLUSTER_LABEL[c]}${note}`, count: total });
@@ -186,6 +186,10 @@ export function buildScene(g, { expanded, pinned, hubLimit, limit = 150, build =
         label: shortName(node),
         size: 12 + Math.min(34, Math.sqrt(node.needed_by) * 3),
       });
+    }
+    // The packages past the limit stand as one node that brings in the next.
+    if (m.rest > 0) {
+      nodes.push({ id: `more:${c}`, kind: "more", parent: `c:${c}`, cluster: c, label: t("altri {0}", m.rest), count: m.rest });
     }
   }
   const edges = [];
@@ -252,6 +256,8 @@ export class PonteDepgraph extends HTMLElement {
   #hubLimit = 150;
   #focus = null;
   #build = false;
+  /** How many packages of a cluster are drawn, once more were asked for. */
+  #limits = new Map();
   #byId = (id) => document.getElementById(id);
 
   connectedCallback() {
@@ -339,6 +345,22 @@ export class PonteDepgraph extends HTMLElement {
         },
       },
       {
+        selector: "node[kind = 'more']",
+        style: {
+          "background-color": "#fff",
+          "border-width": 2,
+          "border-style": "dashed",
+          "border-color": color,
+          shape: "round-rectangle",
+          width: 60,
+          height: 28,
+          label: "data(label)",
+          "font-size": 10,
+          color,
+          "text-valign": "center",
+        },
+      },
+      {
         selector: "node[kind = 'group']",
         style: {
           "background-color": color,
@@ -411,6 +433,7 @@ export class PonteDepgraph extends HTMLElement {
     this.#byId("dg-reset")?.addEventListener("click", () => {
       this.#expanded.clear();
       this.#pinned.clear();
+      this.#limits.clear();
       this.#focus = null;
       this.#selected = null;
       this.#render(true);
@@ -454,11 +477,18 @@ export class PonteDepgraph extends HTMLElement {
     if (kind === "cluster") {
       this.#expanded.add(node.data("cluster"));
       this.#render(true);
+    } else if (kind === "more") {
+      this.#showMore(node.data("cluster"));
     } else if (kind === "group") {
       this.#panelCluster(node.data("cluster"));
     } else if (kind === "pkg") {
       this.#select(node.data("idx"));
     }
+  }
+
+  #showMore(cluster) {
+    this.#limits.set(cluster, (this.#limits.get(cluster) ?? 150) + 150);
+    this.#render(true);
   }
 
   /** Select a drawn package; redraw first when its path is not all drawn. */
@@ -493,6 +523,7 @@ export class PonteDepgraph extends HTMLElement {
         pinned: this.#pinned,
         hubLimit: this.#hubLimit,
         build: this.#build,
+        limits: this.#limits,
         path: this.#selected === null ? null : whyPath(g, this.#selected),
       });
     }
@@ -659,6 +690,19 @@ export class PonteDepgraph extends HTMLElement {
       this.#render(true);
     });
     box.append(b);
+    const { rest } = members(g, cluster, {
+      hubLimit: this.#hubLimit,
+      limit: this.#limits.get(cluster) ?? 150,
+      pinned: this.#pinned,
+    });
+    if (rest > 0) {
+      const more = el("button", { type: "button", class: "btn" }, t("Mostra altri {0}", Math.min(150, rest)));
+      more.addEventListener("click", () => {
+        this.#showMore(cluster);
+        this.#panelCluster(cluster);
+      });
+      box.append(" ", more);
+    }
   }
 
   #panel(idx, path) {
