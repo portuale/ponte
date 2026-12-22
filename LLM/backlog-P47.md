@@ -23,3 +23,9 @@ Da chiedere a portuale (una scelta del proprietario):
 
 Oggi: `-E "CONFIG_PROTECT=/etc /etc/portage"` nell'ambiente dell'agent
 (`docs/agent-tls.md`).
+
+
+## Decisioni del 2026-12-22 (riferite dalla sessione portuale)
+
+- #1124: si seguono i symlink a directory (in lavorazione); la radice resta `--root`/`$ROOT`/`/` (niente `EPREFIX`) e una directory non è ammessa come argomento.
+- Con un prefisso, per la radice non cambia nulla rispetto a oggi.

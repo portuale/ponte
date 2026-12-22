@@ -9,3 +9,9 @@ Richiesta registrata in `portuale` come #1119 (2026-12-22, commit `0be3e1c4`, ra
 - Si cambia solo la fonte dei dati: `mrg --pretend --remote-hostname=…` con la stessa cache del piano locale, e si toglie il marcatore «finta» dal template e dai test.
 - Il template della pagina finta (P56) è già quello che userà il piano vero.
 - Opzioni, `--keep-going` e avviso «solo pacchetti binari» restano come in P56.
+
+
+## Decisioni del 2026-12-22 (riferite dalla sessione portuale)
+
+- #1119: l'anteprima non deve modificare nulla né sul server né sul client; l'anteprima remota va corretta prima di ammettere `--pretend`.
+- Da verificare in portuale: l'anteprima sembra risolvere sui pacchetti installati del server, non del client. Finché è così, ponte non deve presentarla come piano del client.

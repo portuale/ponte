@@ -8,3 +8,10 @@ Richiesta registrata in `portuale` come #1123 (2026-12-22, commit `55029f32`, ra
 
 - Resta `revdep-rebuild` ammesso solo con `-p`: il proprietario lo vuole abilitabile anche senza, da chiedere a portuale.
 - Da verificare se è sicuro come job root: binhost solo da `make.conf`, firme GPG.
+
+
+## Decisioni del 2026-12-22 (riferite dalla sessione portuale)
+
+- #1123: `revdep-rebuild` senza `-p` non si ammette: `sestante` non lancia mai `emerge`, quindi non farebbe nulla. Questo supera la richiesta qui sopra.
+- Flusso in ponte, in due job: `sestante revdep-rebuild -p --json`, poi un normale `emerge --oneshot cat/pn:slot …` con i pacchetti letti dal primo.
+- Portuale aggiungerà solo la riga `--json` nell'allowlist (non ancora fatta).
