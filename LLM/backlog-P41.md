@@ -1,6 +1,9 @@
 # P41 — applet che scrivono (bloccata dalla allowlist dell'agent)
 
-Status: bloccata (repo `portuale`: allowlist dell'agent, da chiedere lì con un numero libero).
+Status: bloccata (repo `portuale`: allowlist dell'agent, richiesta registrata lì).
+
+Richiesta registrata in `portuale` come #1121 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); non implementata.
+Il proprietario accetta i rischi di `euse` ed `eclean` eseguiti come root (2026-12-22).
 
 Verificato il 2026-12-07 in `portuale/crates/portuale-agent-proto/src/validate.rs`
 (`validate_argv`, applet ammessi: `emerge`, `revdep-rebuild`, `qcheck`,

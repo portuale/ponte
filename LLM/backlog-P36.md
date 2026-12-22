@@ -1,10 +1,12 @@
 # P36 — cambio profilo (bloccata: applet `sestante profile` da chiedere a portuale)
 
 Status: bloccata (repo `portuale`: nuovo applet `sestante profile` e voce nella
-allowlist dell'agent, da chiedere lì con un numero libero). Decisione del
+allowlist dell'agent, richiesta registrata lì). Decisione del
 proprietario, 2026-12-07: reimplementare solo il modulo `profile` di eselect
 come applet di sestante; `eselect` resta un programma esterno e nessun altro
 modulo o lanciatore di plugin viene riprodotto.
+
+Richiesta registrata in `portuale` come #1120 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); non implementata.
 
 Verificato il 2026-12-07: nessun `profile` in `portuale/crates/sestante/src/applets`
 e nessuna voce in `portuale-agent/src/auth.rs` / `validate.rs`.

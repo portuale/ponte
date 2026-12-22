@@ -11,6 +11,7 @@ Da fare:
   scheda del terminale in sola lettura (P45: smonta xterm, viewer, «Prendi il
   controllo»), viewer del log (P43) e schede Pacchetti/elog (P44) dopo la
   correzione dei margini.
+- Client remoti (da P53 e P54): verifica e «Installa su…» con agent vero e client vero.
 - Autenticazione di ponte: rimandata dal proprietario il 2026-12-07 («per il
   momento non serve»). Oggi i WebSocket e i moduli si difendono solo con
   `Origin == Host`; `docs/architecture.md` §1 dice «nessuna autenticazione».
