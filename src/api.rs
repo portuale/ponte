@@ -518,10 +518,10 @@ async fn op_install(
         argv.push("--usepkgonly".to_owned());
     }
     if let Some(jobs) = body.jobs {
-        if jobs == 0 {
+        if jobs == 0 || jobs > validate::MAX_JOBS {
             return error(
                 "invalid_jobs",
-                "jobs must be >= 1".to_owned(),
+                format!("jobs must be between 1 and {}", validate::MAX_JOBS),
                 StatusCode::UNPROCESSABLE_ENTITY,
             );
         }

@@ -127,8 +127,10 @@ fn is_keyword_token(tok: &str) -> bool {
 /// Maximum number of tokens and bytes per token accepted from the field.
 const MAX_EXTRA_TOKENS: usize = 64;
 const MAX_TOKEN_LEN: usize = 256;
-/// `--jobs` ceiling (the agent will make this configurable).
-pub const MAX_JOBS: u32 = 64;
+/// The agent's ceilings (`portuale-agent-proto`, private there): a higher
+/// value only makes a job the agent refuses.
+pub const MAX_JOBS: u32 = 16;
+const MAX_BACKTRACK: u32 = 100;
 
 /// A rejected extra-argument token: `{error: invalid_arg, index, token,
 /// reason}` in the API, an inline message under the field in the UI.
@@ -307,7 +309,8 @@ const UPDATE_OPTS: &[OptSpec] = &[
         Some('j'),
         Val::Int {
             max: MAX_JOBS,
-            optional: true,
+            // The agent refuses `--jobs` without a number.
+            optional: false,
         },
     ),
     opt("load-average", None, Val::Float),
@@ -315,7 +318,7 @@ const UPDATE_OPTS: &[OptSpec] = &[
         "backtrack",
         None,
         Val::Int {
-            max: 1000,
+            max: MAX_BACKTRACK,
             optional: false,
         },
     ),
@@ -558,6 +561,12 @@ pub fn validate_update_argv(tokens: &[String]) -> Result<(), InvalidArg> {
                         check_value(spec.val, spec.long, next)
                             .map_err(|r| InvalidArg::new(i + 1, next, r))?;
                         i += 1;
+                    } else {
+                        return Err(InvalidArg::new(
+                            i,
+                            tok,
+                            crate::i18n::tf("--{0} richiede un valore", &[&spec.long]),
+                        ));
                     }
                     break;
                 }
@@ -741,7 +750,6 @@ mod tests {
             "-j4",
             "-j 4",
             "--jobs=8",
-            "--jobs",
             "--with-bdeps=y",
             "--with-bdeps n",
             "--load-average 3.5",
@@ -909,6 +917,10 @@ mod tests {
     #[test]
     fn extra_rejects_bad_option_values() {
         for bad in [
+            "--jobs",
+            "-j",
+            "--jobs=17",
+            "--backtrack=101",
             "--jobs=0",
             "--jobs=999",
             "--jobs=x",

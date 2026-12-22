@@ -2,7 +2,7 @@
 
 Regole (le stesse di portuale, vedi `portuale/LLM/skills/portuale-slice-delivery`):
 
-- I numeri `P<n>` sono **sequenziali e non si riusano mai**. Prima di aprirne uno si cerca il successivo libero (ultimo usato: **P68**).
+- I numeri `P<n>` sono **sequenziali e non si riusano mai**. Prima di aprirne uno si cerca il successivo libero (ultimo usato: **P70**).
 - Ogni **residuo** di un lavoro ha un proprio numero: nulla resta solo in un messaggio di commit o in una risposta.
 - Una voce chiusa porta lo stato, la data e **una riga di motivazione**: `**<STATO> <data> (…; era: OPEN …)**`.
   - **DONE** — fatto, con il commit.
@@ -89,4 +89,6 @@ Controllo: `python3 -I LLM/tools/backlog_check.py` (P16) prima di ogni commit ch
 65. **P65 — OPEN. Catalyst da ponte.** Ultimo punto della roadmap di `architecture.md` §8 (job lunghi a più fasi, con eventi per fase); gli applet `sestante catalyst *` esistono, l'allowlist dell'agent non li ammette; dettagli in `LLM/backlog-P65.md`.
 66. **P66 — DONE 2026-12-22 (branch main; era: OPEN). Diagnosi remota dagli eventi `remote_*`.** Gli eventi `remote_preflight`, `remote_error` e `remote_summary` finiscono in `Job.remote` e guidano diagnosi ed esito della verifica, con il testo del log come ripiego; il job mostra i conteggi installati/falliti/saltati; corretta anche la verifica di un client, che l'agent rifiutava senza `--getbinpkgonly`; dettagli in `LLM/backlog-P66.md`.
 67. **P67 — OPEN. Installazione non-root con agent.** Unit, utente, README e test fatti, catena ponte → agent vero provata senza root (2026-12-22); resta la prova di un'installazione pulita come root; dettagli in `LLM/backlog-P67.md`.
-68. **P68 — OPEN. `--keep-going` sui client è rifiutato dall'agent.** L'allowlist `mrg` non ha `--keep-going` (che `mrg` supporta): fallisce ogni installazione su client con la casella spuntata, e la pagina di aggiornamento di un client la accende di default; da decidere se chiederlo a portuale o toglierlo da ponte; dettagli in `LLM/backlog-P68.md`.
+68. **P68 — BLOCCATA (portuale #1128; repo `portuale`, allowlist `mrg`). `--keep-going` sui client è rifiutato dall'agent.** L'allowlist `mrg` non ha `--keep-going` (che `mrg` supporta): fallisce ogni installazione su client con la casella spuntata, e la pagina di aggiornamento di un client la accende di default; chiesto a portuale; dettagli in `LLM/backlog-P68.md`.
+69. **P69 — DONE 2026-12-22 (branch main; era: OPEN). Argv dei job locali contro l'allowlist vera.** `tests/agent_allowlist.rs` passa al validatore dell'agent gli argv di endpoint, «Argomenti extra» e Terminale; allineati i limiti (`--jobs` 1-16 e mai senza numero, `--backtrack` ≤ 100, anche nell'API di installazione); resta `--complete-graph`, P70; dettagli in `LLM/backlog-P69.md`.
+70. **P70 — OPEN. `--complete-graph` negli «Argomenti extra» è rifiutato dall'agent.** Ponte lo accetta, l'allowlist `emerge` no; da decidere se chiederlo a portuale (consigliato: `emerge` lo supporta) o toglierlo da ponte; dettagli in `LLM/backlog-P70.md`.
