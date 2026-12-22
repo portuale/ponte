@@ -1,7 +1,9 @@
 # P47 — config-update sull'agent con un prefisso (bloccata)
 
 Status: bloccata (repo `portuale`: `sestante dispatch-conf`/`etc-update` e allowlist
-dell'agent, da chiedere lì con un numero libero).
+dell'agent).
+
+Richiesta registrata in `portuale` come #1124 (2026-12-22, commit `55029f32`, ramo `backlog/open-1222`); non implementata.
 
 Verificato il 2026-12-07 (`portuale/crates/sestante/src/{common.rs,applets/cfgprotect.rs}`):
 - la radice è `--root`, `$ROOT` o `/`; `EPREFIX` conta solo per l'allowlist
