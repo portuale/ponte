@@ -1,16 +1,24 @@
 [Unit]
-Description=ponte-daemon - web UI for portuale (axum, root)
+Description=ponte-daemon - web UI for portuale (non-root)
 Documentation=file:///usr/share/doc/ponte-daemon/README.md
-After=network-online.target
-Wants=network-online.target
+After=network-online.target portuale-agent.socket
+Wants=network-online.target portuale-agent.socket
 
 [Service]
 Type=simple
-User=root
-Group=root
+# L'utente e il gruppo `ponte` vengono da systemd/ponte.sysusers. Il gruppo
+# deve essere quello primario: l'agent ammette sul socket solo root e il gid
+# `ponte`. `portage` serve a leggere emerge.log e i log di Portage.
+User=ponte
+Group=ponte
+SupplementaryGroups=portage
 ExecStart=/usr/sbin/ponte-daemon
 Environment=PONTE_LISTEN=127.0.0.1:8080
-Environment=PONTE_PORTUALE_BIN=/usr/lib/portuale/portuale
+# L'agent accetta solo programmi in $EPREFIX/usr/bin: con un prefisso scrivi
+# qui <EPREFIX>/usr/bin/portuale (sestante è quello nella stessa directory) e
+# imposta anche PONTE_SHELL_BIN=<EPREFIX>/bin/bash.
+Environment=PONTE_PORTUALE_BIN=/usr/bin/portuale
+Environment=PONTE_AGENT_SOCKET=/run/portuale/agent.sock
 Environment=PONTE_MAX_JOBS=1
 Environment=PONTE_JOB_DIR=/run/ponte/jobs
 # Secondo agent (P60): decommenta e adatta. Con TLS al posto di SOCKET servono
@@ -23,10 +31,12 @@ StateDirectory=ponte
 StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=5
+# Ponte scrive solo nelle due directory qui sopra: tutto il resto lo modifica
+# l'agent.
+NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/run/ponte/jobs /var/lib/ponte /var/lib/portage/world /etc/portage
 
 [Install]
 WantedBy=multi-user.target

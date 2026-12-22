@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 /// Dev default per the spec; production overrides this with
-/// `/usr/lib/portuale/portuale` via `PONTE_PORTUALE_BIN`.
+/// `/usr/bin/portuale` via `PONTE_PORTUALE_BIN` (the agent admits only
+/// programs in `$EPREFIX/usr/bin`).
 const DEFAULT_PORTUALE_BIN: &str = "target/release/portuale";
 const DEFAULT_MAX_JOBS: usize = 1;
 const DEFAULT_JOB_DIR: &str = "/run/ponte/jobs";

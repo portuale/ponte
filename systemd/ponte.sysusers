@@ -1,0 +1,2 @@
+# Utente di ponte-daemon (systemd-sysusers): installare in /usr/lib/sysusers.d/ponte.conf
+u ponte - "ponte web UI" /var/lib/ponte

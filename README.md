@@ -3,15 +3,20 @@
 # ponte-daemon
 
 Web UI (HTMX server-rendered + JSON API) for Gentoo package management.
-A root axum daemon wraps the read-only `portuale`/`sestante` CLIs as
-subprocesses — never linked as libraries.
+`ponte-daemon` (axum) runs as an unprivileged user: it reads through the
+`portuale`/`sestante` CLIs as subprocesses (never linked as libraries) and
+hands every write job to `portuale-agent`, the only root component
+(`docs/architecture.md`). Without an agent the write jobs run as ponte's own
+user and fail for lack of privileges.
 
 ## Run
 
 ```bash
 cargo build --release
-sudo PONTE_LISTEN=127.0.0.1:8080 \
-     PONTE_PORTUALE_BIN=/usr/lib/portuale/portuale \
+# as an unprivileged user in the `ponte` group, with portuale-agent.socket active
+PONTE_PORTUALE_BIN=/usr/bin/portuale \
+PONTE_AGENT_SOCKET=/run/portuale/agent.sock \
+PONTE_JOB_DIR=/tmp/ponte-jobs PONTE_STATE_DIR=/tmp/ponte-state \
      ./target/release/ponte-daemon
 # open http://127.0.0.1:8080/
 ```
@@ -21,7 +26,7 @@ Env (`src/config.rs`, all `PONTE_*`):
 | var | default | meaning |
 |---|---|---|
 | `PONTE_LISTEN` | `127.0.0.1:8080` | TCP address to bind |
-| `PONTE_PORTUALE_BIN` | dev: `target/release/portuale`; prod: `/usr/lib/portuale/portuale` (set by the systemd unit) | read-only portuale CLI |
+| `PONTE_PORTUALE_BIN` | dev: `target/release/portuale`; prod: `/usr/bin/portuale` (set by the systemd unit) | portuale CLI, used directly for reads and named in the agent jobs (must be in `$EPREFIX/usr/bin`) |
 | `PONTE_SHELL_BIN` | `/bin/bash` | shell della «Nuova shell root» (`<shell> -l`, solo con l'agent): con l'agent sotto un `EPREFIX` deve essere `<EPREFIX>/bin/bash`, l'unico percorso che l'agent ammette; l'agent deve avere `--allow-root-shell` |
 | `PONTE_SESTANTE_BIN` | sibling `sestante` next to the portuale bin | eix backend |
 | `PONTE_MAX_JOBS` | `1` | max concurrently running write jobs |
@@ -58,17 +63,36 @@ Env (`src/config.rs`, all `PONTE_*`):
 
 ## systemd
 
+Needs `portuale` and `portuale-agent` installed, with the agent's units from
+`portuale/packaging/systemd/`. The agent admits only root and the `ponte` group
+on its socket, so create the user first.
+
 ```bash
+sudo install -m 755 target/release/ponte-daemon /usr/sbin/
+sudo install -m 644 systemd/ponte.sysusers /usr/lib/sysusers.d/ponte.conf
+sudo systemd-sysusers
 sudo cp systemd/ponte.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now ponte.service
+sudo systemctl enable --now portuale-agent.socket ponte.service
 systemctl status ponte.service
 ```
 
-The unit runs `/usr/sbin/ponte-daemon` as root with
-`PONTE_LISTEN=127.0.0.1:8080` and `PONTE_PORTUALE_BIN=/usr/lib/portuale/portuale`.
-`eix-update` stays on its external timer; the UI shows `eix_cache_mtime`
-and answers 409 `eix_cache_missing` when the cache is absent.
+The unit runs `/usr/sbin/ponte-daemon` as `ponte:ponte` (plus the `portage`
+group, to read `emerge.log` and the Portage logs) on `127.0.0.1:8080`, with
+`PONTE_AGENT_SOCKET=/run/portuale/agent.sock` and
+`PONTE_PORTUALE_BIN=/usr/bin/portuale`. It can write only its own
+`/run/ponte/jobs` and `/var/lib/ponte`. There is **no authentication**: keep it
+on the loopback address.
+
+- With an `EPREFIX`, override `PONTE_PORTUALE_BIN` with
+  `<EPREFIX>/usr/bin/portuale` and set `PONTE_SHELL_BIN=<EPREFIX>/bin/bash`; the
+  agent's unit needs `Environment=EPREFIX=<EPREFIX>`.
+- The root shell, `dispatch-conf` and `etc-update` need the agent started with
+  `--allow-root-shell` (a drop-in, see the comments in the agent's unit).
+- Read-only tools (`qcheck`, `revdep-rebuild -p`) and the pending-config diffs
+  run as `ponte`, so they do not see files only root can read.
+- `eix-update` stays on its external timer; the UI shows `eix_cache_mtime`
+  and answers 409 `eix_cache_missing` when the cache is absent.
 
 Frontend assets (`static/` JS/CSS) and askama `templates/` are embedded in
 the binary via `include_str!` — no files to install, no CDN.
