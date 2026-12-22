@@ -13,3 +13,8 @@ Dipende da portuale #1022.
 ## S21 (2026-12-09)
 - fatto (commit 0c41570c7fd7c016c1e147fd94b9b90729b7320e9441e95365de9d0dd4f2dcd2, T20–T21): «Installa su…» nelle pagine Pacchetto (Scopri porta a quelle), con il `POST /batches` di P55, avviso «solo pacchetti binari» e nota che `--pretend` resta locale; badge del client e filtro `?dest=` in coda e nel dock.
 - la prova con un agent vero e un client vero resta in P48.
+
+
+## Avviso del 2026-12-22 (sessione portuale, #1129)
+
+Un run remoto, anche reale, risolve sui pacchetti installati del **server**, non del client: finché #1129 non è chiusa il piano mostrato o eseguito non è affidabile.

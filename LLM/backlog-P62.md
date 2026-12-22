@@ -15,3 +15,8 @@ Richiesta registrata in `portuale` come #1119 (2026-12-22, commit `0be3e1c4`, ra
 
 - #1119: l'anteprima non deve modificare nulla né sul server né sul client; l'anteprima remota va corretta prima di ammettere `--pretend`.
 - Da verificare in portuale: l'anteprima sembra risolvere sui pacchetti installati del server, non del client. Finché è così, ponte non deve presentarla come piano del client.
+
+
+## Avviso del 2026-12-22 (sessione portuale, #1129)
+
+Un run remoto, anche reale, risolve sui pacchetti installati del **server**, non del client: finché #1129 non è chiusa il piano mostrato o eseguito non è affidabile.
