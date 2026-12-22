@@ -21,3 +21,4 @@ Dopo P49:
 ## Fatto
 
 - 2026-12-22: vista a tabella `/graph/table` (resa dal server, senza JS): filtri per testo e set, 200 righe per pagina, da «Richiede»/«Richiesto da» si passa ai pacchetti collegati. Provata con i dati veri (2.200 pacchetti, ~0,1 s).
+- 2026-12-22: dipendenze di build e installazione (`DEPEND`, `BDEPEND`, `IDEPEND`) contate nei set, come `emerge --depclean` (prima 210 pacchetti risultavano «senza set», 191 a torto; ora 12, di cui 11 nella lista di `depclean`); archi tratteggiati a richiesta, colonna «Per la build di» nella tabella. Resta l'approssimazione sugli slot: `depclean` toglie anche versioni vecchie in altri slot che il grafo tiene.

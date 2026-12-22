@@ -4,6 +4,7 @@
 <div>
 <h1>{{ crate::i18n::t("Dipendenze in tabella") }}</h1>
 <p>{{ crate::i18n::t("Chi richiede chi tra i pacchetti installati, raggruppati per set · dipendenze di runtime e post") }}</p>
+<p class="muted small">{{ crate::i18n::t("I set tengono anche le dipendenze di build e di installazione, come fa emerge --depclean.") }}</p>
 </div>
 <div class="ops-actions"><a class="btn" href="/graph">{{ crate::i18n::t("Grafo delle dipendenze") }}</a></div>
 </header>
@@ -24,18 +25,19 @@
 <p class="error" role="alert">{{ error }}</p>
 {% else %}
 {% if of != "" %}
-<p>{% if needs_rel %}{{ crate::i18n::tf("Richiesti da {0}", [&of]) }}{% else %}{{ crate::i18n::tf("Richiedono {0}", [&of]) }}{% endif %} · <a href="/graph/table">{{ crate::i18n::t("tutti i pacchetti") }}</a></p>
+<p>{% if needs_rel %}{{ crate::i18n::tf("Richiesti da {0}", [&of]) }}{% elif build_rel %}{{ crate::i18n::tf("Richiedono {0} per la build", [&of]) }}{% else %}{{ crate::i18n::tf("Richiedono {0}", [&of]) }}{% endif %} · <a href="/graph/table">{{ crate::i18n::t("tutti i pacchetti") }}</a></p>
 {% endif %}
 <p class="muted" role="status">{{ summary }}</p>
 <section class="card flush">
 <table class="pkg flat" aria-label="{{ crate::i18n::t("Dipendenze in tabella") }}">
-<thead><tr><th scope="col">{{ crate::i18n::t("Pacchetto") }}</th><th scope="col">{{ crate::i18n::t("Versione") }}</th><th scope="col">Slot</th><th scope="col">Set</th><th scope="col">{{ crate::i18n::t("Anche in") }}</th><th scope="col">{{ crate::i18n::t("Richiede") }}</th><th scope="col">{{ crate::i18n::t("Richiesto da") }}</th></tr></thead>
+<thead><tr><th scope="col">{{ crate::i18n::t("Pacchetto") }}</th><th scope="col">{{ crate::i18n::t("Versione") }}</th><th scope="col">Slot</th><th scope="col">Set</th><th scope="col">{{ crate::i18n::t("Anche in") }}</th><th scope="col">{{ crate::i18n::t("Richiede") }}</th><th scope="col">{{ crate::i18n::t("Richiesto da") }}</th><th scope="col">{{ crate::i18n::t("Per la build di") }}</th></tr></thead>
 <tbody>
 {% for r in rows %}<tr>
 <th scope="row" class="mono"><a href="/packages/{{ r.cp }}">{{ r.cp }}</a></th>
 <td class="mono">{{ r.ver }}</td><td>{{ r.slot }}</td><td>{{ r.set }}</td><td>{{ r.also }}</td>
 <td>{% if r.needs > 0 %}<a href="/graph/table?of={{ r.cpv_url }}&amp;rel=needs" aria-label="{{ crate::i18n::tf("Richiesti da {0}", [&r.cpv]) }}">{{ r.needs }}</a>{% else %}0{% endif %}</td>
 <td>{% if r.needed_by > 0 %}<a href="/graph/table?of={{ r.cpv_url }}&amp;rel=needed" aria-label="{{ crate::i18n::tf("Richiedono {0}", [&r.cpv]) }}">{{ r.needed_by }}</a>{% else %}0{% endif %}</td>
+<td>{% if r.build_needed_by > 0 %}<a href="/graph/table?of={{ r.cpv_url }}&amp;rel=build" aria-label="{{ crate::i18n::tf("Richiedono {0} per la build", [&r.cpv]) }}">{{ r.build_needed_by }}</a>{% else %}0{% endif %}</td>
 </tr>
 {% endfor %}
 </tbody>

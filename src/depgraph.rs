@@ -8,6 +8,10 @@
 //! are not evaluated (the installed set holds the version the dependency was
 //! satisfied with) and blockers are not edges.
 //!
+//! Build and install dependencies (`DEPEND`, `BDEPEND`, `IDEPEND`) are kept apart, in
+//! [`Graph::build_edges`]: they count for the sets, as `emerge --depclean`
+//! keeps them by default (`--with-bdeps=y`), and are drawn only on request.
+//!
 //! The clusters are the package sets: `@system` and `@profile` from the
 //! `packages` files of the profile chain (`*atom` = system, `atom` = profile),
 //! `@world` from the world file. A package belongs to the first set, in that
@@ -30,7 +34,8 @@ use serde_json::{Value, json};
 use crate::{AppState, api, profile_chain};
 
 /// Argv (after the `sestante` binary) of the dependency listing.
-pub(crate) const QDEPENDS_ARGS: &[&str] = &["qdepends", "-r", "-p", "--json", "*"];
+pub(crate) const QDEPENDS_ARGS: &[&str] =
+    &["qdepends", "-d", "-r", "-p", "-b", "-I", "--json", "*"];
 
 /// The set names, in the priority order that decides the cluster.
 pub const SETS: [&str; 3] = ["system", "profile", "world"];
@@ -113,6 +118,9 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     /// `(from, to)`: `from` needs `to`. Sorted, without duplicates or loops.
     pub edges: Vec<(usize, usize)>,
+    /// `(from, to)`: `from` needs `to` only to be built; never also in
+    /// `edges`. Sorted.
+    pub build_edges: Vec<(usize, usize)>,
     /// Atoms that matched no installed package (optional alternatives,
     /// packages removed since).
     pub unresolved: usize,
@@ -121,14 +129,30 @@ pub struct Graph {
 /// `{"cpv":…,"deps":{"RDEPEND":[…],"PDEPEND":[…]}}` lines into
 /// `(cpv, atoms)`; lines that do not parse are skipped.
 pub fn parse_qdepends(stdout: &str) -> Vec<(String, Vec<String>)> {
+    parse_keys(stdout, &["RDEPEND", "PDEPEND"])
+}
+
+/// Like [`parse_qdepends`] for the build and install dependencies.
+pub fn parse_qdepends_build(stdout: &str) -> Vec<(String, Vec<String>)> {
+    parse_keys(stdout, &["DEPEND", "BDEPEND", "IDEPEND"])
+}
+
+/// The atoms of `keys`; a key the line lacks has none.
+fn parse_keys(stdout: &str, keys: &[&str]) -> Vec<(String, Vec<String>)> {
     stdout
         .lines()
         .filter_map(|line| {
             let value: Value = serde_json::from_str(line.trim()).ok()?;
             let cpv = value.get("cpv")?.as_str()?.to_owned();
             let mut atoms = Vec::new();
-            for key in ["RDEPEND", "PDEPEND"] {
-                for atom in value.get("deps")?.get(key)?.as_array()? {
+            let deps = value.get("deps")?;
+            for key in keys {
+                for atom in deps
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
                     if let Some(atom) = atom.as_str() {
                         atoms.push(atom.to_owned());
                     }
@@ -195,8 +219,44 @@ pub fn build(deps: &[(String, Vec<String>)], slots: &HashMap<String, String>) ->
     Graph {
         nodes,
         edges,
+        build_edges: Vec::new(),
         unresolved,
     }
+}
+
+/// Resolve the build dependencies against the nodes of `graph`; an edge that
+/// is already a runtime one is not repeated.
+pub fn add_build_edges(graph: &mut Graph, deps: &[(String, Vec<String>)]) {
+    let index: HashMap<&str, usize> = graph
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.cpv.as_str(), i))
+        .collect();
+    let mut by_cp: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, node) in graph.nodes.iter().enumerate() {
+        by_cp.entry(node.cp.as_str()).or_default().push(i);
+    }
+    let runtime: HashSet<(usize, usize)> = graph.edges.iter().copied().collect();
+    let mut edges = HashSet::new();
+    for (cpv, atoms) in deps {
+        let Some(&from) = index.get(cpv.as_str()) else {
+            continue;
+        };
+        for atom in atoms.iter().filter_map(|a| parse_atom(a)) {
+            for &to in by_cp.get(atom.cp.as_str()).into_iter().flatten() {
+                let slot_fits = atom
+                    .slot
+                    .as_ref()
+                    .is_none_or(|s| graph.nodes[to].slot == *s);
+                if to != from && slot_fits && !runtime.contains(&(from, to)) {
+                    edges.insert((from, to));
+                }
+            }
+        }
+    }
+    graph.build_edges = edges.into_iter().collect();
+    graph.build_edges.sort_unstable();
 }
 
 /// The atoms that name each set directly.
@@ -291,6 +351,11 @@ pub fn analyse(graph: &Graph, sets: &SetAtoms) -> Analysis {
         out_edges[*from].push(*to);
         needed_by[*to] += 1;
     }
+    // The sets keep what is needed to build, too.
+    let mut closure = out_edges.clone();
+    for (from, to) in &graph.build_edges {
+        closure[*from].push(*to);
+    }
     let mut reached = vec![[false; 3]; n];
     let mut direct = vec![[false; 3]; n];
     for (k, atoms) in [&sets.system, &sets.profile, &sets.world]
@@ -307,7 +372,7 @@ pub fn analyse(graph: &Graph, sets: &SetAtoms) -> Analysis {
             }
         }
         while let Some(i) = queue.pop_front() {
-            for &to in &out_edges[i] {
+            for &to in &closure[i] {
                 if !reached[to][k] {
                     reached[to][k] = true;
                     queue.push_back(to);
@@ -365,6 +430,7 @@ pub fn to_json(graph: &Graph, analysis: &Analysis) -> Value {
     json!({
         "nodes": nodes,
         "edges": edges,
+        "build_edges": graph.build_edges.iter().map(|(a, b)| [*a, *b]).collect::<Vec<_>>(),
         "clusters": clusters,
         "unresolved": graph.unresolved,
     })
@@ -432,8 +498,12 @@ fn select(graph: &Graph, analysis: &Analysis, query: &TableQuery) -> Vec<usize> 
             .iter()
             .position(|n| n.cpv == query.of)
             .map(|of| {
-                graph
-                    .edges
+                let edges = if query.rel == "build" {
+                    &graph.build_edges
+                } else {
+                    &graph.edges
+                };
+                edges
                     .iter()
                     .filter_map(|&(from, to)| {
                         if query.rel == "needs" {
@@ -463,6 +533,8 @@ struct TableRow {
     also: String,
     needs: usize,
     needed_by: usize,
+    /// How many need it only to be built.
+    build_needed_by: usize,
 }
 
 #[derive(Template)]
@@ -474,6 +546,7 @@ struct TablePage {
     set: String,
     of: String,
     needs_rel: bool,
+    build_rel: bool,
     sets: Vec<(&'static str, String)>,
     rows: Vec<TableRow>,
     summary: String,
@@ -499,6 +572,7 @@ async fn table(State(state): State<AppState>, Query(query): Query<TableQuery>) -
         set: query.set.clone(),
         of: query.of.clone(),
         needs_rel: query.rel == "needs",
+        build_rel: query.rel == "build",
         sets: SETS
             .iter()
             .copied()
@@ -557,6 +631,7 @@ async fn table(State(state): State<AppState>, Query(query): Query<TableQuery>) -
                         also: also.join(", "),
                         needs: analysis.needs[i],
                         needed_by: analysis.needed_by[i],
+                        build_needed_by: graph.build_edges.iter().filter(|e| e.1 == i).count(),
                     }
                 })
                 .collect();
@@ -611,7 +686,8 @@ async fn load(state: &AppState) -> Result<(Graph, Analysis), (&'static str, Stri
                 .collect::<HashMap<_, _>>()
         })
         .unwrap_or_default();
-    let graph = build(&parse_qdepends(&deps.stdout), &slots);
+    let mut graph = build(&parse_qdepends(&deps.stdout), &slots);
+    add_build_edges(&mut graph, &parse_qdepends_build(&deps.stdout));
     let (system, profile) = profile_atoms(&state.config.make_profile);
     let world = crate::catalog::world_set(state)
         .iter()
@@ -741,6 +817,34 @@ mod tests {
         // missing package are no edges, the missing one is counted.
         assert_eq!(g.edges, [(0, 2), (0, 3), (3, 4)]);
         assert_eq!(g.unresolved, 1);
+    }
+
+    #[test]
+    fn build_dependencies_keep_a_package_in_its_set() {
+        let out = concat!(
+            r#"{"cpv":"w/a-1","deps":{"RDEPEND":["l/r"],"BDEPEND":["t/cc","l/r"]}}"#,
+            "\n",
+            r#"{"cpv":"l/r-1","deps":{"RDEPEND":[]}}"#,
+            "\n",
+            r#"{"cpv":"t/cc-1","deps":{"RDEPEND":["t/lib"]}}"#,
+            "\n",
+            r#"{"cpv":"t/lib-1","deps":{"RDEPEND":[]}}"#,
+            "\n",
+        );
+        let mut g = build(&parse_qdepends(out), &HashMap::new());
+        add_build_edges(&mut g, &parse_qdepends_build(out));
+        let by_cp = |g: &Graph, cp: &str| g.nodes.iter().position(|n| n.cp == cp).unwrap();
+        // `l/r` is already a runtime edge: only the compiler is build-only.
+        assert_eq!(g.build_edges, [(by_cp(&g, "w/a"), by_cp(&g, "t/cc"))]);
+        let sets = SetAtoms {
+            world: atoms(&["w/a"]),
+            ..SetAtoms::default()
+        };
+        let a = analyse(&g, &sets);
+        assert_eq!(a.cluster[by_cp(&g, "t/cc")], "world");
+        assert_eq!(a.cluster[by_cp(&g, "t/lib")], "world");
+        // The counts stay those of the runtime edges.
+        assert_eq!(a.needed_by[by_cp(&g, "t/cc")], 0);
     }
 
     #[test]

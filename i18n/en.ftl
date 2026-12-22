@@ -2079,3 +2079,21 @@ mee901d40ff1c148f = all packages
 
 # it: {0} pacchetti · pagina {1} di {2}
 mfce44b7dd2cc6963 = { $a0 } packages · page { $a1 } of { $a2 }
+
+# it: Per la build di
+m0659a014a68331fe = To build
+
+# it: Richiedono {0} per la build
+m42d6fc3e4f239801 = Requiring { $a0 } to build
+
+# it: Serve per la build di ({0})
+m505e2e2682a8a684 = Needed to build ({ $a0 })
+
+# it: (almeno un passo serve solo per la build o l'installazione)
+m140d69835c6c7936 = (at least one step is needed only to build or install)
+
+# it: I set tengono anche le dipendenze di build e di installazione, come fa emerge --depclean.
+m11bf71ad7848787a = Sets keep build and install dependencies too, as emerge --depclean does.
+
+# it: Mostra le dipendenze di build e installazione (tratteggiate)
+m969c47173a63f167 = Show build and install dependencies (dashed)

@@ -29,7 +29,14 @@ export function indexGraph(data) {
     out[a].push(b);
     inn[b].push(a);
   }
-  return { nodes: data.nodes, out, inn, clusters: data.clusters ?? {} };
+  // Build-only dependencies: `a` needs `b` only to be built.
+  const buildOut = Array.from({ length: n }, () => []);
+  const buildInn = Array.from({ length: n }, () => []);
+  for (const [a, b] of data.build_edges ?? []) {
+    buildOut[a].push(b);
+    buildInn[b].push(a);
+  }
+  return { nodes: data.nodes, out, inn, buildOut, buildInn, clusters: data.clusters ?? {} };
 }
 
 /** Name of a node without its category: `dev-lang/python` -> `python`. */
@@ -73,15 +80,27 @@ export function whyPath(g, idx) {
   // Prefer a package named by the set the cluster stands for, so the answer
   // agrees with the cluster the package is drawn in; any set otherwise.
   const own = g.nodes[idx].cluster;
-  return climb(g, idx, (n) => n.direct.includes(own)) ?? climb(g, idx, (n) => n.direct.length > 0);
+  // A runtime chain explains better than one through a build dependency.
+  for (const build of [false, true]) {
+    const path =
+      climb(g, idx, (n) => n.direct.includes(own), build) ?? climb(g, idx, (n) => n.direct.length > 0, build);
+    if (path) return path;
+  }
+  return null;
 }
 
-function climb(g, idx, isRoot) {
+/** Whether `a` needs `b` only to build. */
+export function isBuildStep(g, a, b) {
+  return !g.out[a].includes(b) && (g.buildOut?.[a]?.includes(b) ?? false);
+}
+
+function climb(g, idx, isRoot, build) {
   const from = new Map([[idx, -1]]);
   const queue = [idx];
   for (let head = 0; head < queue.length; head += 1) {
     const cur = queue[head];
-    for (const up of g.inn[cur]) {
+    const ups = build ? g.inn[cur].concat(g.buildInn?.[cur] ?? []) : g.inn[cur];
+    for (const up of ups) {
       if (from.has(up)) continue;
       from.set(up, cur);
       if (isRoot(g.nodes[up])) {
@@ -139,7 +158,7 @@ export function neighbourhood(g, idx, limit = 60) {
  * packages; edges to packages that are not drawn are folded into an edge to
  * their cluster when that one is collapsed, and dropped otherwise.
  */
-export function buildScene(g, { expanded, pinned, hubLimit, limit = 150 }) {
+export function buildScene(g, { expanded, pinned, hubLimit, limit = 150, build = false, path = null }) {
   const nodes = [];
   const shown = new Set();
   const counts = {};
@@ -192,6 +211,19 @@ export function buildScene(g, { expanded, pinned, hubLimit, limit = 150 }) {
       }
     }
   });
+  // Build edges join drawn packages only: all of them on request, otherwise
+  // just those the highlighted path goes through.
+  const drawBuild = (from, to) => {
+    if (shown.has(from) && shown.has(to)) {
+      edges.push({ id: `e:${from}>${to}`, source: `n${from}`, target: `n${to}`, weight: 1, from, to, build: 1 });
+    }
+  };
+  if (build) g.buildOut.forEach((targets, from) => targets.forEach((to) => drawBuild(from, to)));
+  else {
+    for (let k = 0; path && k + 1 < path.length; k += 1) {
+      if (isBuildStep(g, path[k + 1], path[k])) drawBuild(path[k + 1], path[k]);
+    }
+  }
   return { nodes, edges: [...edges, ...folded.values()], shown };
 }
 
@@ -219,6 +251,7 @@ export class PonteDepgraph extends HTMLElement {
   #hits = new Set();
   #hubLimit = 150;
   #focus = null;
+  #build = false;
   #byId = (id) => document.getElementById(id);
 
   connectedCallback() {
@@ -295,7 +328,7 @@ export class PonteDepgraph extends HTMLElement {
         style: {
           "background-color": color,
           shape: "round-rectangle",
-          width: "mapData(count, 1, 1000, 60, 150)",
+          width: "mapData(count, 1, 1000, 95, 150)",
           height: "mapData(count, 1, 1000, 40, 90)",
           label: "data(label)",
           color: "#fff",
@@ -336,6 +369,7 @@ export class PonteDepgraph extends HTMLElement {
       },
       // Packages that do not match stay readable; edges fade further, or the
       // hairball would come back.
+      { selector: "edge[build = 1]", style: { "line-style": "dashed", "line-color": "#2e7d32", "target-arrow-color": "#2e7d32" } },
       { selector: "node.dim", style: { opacity: 0.55 } },
       { selector: "edge.dim", style: { opacity: 0.07 } },
       { selector: "node.hit", style: { "border-width": 4, "border-color": "#e0a800", opacity: 1 } },
@@ -368,6 +402,11 @@ export class PonteDepgraph extends HTMLElement {
     hubs?.addEventListener("change", () => {
       this.#hubLimit = hubs.checked ? 150 : Infinity;
       this.#render(true);
+    });
+    const build = this.#byId("dg-build");
+    build?.addEventListener("change", () => {
+      this.#build = build.checked;
+      this.#render(false);
     });
     this.#byId("dg-reset")?.addEventListener("click", () => {
       this.#expanded.clear();
@@ -453,6 +492,8 @@ export class PonteDepgraph extends HTMLElement {
         expanded: this.#expanded,
         pinned: this.#pinned,
         hubLimit: this.#hubLimit,
+        build: this.#build,
+        path: this.#selected === null ? null : whyPath(g, this.#selected),
       });
     }
     cy.batch(() => {
@@ -561,6 +602,9 @@ export class PonteDepgraph extends HTMLElement {
       for (const to of g.out[from]) {
         if (set.has(to)) edges.push({ id: `e:${from}>${to}`, source: `n${from}`, target: `n${to}`, weight: 1, from, to });
       }
+      for (const to of this.#build ? g.buildOut[from] : []) {
+        if (set.has(to)) edges.push({ id: `e:${from}>${to}`, source: `n${from}`, target: `n${to}`, weight: 1, from, to, build: 1 });
+      }
     }
     return { nodes, edges, shown: set };
   }
@@ -655,6 +699,9 @@ export class PonteDepgraph extends HTMLElement {
           if (k > 0) why.append(" → ");
           why.append(this.#nodeButton(p));
         });
+      if (path.slice(1).some((up, k) => isBuildStep(g, up, path[k]))) {
+        why.append(el("span", { class: "muted" }, ` ${t("(almeno un passo serve solo per la build o l'installazione)")}`));
+      }
     }
     box.append(el("h3", {}, t("Perché è installato")), why);
     const { needs, needers } = neighbourhood(g, idx, 40);
@@ -662,6 +709,9 @@ export class PonteDepgraph extends HTMLElement {
       this.#list(t("Richiede ({0})", g.out[idx].length), needs),
       this.#list(t("Richiesto da ({0})", g.inn[idx].length), needers),
     );
+    if (g.buildInn[idx].length > 0) {
+      box.append(this.#list(t("Serve per la build di ({0})", g.buildInn[idx].length), g.buildInn[idx].slice(0, 40)));
+    }
     const focus = el("button", { type: "button", class: "btn" }, this.#focus === null ? t("Solo il vicinato") : t("Torna al grafo"));
     focus.addEventListener("click", () => {
       this.#focus = this.#focus === null ? idx : null;

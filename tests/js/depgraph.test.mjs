@@ -4,7 +4,7 @@ import test from "node:test";
 
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {}, get() {} };
-const { buildScene, indexGraph, matchSet, members, neighbourhood, searchNodes, whyPath } =
+const { buildScene, indexGraph, isBuildStep, matchSet, members, neighbourhood, searchNodes, whyPath } =
   await import("../../static/depgraph.js");
 
 // w/a -> w/b -> l/c <- s/s ; l/hub needed by everyone ; z/z alone.
@@ -105,4 +105,20 @@ test("the chain leads to a root of the cluster's own set when there is one", () 
     clusters: { system: 1, world: 1 },
   });
   assert.deepEqual(whyPath(other, 0), [0, 1]);
+});
+
+test("a build dependency explains why a package is installed", () => {
+  const node = (cp, direct) => ({ cp, cpv: `${cp}-1`, cluster: "world", direct, needed_by: 0 });
+  const g = indexGraph({
+    nodes: [node("w/a", ["world"]), node("t/cc", [])],
+    edges: [],
+    build_edges: [[0, 1]],
+    clusters: { world: 2 },
+  });
+  assert.deepEqual(whyPath(g, 1), [1, 0]);
+  assert.equal(isBuildStep(g, 0, 1), true);
+  const open = { expanded: new Set(["world"]), pinned: new Set(), hubLimit: Infinity };
+  assert.equal(buildScene(g, open).edges.length, 0);
+  assert.equal(buildScene(g, { ...open, build: true }).edges.length, 1);
+  assert.equal(buildScene(g, { ...open, path: [1, 0] }).edges.length, 1);
 });

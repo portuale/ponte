@@ -8,6 +8,7 @@
 <div>
 <h1>{{ crate::i18n::t("Grafo delle dipendenze") }}</h1>
 <p>{{ crate::i18n::t("Chi richiede chi tra i pacchetti installati, raggruppati per set · dipendenze di runtime e post") }}</p>
+<p class="muted small">{{ crate::i18n::t("I set tengono anche le dipendenze di build e di installazione, come fa emerge --depclean.") }}</p>
 </div>
 <div class="ops-actions"><a class="btn" href="/graph/table">{{ crate::i18n::t("Vista a tabella") }}</a> <a class="btn" href="/installed">{{ crate::i18n::t("Installati") }}</a></div>
 </header>
@@ -16,6 +17,7 @@
 <label for="dg-q">{{ crate::i18n::t("Cerca un pacchetto") }}</label>
 <input type="search" id="dg-q" placeholder="{{ crate::i18n::t("nome o categoria/nome") }}" size="30" autocomplete="off" />
 <label class="dg-check"><input type="checkbox" id="dg-hubs" checked /> {{ crate::i18n::t("Nascondi i pacchetti richiesti da più di 150 altri") }}</label>
+<label class="dg-check"><input type="checkbox" id="dg-build" /> {{ crate::i18n::t("Mostra le dipendenze di build e installazione (tratteggiate)") }}</label>
 <button class="btn" type="button" id="dg-fit">{{ crate::i18n::t("Adatta alla vista") }}</button>
 <button class="btn" type="button" id="dg-reset">{{ crate::i18n::t("Ricomincia") }}</button>
 <span id="dg-status" class="muted small" role="status"></span>
