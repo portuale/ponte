@@ -14,12 +14,14 @@
 //!
 //! The clusters are the package sets: `@system` and `@profile` from the
 //! `packages` files of the profile chain (`*atom` = system, `atom` = profile),
-//! `@world` from the world file. A package belongs to the first set, in that
+//! `@world` from the world file and from the user sets named in `world_sets`
+//! next to it (static files in `<portage dir>/sets`; sets Portage computes,
+//! like `@preserved-rebuild`, are not followed). A package belongs to the first set, in that
 //! order, whose dependency closure reaches it, or to `none`: installed, yet
 //! pulled in by no set (what `emerge --depclean` would take out).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use askama::Template;
 use axum::{
@@ -313,6 +315,34 @@ fn profile_atoms(make_profile: &Path) -> (Vec<Atom>, Vec<Atom>) {
         .map(|dir| std::fs::read_to_string(dir.join("packages")).unwrap_or_default())
         .collect();
     parse_packages(texts.iter().map(String::as_str))
+}
+
+/// The atoms of the user sets `world_sets` names, following the sets they
+/// name in turn; each set is read once and only from `sets_dir`.
+fn world_sets_atoms(world_sets: &Path, sets_dir: &Path) -> Vec<Atom> {
+    let lines = |path: &Path| -> Vec<String> {
+        std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.split('#').next().unwrap_or("").trim().to_owned())
+            .filter(|l| !l.is_empty())
+            .collect()
+    };
+    let mut queue = lines(world_sets);
+    let mut seen = HashSet::new();
+    let mut atoms = Vec::new();
+    while let Some(line) = queue.pop() {
+        match line.strip_prefix('@') {
+            // A set name is one path component, so it cannot leave the dir.
+            Some(name) => {
+                if !name.contains('/') && !name.starts_with('.') && seen.insert(name.to_owned()) {
+                    queue.extend(lines(&sets_dir.join(name)));
+                }
+            }
+            None => atoms.extend(parse_atom(&line)),
+        }
+    }
+    atoms
 }
 
 /// The result of placing the packages in their sets.
@@ -689,10 +719,17 @@ async fn load(state: &AppState) -> Result<(Graph, Analysis), (&'static str, Stri
     let mut graph = build(&parse_qdepends(&deps.stdout), &slots);
     add_build_edges(&mut graph, &parse_qdepends_build(&deps.stdout));
     let (system, profile) = profile_atoms(&state.config.make_profile);
-    let world = crate::catalog::world_set(state)
+    let mut world: Vec<Atom> = crate::catalog::world_set(state)
         .iter()
         .filter_map(|a| parse_atom(a))
         .collect();
+    let portage_dir = std::env::var_os("PONTE_PORTAGE_DIR")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| PathBuf::from("/etc/portage"), PathBuf::from);
+    world.extend(world_sets_atoms(
+        &state.config.world_file.with_file_name("world_sets"),
+        &portage_dir.join("sets"),
+    ));
     let sets = SetAtoms {
         system,
         profile,
@@ -845,6 +882,23 @@ mod tests {
         assert_eq!(a.cluster[by_cp(&g, "t/lib")], "world");
         // The counts stay those of the runtime edges.
         assert_eq!(a.needed_by[by_cp(&g, "t/cc")], 0);
+    }
+
+    #[test]
+    fn world_sets_follow_nested_static_sets_once() {
+        let dir = std::env::temp_dir().join(format!("ponte-sets-{}", std::process::id()));
+        let sets = dir.join("sets");
+        std::fs::create_dir_all(&sets).expect("dir");
+        std::fs::write(dir.join("world_sets"), "@mine\n@preserved-rebuild\n@../x\n").unwrap();
+        std::fs::write(sets.join("mine"), "# c\napp/a\n@more\n").unwrap();
+        std::fs::write(sets.join("more"), "app/b:2\n@mine\n").unwrap();
+        let mut cps: Vec<String> = world_sets_atoms(&dir.join("world_sets"), &sets)
+            .into_iter()
+            .map(|a| a.cp)
+            .collect();
+        cps.sort();
+        assert_eq!(cps, ["app/a", "app/b"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
