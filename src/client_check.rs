@@ -6,6 +6,7 @@
 use crate::clients::{Client, ClientStore, LastCheck};
 use crate::i18n::t;
 use crate::jobs::JobManager;
+use crate::remote_diag::RemoteReport;
 
 /// Esito letto dal log di verifica di un client.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +81,38 @@ pub fn parse_preflight(log: &str, exit_code: Option<i32>) -> CheckOutcome {
     }
 }
 
+/// Esito dagli eventi `remote_*`; senza eventi di preflight, dal testo del log.
+pub fn preflight_outcome(
+    report: Option<&RemoteReport>,
+    log: &str,
+    exit_code: Option<i32>,
+) -> CheckOutcome {
+    let Some(report) = report.filter(|r| r.checks > 0 || !r.errors.is_empty()) else {
+        return parse_preflight(log, exit_code);
+    };
+    let unreachable =
+        exit_code == Some(255) || report.errors.iter().any(|(r, _)| r == "unreachable");
+    let mut failures: Vec<String> = Vec::new();
+    if !unreachable {
+        let details = if report.errors.is_empty() {
+            &report.failed_checks
+        } else {
+            &report.errors
+        };
+        for (_, detail) in details {
+            let detail = detail.trim().trim_start_matches("mrg:").trim().to_owned();
+            if !detail.is_empty() && !failures.contains(&detail) {
+                failures.push(detail);
+            }
+        }
+    }
+    CheckOutcome {
+        ok: exit_code == Some(0) && report.errors.is_empty() && report.failed_checks.is_empty(),
+        unreachable,
+        failures,
+    }
+}
+
 /// Motivo da mostrare: niente se ok, altrimenti il primo errore.
 pub fn reason(o: &CheckOutcome) -> Option<String> {
     if o.ok {
@@ -128,7 +161,7 @@ pub fn record_finished(jobs: &JobManager, clients: &ClientStore) {
             .and_then(|p| std::fs::read(&p).ok())
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
-        let outcome = parse_preflight(&log, job.exit_code);
+        let outcome = preflight_outcome(job.remote.as_ref(), &log, job.exit_code);
         let mut updated = client;
         updated.last_check = Some(LastCheck {
             at: job.created_at,

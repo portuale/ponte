@@ -1,6 +1,6 @@
 //! S30: la tabella di riconoscimento lavora su log veri (fixture).
 
-use ponte_daemon::remote_diag::{Cause, TABLE, diagnose};
+use ponte_daemon::remote_diag::{Cause, TABLE, diagnose, diagnose_run};
 use std::path::PathBuf;
 
 fn log(name: &str) -> String {
@@ -139,4 +139,55 @@ fn message_and_remedy_never_empty() {
         assert!(!(rule.message)().is_empty(), "{:?}", rule.cause);
         assert!(!(rule.remedy)().is_empty(), "{:?}", rule.cause);
     }
+}
+
+fn report(lines: &[&str]) -> ponte_daemon::remote_diag::RemoteReport {
+    let mut report = ponte_daemon::remote_diag::RemoteReport::default();
+    for line in lines {
+        report.apply_value(&serde_json::from_str(line).expect("riga evento"));
+    }
+    report
+}
+
+#[test]
+fn event_reason_wins_over_the_log_text() {
+    let events = report(&[r#"{"ev":"remote_error","reason":"clock_skew","detail":"x"}"#]);
+    let found = diagnose_run(Some(&events), "mrg: unreachable", Some(255)).expect("diagnosi");
+    assert_eq!(found.cause, Cause::ClockSkew);
+}
+
+#[test]
+fn other_reason_falls_back_to_checks_text_and_summary() {
+    let root = report(&[
+        r#"{"ev":"remote_preflight","name":"root-writable","ok":false,"detail":"no"}"#,
+        r#"{"ev":"remote_error","reason":"other","detail":"no"}"#,
+    ]);
+    let cause = |r, log| diagnose_run(Some(r), log, Some(1)).map(|d| d.cause);
+    assert_eq!(cause(&root, ""), Some(Cause::RootNotWritable));
+    let other = report(&[r#"{"ev":"remote_error","reason":"other","detail":"x"}"#]);
+    assert_eq!(
+        cause(&other, "client merge failed"),
+        Some(Cause::UnitFailed)
+    );
+    // Con gli eventi, un 255 senza altro non è un cambio di host-key.
+    assert_eq!(diagnose_run(Some(&other), "", Some(255)), None);
+    let summary = report(&[r#"{"ev":"remote_summary","merged":1,"failed":2,"skipped":0}"#]);
+    assert_eq!(cause(&summary, ""), Some(Cause::UnitFailed));
+}
+
+#[test]
+fn preflight_outcome_reads_the_events() {
+    use ponte_daemon::client_check::preflight_outcome;
+    let passed =
+        report(&[r#"{"ev":"remote_preflight","name":"clock-skew","ok":true,"detail":"d"}"#]);
+    assert!(preflight_outcome(Some(&passed), "", Some(0)).ok);
+    let failed = report(&[
+        r#"{"ev":"remote_preflight","name":"tool-floor","ok":false,"detail":"manca tar"}"#,
+        r#"{"ev":"remote_error","reason":"other","detail":"mrg:   manca tar"}"#,
+    ]);
+    let outcome = preflight_outcome(Some(&failed), "", Some(1));
+    assert!(!outcome.ok && !outcome.unreachable);
+    assert_eq!(outcome.failures, ["manca tar"]);
+    let gone = report(&[r#"{"ev":"remote_error","reason":"unreachable","detail":"x"}"#]);
+    assert!(preflight_outcome(Some(&gone), "", Some(1)).unreachable);
 }

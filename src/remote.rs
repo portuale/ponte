@@ -90,12 +90,16 @@ pub fn install_argv(
     Ok(argv)
 }
 
-/// `program` + solo connessione: il preflight senza atomi.
+/// `program` + `--getbinpkgonly` + connessione: il preflight senza atomi.
+///
+/// Senza atomi `mrg` fa solo il preflight anche con il flag, che l'allowlist
+/// dell'agent pretende per ogni `mrg` diverso dall'elenco degli installati.
 ///
 /// Niente `--remote-binpkg` (quello impacchetta un singolo file) e niente
 /// `--pretend` (ignorerebbe `--remote-*`).
 pub fn check_argv(program: &[String], c: &Client) -> Vec<String> {
     let mut argv: Vec<String> = program.to_vec();
+    argv.push("--getbinpkgonly".to_owned());
     argv.extend(connection_args(c));
     argv
 }
@@ -312,12 +316,32 @@ mod tests {
         let c = full();
         let argv = check_argv(&program(), &c);
         let mut expected = program();
+        expected.push("--getbinpkgonly".to_owned());
         expected.extend(connection_args(&c));
         assert_eq!(argv, expected);
         assert!(
             !argv.iter().any(|a| a == "--remote-binpkg"),
             "mai --remote-binpkg nudo: {argv:?}"
         );
+    }
+
+    /// Ogni argv remoto deve passare l'allowlist vera dell'agent.
+    #[test]
+    fn every_remote_argv_passes_the_agent_allowlist() {
+        let atoms = ["sys-apps/portage".to_owned()];
+        for c in [minimal("h.example"), full()] {
+            for argv in [
+                check_argv(&program(), &c),
+                list_installed_argv(&program(), &c),
+                // Senza `--keep-going`: l'allowlist lo rifiuta (P68).
+                install_argv(&program(), &c, &atoms, false).expect("valido"),
+            ] {
+                // Le prime due parole sono `portuale mrg`.
+                if let Err(refused) = portuale_agent_proto::validate_argv("mrg", &argv[2..], &[]) {
+                    panic!("{argv:?}: {refused:?}");
+                }
+            }
+        }
     }
 
     #[test]

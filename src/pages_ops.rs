@@ -1148,7 +1148,11 @@ pub(crate) fn job_diagnosis(state: &AppState, job: &Job) -> Option<crate::remote
         .log_path(&job.id)
         .and_then(|path| std::fs::read(path).ok())
         .unwrap_or_default();
-    crate::remote_diag::diagnose(&String::from_utf8_lossy(&bytes), job.exit_code)
+    crate::remote_diag::diagnose_run(
+        job.remote.as_ref(),
+        &String::from_utf8_lossy(&bytes),
+        job.exit_code,
+    )
 }
 
 #[derive(Template)]
@@ -1180,6 +1184,8 @@ struct QueueJobTpl {
     has_diag: bool,
     diag_message: String,
     diag_remedy: String,
+    /// Counts of a remote run, empty when it sent none.
+    remote_summary: String,
 }
 
 /// Finished jobs can be repeated, except config edits (they were applied
@@ -1228,6 +1234,17 @@ fn render_queue_job(state: &AppState, job: &Job) -> String {
         has_diag,
         diag_message,
         diag_remedy,
+        remote_summary: job
+            .remote
+            .as_ref()
+            .and_then(|r| r.summary)
+            .map(|s| {
+                crate::i18n::tf(
+                    "Sul client: {0} installati, {1} falliti, {2} saltati",
+                    &[&s.merged, &s.failed, &s.skipped],
+                )
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -2296,6 +2313,7 @@ mod tests {
             target_host: None,
             batch_id: None,
             agent: None,
+            remote: None,
         }
     }
 

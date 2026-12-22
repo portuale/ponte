@@ -60,6 +60,9 @@
 <strong>{{ crate::i18n::t("Causa") }}</strong><span>{{ diag_message }}</span><span>{{ diag_remedy }}</span>
 </div>
 {% endif %}
+{% if remote_summary != "" %}
+<p class="muted" role="status">{{ remote_summary }}</p>
+{% endif %}
 {% if cancelled %}
 <div role="status" class="ops-note"><strong>{{ crate::i18n::t("Annullato") }}</strong></div>
 {% endif %}

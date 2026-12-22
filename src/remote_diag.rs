@@ -1,6 +1,8 @@
-//! Readable diagnosis of failed remote runs (P58).
+//! Readable diagnosis of failed remote runs (P58, P66).
 //!
-//! Pure text matching over the job log: one [`TABLE`] row per cause, first
+//! portuale's `remote_*` events ([`RemoteReport`]) come first; the log text is
+//! the fallback, for jobs without events and for causes portuale reports as
+//! `other`. Pure text matching over the job log: one [`TABLE`] row per cause, first
 //! match wins. The ssh host-key warning is matched before the `unreachable`
 //! wrapper portuale adds around ssh stderr (`stages.rs:208`, `ledger.rs:131`);
 //! a bare rc 255 with no recognizable line falls back to host-key too.
@@ -51,6 +53,14 @@ pub struct Rule {
 }
 
 impl Rule {
+    fn diagnosis(&self) -> Diagnosis {
+        Diagnosis {
+            cause: self.cause,
+            message: (self.message)(),
+            remedy: (self.remedy)(),
+        }
+    }
+
     fn hits(&self, log: &str, exit_code: Option<i32>) -> bool {
         match self.on {
             Recognizer::Contains(needle) => log.contains(needle),
@@ -176,15 +186,134 @@ pub const TABLE: &[Rule] = &[
     },
 ];
 
+/// Errors and failed checks kept per run; more say nothing new.
+const MAX_REPORTED: usize = 20;
+
+/// What the `remote_*` events of one job said (portuale #1027).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RemoteReport {
+    /// Preflight gates reported, passed or not.
+    pub checks: u32,
+    /// The failed gates as `(name, detail)`.
+    pub failed_checks: Vec<(String, String)>,
+    /// The `remote_error` lines as `(reason, detail)`, in order.
+    pub errors: Vec<(String, String)>,
+    /// The closing counts of a resolve run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<RemoteSummary>,
+}
+
+/// Units merged, failed and skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RemoteSummary {
+    pub merged: u64,
+    pub failed: u64,
+    pub skipped: u64,
+}
+
+impl RemoteReport {
+    /// Fold one parsed event line in; other events change nothing.
+    pub fn apply_value(&mut self, value: &serde_json::Value) {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned()
+        };
+        let number = |key: &str| {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+        };
+        match value.get("ev").and_then(|v| v.as_str()) {
+            Some("remote_preflight") => {
+                self.checks = self.checks.saturating_add(1);
+                let failed = value.get("ok").and_then(serde_json::Value::as_bool) != Some(true);
+                if failed && self.failed_checks.len() < MAX_REPORTED {
+                    self.failed_checks.push((text("name"), text("detail")));
+                }
+            }
+            Some("remote_error") => {
+                if self.errors.len() < MAX_REPORTED {
+                    self.errors.push((text("reason"), text("detail")));
+                }
+            }
+            Some("remote_summary") => {
+                self.summary = Some(RemoteSummary {
+                    merged: number("merged"),
+                    failed: number("failed"),
+                    skipped: number("skipped"),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// The first cause portuale named itself (`other` names none).
+    fn named_cause(&self) -> Option<Cause> {
+        self.errors
+            .iter()
+            .find_map(|(reason, _)| match reason.as_str() {
+                "unreachable" => Some(Cause::Unreachable),
+                "host_key_changed" => Some(Cause::HostKeyChanged),
+                "clock_skew" => Some(Cause::ClockSkew),
+                "ledger_mismatch" => Some(Cause::LedgerMismatch),
+                "no_writable_binary_dir" => Some(Cause::NoWritableBinaryDir),
+                "arch_mismatch" => Some(Cause::ArchMismatch),
+                _ => None,
+            })
+    }
+}
+
+/// The texts of `cause`, from its first [`TABLE`] row.
+fn of_cause(cause: Cause) -> Option<Diagnosis> {
+    TABLE
+        .iter()
+        .find(|rule| rule.cause == cause)
+        .map(Rule::diagnosis)
+}
+
+/// Diagnosis of a failed remote job: the events first, then the log text.
+/// Without events this is [`diagnose`].
+pub fn diagnose_run(
+    report: Option<&RemoteReport>,
+    log: &str,
+    exit_code: Option<i32>,
+) -> Option<Diagnosis> {
+    let Some(report) = report else {
+        return diagnose(log, exit_code);
+    };
+    if let Some(cause) = report.named_cause() {
+        return of_cause(cause);
+    }
+    if report
+        .failed_checks
+        .iter()
+        .any(|(name, _)| name == "root-writable")
+    {
+        return of_cause(Cause::RootNotWritable);
+    }
+    // portuale names a changed host key itself, so a bare rc 255 says nothing.
+    TABLE
+        .iter()
+        .filter(|rule| !matches!(rule.on, Recognizer::Matches(_)))
+        .find(|rule| rule.hits(log, exit_code))
+        .map(Rule::diagnosis)
+        .or_else(|| {
+            report
+                .summary
+                .filter(|summary| summary.failed > 0)
+                .and_then(|_| of_cause(Cause::UnitFailed))
+        })
+}
+
 /// First [`TABLE`] row matching `log`/`exit_code`, or `None` when the log
 /// shows no known cause.
 pub fn diagnose(log: &str, exit_code: Option<i32>) -> Option<Diagnosis> {
     TABLE
         .iter()
         .find(|rule| rule.hits(log, exit_code))
-        .map(|rule| Diagnosis {
-            cause: rule.cause,
-            message: (rule.message)(),
-            remedy: (rule.remedy)(),
-        })
+        .map(Rule::diagnosis)
 }

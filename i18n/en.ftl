@@ -2049,3 +2049,6 @@ m2eaa2a042dea0149 = update in progress…
 
 # it: dati di {0}
 m153276433192c9aa = data from { $a0 } ago
+
+# it: Sul client: {0} installati, {1} falliti, {2} saltati
+md390fa6a1f14624f = On the client: { $a0 } installed, { $a1 } failed, { $a2 } skipped

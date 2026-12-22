@@ -343,6 +343,9 @@ pub struct Job {
     /// agent when one is configured, else here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// What the `remote_*` events of a remote job said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<crate::remote_diag::RemoteReport>,
 }
 
 /// Internal record: the served snapshot plus the cancel signal for a
@@ -537,6 +540,7 @@ impl JobManager {
                         target_host: None,
                         batch_id: None,
                         agent: None,
+                        remote: None,
                     },
                     detail: JobDetail::default(),
                     cancel_tx: None,
@@ -600,6 +604,7 @@ impl JobManager {
                         target_host,
                         batch_id,
                         agent,
+                        remote: None,
                     },
                     detail: JobDetail::default(),
                     cancel_tx: None,
@@ -633,6 +638,7 @@ impl JobManager {
                         target_host,
                         batch_id,
                         agent,
+                        remote: None,
                     },
                     detail: JobDetail::default(),
                     cancel_tx: None,
@@ -677,6 +683,7 @@ impl JobManager {
                     target_host: None,
                     batch_id: None,
                     agent: None,
+                    remote: None,
                 },
                 detail: JobDetail::default(),
                 cancel_tx: None,
@@ -1079,6 +1086,17 @@ impl JobManager {
             return;
         };
         if let Some(r) = self.inner.lock().expect("jobs lock").jobs.get_mut(id) {
+            let remote = value
+                .get("ev")
+                .and_then(|v| v.as_str())
+                .is_some_and(|ev| ev.starts_with("remote_"));
+            if remote {
+                r.job
+                    .remote
+                    .get_or_insert_with(Default::default)
+                    .apply_value(&value);
+                return;
+            }
             r.job
                 .progress
                 .get_or_insert_with(JobProgress::default)

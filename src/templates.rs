@@ -1125,7 +1125,8 @@ fn client_view(state: &AppState, name: &str, q: &str, start_jobs: bool) -> Clien
                         .and_then(|p| std::fs::read(p).ok())
                         .map(|b| String::from_utf8_lossy(&b).into_owned())
                         .unwrap_or_default();
-                    match crate::remote_diag::diagnose(&log, job.exit_code) {
+                    match crate::remote_diag::diagnose_run(job.remote.as_ref(), &log, job.exit_code)
+                    {
                         Some(d) => (true, d.message, d.remedy, false, String::new()),
                         None => (
                             false,

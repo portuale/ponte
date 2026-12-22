@@ -28,6 +28,8 @@ const COLS: u16 = 160;
 const LOG_CHUNK: u32 = 16 * 1024;
 /// Longest wait between two looks at the job.
 const POLL: Duration = Duration::from_secs(1);
+/// Longest wait, after the job ended, for the events still on their way.
+const DRAIN: Duration = Duration::from_secs(1);
 /// Wait before reopening a broken connection.
 const RECONNECT: Duration = Duration::from_secs(2);
 
@@ -192,7 +194,7 @@ pub async fn run(
 
     (hooks.started)(job.as_str());
     let wake = Arc::new(Notify::new());
-    let watcher = tokio::spawn(watch_events(
+    let mut watcher = tokio::spawn(watch_events(
         transport.clone(),
         job.clone(),
         wake.clone(),
@@ -242,7 +244,12 @@ pub async fn run(
             () = tokio::time::sleep(POLL) => {}
         }
     };
-    watcher.abort();
+    // The last events (`remote_error`, `remote_summary`) arrive just before the
+    // final state: let the watcher reach it. A subscription opened after the
+    // job ended never sees one, hence the bound.
+    if tokio::time::timeout(DRAIN, &mut watcher).await.is_err() {
+        watcher.abort();
+    }
     let _ = log.flush().await;
     outcome
 }
@@ -284,7 +291,7 @@ async fn follow_once(
 }
 
 /// Wake the follower when the agent reports something about `job`. Ends on
-/// the first error or `Lagged`: the follower then just polls.
+/// the final state, the first error or `Lagged`: the follower then just polls.
 async fn watch_events(
     transport: Transport,
     job: JobId,
@@ -303,6 +310,10 @@ async fn watch_events(
             Ok(JobEvent::Raw { line, .. }) => {
                 on_line(&line);
                 wake.notify_one();
+            }
+            Ok(JobEvent::State { state, .. }) if is_final(state) => {
+                wake.notify_one();
+                return;
             }
             Ok(_) => wake.notify_one(),
         }
