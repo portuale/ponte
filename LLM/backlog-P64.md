@@ -32,3 +32,8 @@ La lista degli installati di un client c'è (P59, `/installed?client=…`); manc
 - Anteprima: dopo il preflight `Remote: <h>`, la solita vista, un `would unmerge <cat>/<pn>-<ver>` per pacchetto, poi `would unmerge <N> package(s)`. Esecuzione: `>>> Remote unmerged <cat>/<pf>`. Uscita 0 ok, 1 rifiuto/atomo senza corrispondenza/errore, 2 uso.
 - **Non offrire il depclean remoto** finché portuale #1170 non è in main: un `mrg` install non registra il world del client, quindi il depclean rimuoverebbe quanto installato. #1170 ammette anche `--oneshot` nella classe `mrg` dell'agent.
 - Il depclean remoto rifiuta se il profilo del client non dà pacchetti di sistema o se servirebbe il controllo dei link alle librerie.
+
+2026-12-23: portuale #1170 committato sul branch (`b1c86c253`), non in main (gate di merge in corso, poi decide il proprietario). Un install remoto registra il world del client; `mrg` ha `--oneshot`/`-1`, ammesso anche dall'agent.
+
+- Il depclean va offerto **solo passando dall'anteprima**: i pacchetti installati prima di #1170 non sono nel world del client (`mrg --noreplace --getbinpkgonly … <atomi>` li registra).
+- Non usare `--onlydeps` per dire «non installare il target»: oggi lo installa (#1172). Ponte non lo usa.
