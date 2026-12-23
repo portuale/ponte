@@ -111,6 +111,12 @@ async fn maintenance_runs_only_on_the_agent_and_deletes_only_after_a_preview() {
     )
     .await;
     assert_eq!(status, 404);
-    let (status, _) = request(&base, "POST", "/maintenance/euse", "atom=a%2Fb&value=--pretend").await;
+    let (status, _) = request(
+        &base,
+        "POST",
+        "/maintenance/euse",
+        "atom=a%2Fb&value=--pretend",
+    )
+    .await;
     assert_eq!(status, 422);
 }
