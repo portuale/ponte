@@ -919,6 +919,16 @@ fn client_listing_active(state: &AppState, name: &str) -> bool {
     })
 }
 
+/// Un job finito dopo `at` ha cambiato gli installati del client.
+fn changed_since(state: &AppState, name: &str, at: u64) -> bool {
+    state.jobs.list().iter().any(|j| {
+        matches!(j.kind.as_str(), "install" | "update" | "client-removal")
+            && j.status.is_terminal()
+            && j.created_at > at
+            && j.target_host.as_deref() == Some(name)
+    })
+}
+
 /// Avvia il job di lettura se non ce n'è già uno; true se attivo dopo.
 fn ensure_client_listing(state: &AppState, client: &crate::clients::Client) -> bool {
     if client_listing_active(state, &client.name) {
@@ -1001,11 +1011,15 @@ fn client_rows_html(
                     )
                 });
                 format!(
-                    "{next}<a href=\"/updates?dest={}&amp;packages={}\" aria-label=\"{}\">{}</a>",
+                    "{next}<a href=\"/updates?dest={}&amp;packages={}&amp;oneshot=on\" aria-label=\"{}\">{}</a> <a href=\"/clients/{}/remove?atoms={}\" aria-label=\"{}\">{}</a>",
                     url_encode(client),
                     url_encode(&cp),
                     crate::ansi::escape_html(&crate::i18n::tf("Aggiorna {0}…", &[&cp])),
                     crate::i18n::t("Aggiorna…"),
+                    url_encode(client),
+                    url_encode(&cp),
+                    crate::ansi::escape_html(&crate::i18n::tf("Rimuovi {0}…", &[&cp])),
+                    crate::i18n::t("Rimuovi…"),
                 )
             });
         out.push_str(&format!(
@@ -1080,7 +1094,9 @@ fn client_view(state: &AppState, name: &str, q: &str, start_jobs: bool) -> Clien
     );
     let stale = match &snapshot {
         None => true,
-        Some(s) => crate::client_installed::is_stale(s.at, now, ttl),
+        Some(s) => {
+            crate::client_installed::is_stale(s.at, now, ttl) || changed_since(state, name, s.at)
+        }
     };
     let updating = if stale && start_jobs {
         let started = ensure_client_listing(state, &client);
@@ -1254,12 +1270,13 @@ fn client_live_inner(view: &ClientView) -> String {
         ));
     }
     out.push_str(&format!(
-        "<section class=\"card flush\" aria-label=\"{}\"><table class=\"pkg flat\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>{}</tbody></table></section>",
+        "<section class=\"card flush\" aria-label=\"{}\"><table class=\"pkg flat\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>{}</tbody></table></section>",
         crate::ansi::escape_html(&crate::i18n::t("Pacchetti installati")),
         crate::ansi::escape_html(&crate::i18n::t("Pacchetto")),
         crate::ansi::escape_html(&crate::i18n::t("Slot")),
         crate::ansi::escape_html(&crate::i18n::t("Repository")),
         crate::ansi::escape_html(&crate::i18n::t("Installato (UTC)")),
+        crate::ansi::escape_html(&crate::i18n::t("Aggiornamento")),
         view.rows,
     ));
     out

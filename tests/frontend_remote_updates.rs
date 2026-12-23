@@ -586,22 +586,22 @@ async fn dest_default_packages_submit_is_italian_422() {
     );
 }
 #[tokio::test]
-async fn dest_world_set_submit_is_italian_422() {
+async fn dest_other_set_submit_is_italian_422() {
     let t = setup().await;
     ensure_client(&t.base, "client-01", "client-01.example.lan").await;
     let r = post_form(
         &t.base,
         "/updates",
-        "opts=1&dest=client-01&packages=%40world",
+        "opts=1&dest=client-01&packages=%40system",
     )
     .await;
-    assert_eq!(r.status, 422, "@world: {}", r.body);
+    assert_eq!(r.status, 422, "@system: {}", r.body);
     assert!(
-        r.body.contains("non è ancora supportato per i client"),
+        r.body.contains("non si può usare su un client"),
         "messaggio italiano per i set: {}",
         r.body
     );
-    assert!(r.body.contains("@world"), "nomina il set: {}", r.body);
+    assert!(r.body.contains("@system"), "nomina il set: {}", r.body);
     assert!(
         !r.body.contains("invalid atom"),
         "niente inglese del validatore: {}",

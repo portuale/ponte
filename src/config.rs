@@ -256,6 +256,18 @@ impl Config {
         PathBuf::from(DEFAULT_STATE_DIR).join("client-installed")
     }
 
+    /// Directory della cache dei ledger letti dai client:
+    /// `<stato>/client-ledger`, con la stessa regola di `batches_dir`.
+    pub fn client_ledger_dir(&self) -> PathBuf {
+        if let Some(state) = env::var("PONTE_STATE_DIR").ok().filter(|v| !v.is_empty()) {
+            return PathBuf::from(state).join("client-ledger");
+        }
+        if let Some(parent) = self.clients_file.parent() {
+            return parent.join("client-ledger");
+        }
+        PathBuf::from(DEFAULT_STATE_DIR).join("client-ledger")
+    }
+
     /// Read configuration from the environment, applying spec defaults.
     /// Unparseable `PONTE_MAX_JOBS` falls back to the default (never panics).
     pub fn from_env() -> Self {

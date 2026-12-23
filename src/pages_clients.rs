@@ -34,6 +34,10 @@ pub fn router() -> Router<AppState> {
             "/clients/{name}/installed/refresh",
             post(client_installed_refresh),
         )
+        .route(
+            "/clients/{name}/ledger/refresh",
+            post(client_ledger_refresh),
+        )
         .route("/clients/{name}/delete", post(client_delete))
         .route("/batches", post(batches_create))
         .route("/batches/{id}", get(batch_page))
@@ -213,6 +217,8 @@ struct ClientFormTpl {
     ledger_path: String,
     ledger_notice: String,
     ledger_rows: Vec<LedgerRow>,
+    /// Ledger letto dal client (P63).
+    client_ledger: ClientLedger,
     /// Badge dello stato di verifica nella pagina di modifica.
     has_check: bool,
     check_label: String,
@@ -272,6 +278,7 @@ impl ClientFormTpl {
             ledger_path: String::new(),
             ledger_notice: String::new(),
             ledger_rows: Vec::new(),
+            client_ledger: ClientLedger::default(),
             has_check: false,
             check_label: String::new(),
             check_cls: "badge d",
@@ -717,6 +724,7 @@ async fn client_edit_page(State(state): State<AppState>, Path(name): Path<String
     let mut view =
         ClientFormTpl::from_client(&client, &action, crate::i18n::t("Modifica client"), false);
     view.fill_ledger(&state, &client.host);
+    view.client_ledger = client_ledger(&state, &client);
     Html(render_html(view)).into_response()
 }
 
@@ -881,6 +889,127 @@ async fn client_installed_refresh(
         }
     }
     Redirect::to(&format!("/installed?client={name}")).into_response()
+}
+
+/// La sezione «Ledger sul client»: cache, attesa ed eventuale errore.
+#[derive(Default)]
+struct ClientLedger {
+    age: String,
+    running: bool,
+    error: String,
+    /// C'è una lettura in cache (anche vuota).
+    known: bool,
+    rows: Vec<LedgerRow>,
+}
+
+fn ledger_job_active(state: &AppState, name: &str) -> bool {
+    state.jobs.list().iter().any(|j| {
+        j.kind == "client-ledger"
+            && !j.status.is_terminal()
+            && j.target_host.as_deref() == Some(name)
+    })
+}
+
+fn start_ledger_read(state: &AppState, client: &Client) {
+    if ledger_job_active(state, &client.name) {
+        return;
+    }
+    let argv = crate::remote::list_ledger_argv(&crate::api::remote_program(state), client);
+    let agent = (client.agent != "default").then(|| client.agent.clone());
+    state.jobs.create_remote_with_agent(
+        "client-ledger",
+        argv,
+        Some(client.name.clone()),
+        None,
+        agent,
+    );
+}
+
+/// Stessa regola degli installati: si rilegge quando la cache manca o è
+/// scaduta; dopo un fallimento solo a richiesta.
+fn client_ledger(state: &AppState, client: &Client) -> ClientLedger {
+    let dir = state.config.client_ledger_dir();
+    let name = client.name.as_str();
+    crate::client_ledger::absorb_finished(&state.jobs, &dir, name);
+    let snapshot = crate::client_ledger::read_snapshot(&dir, name);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let ttl = crate::client_installed::ttl_secs(
+        std::env::var("PONTE_CLIENT_INSTALLED_TTL").ok().as_deref(),
+    );
+    let failed = state
+        .jobs
+        .list()
+        .into_iter()
+        .filter(|j| {
+            j.kind == "client-ledger"
+                && j.status == crate::jobs::Status::Failed
+                && j.target_host.as_deref() == Some(name)
+                && snapshot.as_ref().is_none_or(|s| s.at <= j.created_at)
+        })
+        .max_by(|a, b| a.id.cmp(&b.id));
+    let stale = snapshot
+        .as_ref()
+        .is_none_or(|s| crate::client_installed::is_stale(s.at, now, ttl));
+    if stale && failed.is_none() {
+        start_ledger_read(state, client);
+    }
+    let error = failed
+        .map(|job| {
+            let log = state
+                .jobs
+                .log_path(&job.id)
+                .and_then(|p| std::fs::read(p).ok())
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
+            crate::remote_diag::diagnose_run(job.remote.as_ref(), &log, job.exit_code).map_or_else(
+                || crate::i18n::t("Lettura del ledger dal client fallita."),
+                |d| format!("{} {}", d.message, d.remedy),
+            )
+        })
+        .unwrap_or_default();
+    ClientLedger {
+        age: snapshot.as_ref().map_or_else(String::new, |s| {
+            crate::i18n::tf(
+                "dati di {0}",
+                &[&crate::cache::format_age(now.saturating_sub(s.at))],
+            )
+        }),
+        running: ledger_job_active(state, name),
+        error,
+        known: snapshot.is_some(),
+        rows: snapshot
+            .map(|s| {
+                s.lines
+                    .into_iter()
+                    .rev()
+                    .map(|l| LedgerRow {
+                        date: crate::pages_ops::fmt_ts(l.ts),
+                        repo: l.repo,
+                        commit: l.commit,
+                        cpv: l.cpv,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// `POST /clients/{name}/ledger/refresh`: rilegge il ledger dal client.
+async fn client_ledger_refresh(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    let Some(client) = state.clients.get(&name) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t("Client non trovato."))
+            )),
+        )
+            .into_response();
+    };
+    start_ledger_read(&state, &client);
+    Redirect::to(&format!("/clients/{name}")).into_response()
 }
 
 /// `POST /clients/{name}/delete`: elimina e va all'elenco.

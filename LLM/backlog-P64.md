@@ -1,6 +1,6 @@
 # P64 — Installati per client: confronto e azioni
 
-Status: bloccata (portuale: `mrg` non rimuove pacchetti su un client).
+Status: done.
 
 La lista degli installati di un client c'è (P59, `/installed?client=…`); mancano il confronto col piano e le azioni.
 
@@ -37,3 +37,10 @@ La lista degli installati di un client c'è (P59, `/installed?client=…`); manc
 
 - Il depclean va offerto **solo passando dall'anteprima**: i pacchetti installati prima di #1170 non sono nel world del client (`mrg --noreplace --getbinpkgonly … <atomi>` li registra).
 - Non usare `--onlydeps` per dire «non installare il target»: oggi lo installa (#1172). Ponte non lo usa.
+
+2026-12-23: in main di portuale (`dba219841`). Fatto:
+
+- `/clients/{nome}/remove` (`src/pages_removal.rs`): anteprima `--unmerge`/`--depclean --pretend`, poi esecuzione. Il job vero parte solo da un'anteprima riuscita, non vuota, di meno di 15 minuti, non ancora usata e coerente col registro attuale.
+- `@world` da solo nella pagina aggiornamenti e nei lotti diventa `--update --deep --newuse @world`; gli altri set restano rifiutati.
+- Casella `--oneshot`, già spuntata arrivando da «Aggiorna…», perché da #1170 un install remoto scrive il world del client.
+- L'elenco degli installati si rilegge dopo un install, update o rimozione finiti dopo la cache.

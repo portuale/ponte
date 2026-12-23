@@ -121,5 +121,13 @@
 {% if ledger_path != "" %}<p class="muted">{{ ledger_path }}</p>{% endif %}
 {% if ledger_notice != "" %}<p class="muted">{{ ledger_notice }}</p>{% else %}<table class="pkg"><thead><tr><th>{{ crate::i18n::t("Data (UTC)") }}</th><th>{{ crate::i18n::t("Repository") }}</th><th>{{ crate::i18n::t("Commit") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th></tr></thead><tbody>{% for row in ledger_rows %}<tr><td class="mono">{{ row.date }}</td><td>{{ row.repo }}</td><td class="mono">{{ row.commit }}</td><td class="mono">{{ row.cpv }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 </section>
+<section class="card" id="client-ledger"{% if client_ledger.running %} hx-get="/clients/{{ name }}" hx-trigger="every 2s" hx-select="#client-ledger" hx-swap="outerHTML"{% endif %}>
+<h2>{{ crate::i18n::t("Ledger sul client") }}</h2>
+<form method="post" action="/clients/{{ name }}/ledger/refresh"><button class="btn" type="submit">{{ crate::i18n::t("Rileggi dal client") }}</button></form>
+{% if client_ledger.running %}<p role="status">{{ crate::i18n::t("aggiornamento in corso…") }}</p>{% endif %}
+{% if client_ledger.error != "" %}<p class="error" role="alert">{{ client_ledger.error }}</p>{% endif %}
+{% if client_ledger.known %}<p class="muted">{{ client_ledger.age }}</p>
+{% if client_ledger.rows.is_empty() %}<p class="muted">{{ crate::i18n::t("Il ledger sul client è vuoto.") }}</p>{% else %}<table class="pkg"><thead><tr><th>{{ crate::i18n::t("Data (UTC)") }}</th><th>{{ crate::i18n::t("Repository") }}</th><th>{{ crate::i18n::t("Commit") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th></tr></thead><tbody>{% for row in client_ledger.rows %}<tr><td class="mono">{{ row.date }}</td><td>{{ row.repo }}</td><td class="mono">{{ row.commit }}</td><td class="mono">{{ row.cpv }}</td></tr>{% endfor %}</tbody></table>{% endif %}{% endif %}
+</section>
 {% endif %}
 {% endblock %}

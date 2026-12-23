@@ -183,7 +183,7 @@ impl BatchManager {
         program: &[String],
         clients: &[Client],
         atoms: &[String],
-        keep_going: bool,
+        flags: impl Into<crate::remote::RunFlags>,
         stop_on_error: bool,
     ) -> Result<Batch, String> {
         if clients.is_empty() {
@@ -192,9 +192,10 @@ impl BatchManager {
         if atoms.is_empty() {
             return Err("no atoms in batch".to_owned());
         }
+        let flags = flags.into();
         let mut argvs: Vec<Vec<String>> = Vec::with_capacity(clients.len());
         for client in clients {
-            let argv = crate::remote::install_argv(program, client, atoms, keep_going)?;
+            let argv = crate::remote::install_argv(program, client, atoms, flags)?;
             argvs.push(argv);
         }
         let id = Ulid::generate().to_string();

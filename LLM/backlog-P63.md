@@ -1,6 +1,6 @@
 # P63 — Ledger del lato client
 
-Status: bloccata.
+Status: done.
 
 Il ledger lato server è in P57 (fatto); qui manca la lettura di quello del client via ssh e il confronto.
 
@@ -18,3 +18,5 @@ Il ledger lato server è in P57 (fatto); qui manca la lettura di quello del clie
 
 - `mrg --remote-hostname <h> --remote-list-ledger` (ammesso dall'agent): una riga JSON, dalla più vecchia: `[{"ts":1700000000,"repo":"gentoo","commit":"0a1b2c","cpv":"dev-libs/alpha-1.2"}]`. `ts` è un numero; `repo` può essere `__unknown__`, `commit` `unknown`.
 - Ledger assente o vuoto: `[]`, uscita 0. Riga malformata: omessa e nominata su stderr, uscita 0. Ledger illeggibile o client irraggiungibile: uscita 1, nessun array. Nessuna riga di preflight. Uscita 2 con atomi, azioni, `--pretend` o altre opzioni di run.
+
+2026-12-23: in main di portuale (`dba219841`). Fatta la sezione «Ledger sul client» in `/clients/{nome}` (`src/client_ledger.rs`, cache `<stato>/client-ledger`, TTL degli installati, ultime 50 righe; dopo un fallimento si rilegge solo a richiesta).

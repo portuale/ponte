@@ -12,6 +12,7 @@ pub mod catalog;
 pub mod cli;
 pub mod client_check;
 pub mod client_installed;
+pub mod client_ledger;
 pub mod client_preview;
 pub mod clients;
 pub mod config;
@@ -27,6 +28,7 @@ pub mod maintenance;
 pub mod openapi_stub;
 pub mod pages_clients;
 pub mod pages_ops;
+pub mod pages_removal;
 pub mod pkgrules;
 pub mod pretend;
 pub mod profile;
@@ -192,6 +194,7 @@ pub fn app(state: AppState) -> Router {
         .merge(templates::router(state.clone()))
         .merge(pages_ops::router())
         .merge(pages_clients::router())
+        .merge(pages_removal::routes())
         .merge(terminal::router())
         .merge(depgraph::router())
         .merge(tools::router())

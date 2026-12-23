@@ -187,3 +187,48 @@ fn terminal_programs_pass_the_agent_allowlist() {
         validate_argv(applet, &[], &[]).unwrap_or_else(|e| panic!("{applet}: {e:?}"));
     }
 }
+
+/// Gli argv verso un client (P63, P64): rimozione, `@world`, ledger.
+#[test]
+fn client_removal_world_and_ledger_argv_pass_the_agent() {
+    use ponte_daemon::remote::{self, Removal, RunFlags};
+
+    let client: ponte_daemon::clients::Client = serde_json::from_value(json!({
+        "name": "client-01",
+        "agent": "default",
+        "host": "client-01.example.lan",
+        "user": "root",
+        "require_ledger_match": true,
+    }))
+    .expect("client");
+    let program = [BIN.to_owned(), "mrg".to_owned()];
+    let atom = ["dev-libs/alpha".to_owned()];
+    let oneshot = RunFlags {
+        keep_going: true,
+        oneshot: true,
+    };
+    let world = [remote::WORLD.to_owned()];
+    let mut argvs = vec![
+        remote::list_ledger_argv(&program, &client),
+        remote::install_argv(&program, &client, &atom, oneshot).unwrap(),
+        remote::preview_argv(&program, &client, &atom, oneshot).unwrap(),
+        remote::install_argv(&program, &client, &world, true).unwrap(),
+        remote::preview_argv(&program, &client, &world, false).unwrap(),
+    ];
+    for pretend in [true, false] {
+        for (what, atoms) in [
+            (Removal::Unmerge, &atom[..]),
+            (Removal::Depclean, &atom[..]),
+            (Removal::Depclean, &[]),
+        ] {
+            argvs.push(remote::removal_argv(&program, &client, what, atoms, pretend).unwrap());
+        }
+    }
+    for argv in argvs {
+        if let Err(e) = validate_argv("mrg", &argv[2..], &[]) {
+            panic!("{argv:?}: {} ({})", e.reason, e.token);
+        }
+    }
+    assert!(remote::removal_argv(&program, &client, Removal::Unmerge, &[], true).is_err());
+    assert!(remote::removal_argv(&program, &client, Removal::Depclean, &world, true).is_err());
+}

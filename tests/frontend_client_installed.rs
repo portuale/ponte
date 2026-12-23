@@ -435,8 +435,12 @@ async fn finished_job_is_absorbed_and_rows_are_shown() {
     }
     assert!(page.contains("0/1"), "slot: {page}");
     assert!(
-        page.contains(r#"href="/updates?dest=abs-01&amp;packages=dev-libs%2Falpha""#),
+        page.contains(r#"href="/updates?dest=abs-01&amp;packages=dev-libs%2Falpha&amp;oneshot=on""#),
         "azione di aggiornamento: {page}"
+    );
+    assert!(
+        page.contains(r#"href="/clients/abs-01/remove?atoms=dev-libs%2Falpha""#),
+        "azione di rimozione: {page}"
     );
     let (_, update) = get_text(&t.base, "/updates?dest=abs-01&packages=dev-libs%2Falpha").await;
     assert!(

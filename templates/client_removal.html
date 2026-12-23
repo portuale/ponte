@@ -1,0 +1,40 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head head-row">
+<div>
+<h1>{{ title }}</h1>
+<p><a href="/installed?client={{ name }}">{{ crate::i18n::t("Pacchetti installati") }}</a></p>
+</div>
+</header>
+
+{% if notice != "" %}<div class="error" role="alert"><p>{{ notice }}</p></div>{% endif %}
+
+<form method="post" action="/clients/{{ name }}/remove" class="card">
+<label for="atoms">{{ crate::i18n::t("pacchetti") }}</label>
+<input id="atoms" name="atoms" class="mono" size="40" value="{{ atoms }}" placeholder="dev-libs/alpha" autocomplete="off" spellcheck="false" />
+<button class="btn" type="submit" name="action" value="unmerge">{{ crate::i18n::t("Anteprima rimozione") }}</button>
+<button class="btn" type="submit" name="action" value="depclean">{{ crate::i18n::t("Anteprima depclean") }}</button>
+<p class="muted small">{{ crate::i18n::t("La rimozione toglie i pacchetti indicati; il depclean quelli che nessun set richiede (senza pacchetti: tutti). Si esegue solo dopo l'anteprima.") }}</p>
+</form>
+
+<div id="client-removal" aria-live="polite"{% if state == "running" %} hx-get="/clients/{{ name }}/remove?preview={{ job }}" hx-trigger="every 1s" hx-select="#client-removal" hx-swap="outerHTML"{% endif %}>
+{% if state == "running" %}
+<p role="status">{{ crate::i18n::t("Anteprima in corso…") }} <a href="/queue?job={{ job }}">{{ crate::i18n::t("Apri il log") }}</a></p>
+{% elif state == "failed" %}
+<div class="error" role="alert"><p>{{ crate::i18n::t("Anteprima fallita.") }} <a href="/queue?job={{ job }}">{{ crate::i18n::t("Apri il log") }}</a></p></div>
+<pre class="mono">{{ log }}</pre>
+{% elif state == "done" %}
+{% if packages.is_empty() %}
+<p>{{ crate::i18n::t("Nessun pacchetto da rimuovere.") }}</p>
+{% else %}
+{% if depclean %}<p class="muted">{{ crate::i18n::t("I pacchetti installati sul client con un portuale precedente non sono nel suo @world e compaiono qui: controlla l'elenco.") }}</p>{% endif %}
+<ul class="mono">{% for p in packages %}<li>{{ p }}</li>{% endfor %}</ul>
+<form method="post" action="/clients/{{ name }}/remove/run" onsubmit="return window.confirm('{{ crate::i18n::tf("Rimuovere {0} pacchetti dal client?", [&packages.len()]) }}');">
+<input type="hidden" name="preview" value="{{ job }}" />
+<button class="btn danger" type="submit">{{ crate::i18n::tf("Rimuovi dal client ({0})", [&packages.len()]) }}</button>
+</form>
+{% endif %}
+<details><summary>{{ crate::i18n::t("Output di mrg") }}</summary><pre class="mono">{{ log }}</pre></details>
+{% endif %}
+</div>
+{% endblock %}

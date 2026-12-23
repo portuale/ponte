@@ -1895,9 +1895,6 @@ mcf82d9ef51914b52 = packages
 # it: Aggiorna client
 mef0cd63f8a135d9c = Update client
 
-# it: il set {0} non è ancora supportato per i client: indica gli atomi categoria/pacchetto
-m2247a6baf001e3b1 = set { $a0 } is not yet supported for clients: enter category/package atoms
-
 # it: atomo non valido: {0}
 mba35b2ffd6c4b347 = invalid atom: { $a0 }
 # it: Il client non risponde: la connessione SSH si è interrotta.
@@ -2122,9 +2119,6 @@ m671fad73160f2e17 = mrg output
 # it: Pacchetti da inviare al client: {0}.
 mcc19c95f91f435c7 = Packages to send to the client: { $a0 }.
 
-# it: Per un client si usa solo --keep-going: le altre opzioni non vengono inviate.
-mbf846c5756d18742 = For a client only --keep-going is used: the other options are not sent.
-
 # it: Questa anteprima non c'è più: richiedila di nuovo.
 mf715cd6f9a4dd646 = This preview is gone: ask for it again.
 
@@ -2262,3 +2256,57 @@ ma801d268aeb6b9d5 = no line
 
 # it: {0} Client: {1} — server: {2}.
 mf854366afc3a9fe2 = { $a0 } Client: { $a1 } — server: { $a2 }.
+
+# it: Aggiorna @world…
+m11e6c2cb0aef5c81 = Update @world…
+
+# it: Anteprima rimozione
+m80c0d7f50407c468 = Preview removal
+
+# it: Depclean…
+mc66a2e2e244a3f2d = Depclean…
+
+# it: I pacchetti installati sul client con un portuale precedente non sono nel suo @world e compaiono qui: controlla l'elenco.
+m600df483ddb8dca1 = Packages installed on the client by an earlier portuale are not in its @world and show up here: check the list.
+
+# it: Il ledger sul client è vuoto.
+m2ff93d1d62a06112 = The ledger on the client is empty.
+
+# it: L'anteprima è superata: richiedila di nuovo.
+mcc55c3caa4e5a515 = The preview is out of date: request it again.
+
+# it: La rimozione toglie i pacchetti indicati; il depclean quelli che nessun set richiede (senza pacchetti: tutti). Si esegue solo dopo l'anteprima.
+m5c5cd5b42e3e849a = Removal takes out the named packages; depclean the ones no set requires (with no packages: all of them). Nothing runs before the preview.
+
+# it: Ledger sul client
+m4ccbe68f706d7ecb = Ledger on the client
+
+# it: Lettura del ledger dal client fallita.
+mef121605325c6521 = Reading the ledger from the client failed.
+
+# it: Per un client si usano solo --keep-going e --oneshot (senza aggiungere a @world); con @world si usano sempre --update --deep --newuse.
+mf5099c59a2b7b3a0 = For a client only --keep-going and --oneshot (do not add to @world) are used; with @world it is always --update --deep --newuse.
+
+# it: Rileggi dal client
+m86ca7da80f28ce10 = Read again from the client
+
+# it: Rimozione su {0}
+m25c121ab00bd3827 = Removal on { $a0 }
+
+# it: Rimuovere {0} pacchetti dal client?
+md94f1b5aeb76464d = Remove { $a0 } packages from the client?
+
+# it: Rimuovi dal client ({0})
+ma5f2f9b95e5e285b = Remove from the client ({ $a0 })
+
+# it: Rimuovi {0}…
+m6e001a7affe1d400 = Remove { $a0 }…
+
+# it: Rimuovi…
+m758616cad7432446 = Remove…
+
+# it: il set {0} non si può usare su un client: indica solo `@world` oppure gli atomi categoria/pacchetto
+m130a35d6d504d61a = set { $a0 } cannot be used on a client: enter just `@world` or category/package atoms
+
+# it: indica i pacchetti da rimuovere
+mebbdbed5670168de = enter the packages to remove

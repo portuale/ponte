@@ -34,14 +34,15 @@
 <label class="ops-tog"><input type="checkbox" name="newuse" value="on"{% if opts.newuse %} checked{% endif %}{% if dest.is_some() %} disabled{% endif %} /> --newuse</label>
 <label class="ops-tog"><input type="checkbox" name="with_bdeps" value="on"{% if opts.with_bdeps %} checked{% endif %}{% if dest.is_some() %} disabled{% endif %} /> --with-bdeps</label>
 <label class="ops-tog"><input type="checkbox" name="usepkg" value="on"{% if opts.usepkg %} checked{% endif %}{% if dest.is_some() %} disabled{% endif %} /> {{ crate::i18n::t("usa pacchetti binari") }}</label>
-<label class="ops-tog{% if dest.is_some() %} ops-keepgoing-hl{% endif %}"><input type="checkbox" name="keep_going" value="on"{% if opts.keep_going %} checked{% endif %} /> --keep-going{% if dest.is_some() %} <span class="ops-st ops-st-warn">{{ crate::i18n::t("in evidenza") }}</span>{% endif %}</label>
+<label class="ops-tog{% if dest.is_some() %} ops-keepgoing-hl{% endif %}"><input type="checkbox" name="keep_going" value="on"{% if opts.keep_going %} checked{% endif %} /> --keep-going{% if dest.is_some() %} <span class="ops-st ops-st-warn">{{ crate::i18n::t("in evidenza") }}</span>{% endif %}</label>{% if dest.is_some() %}
+<label class="ops-tog"><input type="checkbox" name="oneshot" value="on"{% if opts.oneshot %} checked{% endif %} /> --oneshot</label>{% endif %}
 <div class="ops-extra">
 <label for="extra">{{ crate::i18n::t("Argomenti extra") }}</label>
 <input id="extra" name="extra" class="mono" value="{{ opts.extra }}" placeholder="{{ crate::i18n::t("es. --exclude dev-lang/rust --jobs 4") }}" autocomplete="off" spellcheck="false"{% if arg_error.is_some() %} aria-invalid="true" aria-describedby="extra-error"{% endif %}{% if dest.is_some() %} disabled{% endif %} />
 </div>
 {% if dest.is_none() %}<button class="btn" type="submit" name="refresh" value="1" formmethod="get" formaction="/updates">{{ crate::i18n::t("Ricalcola") }}</button>{% endif %}
 {%- if dest.is_some() %}
-<p class="muted">{{ crate::i18n::t("Per un client si usa solo --keep-going: le altre opzioni non vengono inviate.") }}</p>{% endif %}
+<p class="muted">{{ crate::i18n::t("Per un client si usano solo --keep-going e --oneshot (senza aggiungere a @world); con @world si usano sempre --update --deep --newuse.") }}</p>{% endif %}
 </fieldset>
 {% if let Some(e) = arg_error %}
 <p id="extra-error" class="error ops-argerr" role="alert">{{ crate::i18n::tf("Argomento {0}:", [&e.number]) }} <mark class="mono">{{ e.token }}</mark> — {{ e.reason }}</p>

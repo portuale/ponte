@@ -125,6 +125,8 @@ struct OptsView {
     usepkg: bool,
     keep_going: bool,
     extra: String,
+    /// Solo per un client: `--oneshot`.
+    oneshot: bool,
 }
 
 impl From<&UpdateOpts> for OptsView {
@@ -136,6 +138,7 @@ impl From<&UpdateOpts> for OptsView {
             usepkg: o.usepkg,
             keep_going: o.keep_going,
             extra: o.extra_text.clone(),
+            oneshot: false,
         }
     }
 }
@@ -660,7 +663,10 @@ async fn render_updates(
         return render_html(UpdatesPage {
             title: crate::i18n::t("Aggiornamenti"),
             active: "updates",
-            opts: OptsView::from(&opts),
+            opts: OptsView {
+                oneshot: page_params.is_some_and(|p| p.contains_key("oneshot")),
+                ..OptsView::from(&opts)
+            },
             arg_error,
             plan_cmd,
             plan: PlanView {
@@ -943,15 +949,16 @@ async fn updates_start(
             )
                 .into_response();
         }
-        // `install_argv` accetta solo atomi `categoria/pacchetto`: un `@set`
-        // come `@world` torna 422 in italiano qui, senza mostrare il
-        // messaggio inglese del validatore.
-        if let Some(set) = atoms.iter().find(|a| a.starts_with('@')).cloned() {
+        // Dei set un client accetta solo `@world`, da solo (portuale #1168);
+        // il resto torna 422 in italiano qui, senza mostrare il messaggio
+        // inglese del validatore.
+        let world = atoms.len() == 1 && atoms[0] == crate::remote::WORLD;
+        if !world && let Some(set) = atoms.iter().find(|a| a.starts_with('@')).cloned() {
             // `notice` fuori dall'espressione con `.await`: il temporaneo
             // `&[&dyn Display]` di `tf` non deve finire nello stato del future
             // (`&dyn Display` non è `Send` e l'handler lo richiede).
             let notice = crate::i18n::tf(
-                "il set {0} non è ancora supportato per i client: indica gli atomi categoria/pacchetto",
+                "il set {0} non si può usare su un client: indica solo `@world` oppure gli atomi categoria/pacchetto",
                 &[&set],
             );
             return (
@@ -960,10 +967,11 @@ async fn updates_start(
             )
                 .into_response();
         }
-        if let Some(bad) = atoms
-            .iter()
-            .find(|a| validate::validate_atom(a).is_err())
-            .cloned()
+        if !world
+            && let Some(bad) = atoms
+                .iter()
+                .find(|a| validate::validate_atom(a).is_err())
+                .cloned()
         {
             // Come sopra: `notice` fuori dall'espressione con `.await`.
             let notice = crate::i18n::tf("atomo non valido: {0}", &[&bad]);
@@ -973,9 +981,13 @@ async fn updates_start(
             )
                 .into_response();
         }
+        let flags = crate::remote::RunFlags {
+            keep_going: opts.keep_going,
+            oneshot: form.contains_key("oneshot"),
+        };
         let program = crate::api::remote_program(&state);
         if form.contains_key("preview") {
-            return match crate::remote::preview_argv(&program, &client, &atoms, opts.keep_going) {
+            return match crate::remote::preview_argv(&program, &client, &atoms, flags) {
                 Ok(argv) => {
                     let agent = (client.agent != "default").then(|| client.agent.clone());
                     let id = state.jobs.create_remote_with_agent(
@@ -985,11 +997,13 @@ async fn updates_start(
                         None,
                         agent,
                     );
-                    let keep = if opts.keep_going {
-                        "&keep_going=on"
-                    } else {
-                        ""
-                    };
+                    let mut keep = String::new();
+                    if flags.keep_going {
+                        keep.push_str("&keep_going=on");
+                    }
+                    if flags.oneshot {
+                        keep.push_str("&oneshot=on");
+                    }
                     Redirect::to(&format!("/updates?dest={dest}&opts=1{keep}&preview={id}"))
                         .into_response()
                 }
@@ -1005,7 +1019,7 @@ async fn updates_start(
             &program,
             std::slice::from_ref(&client),
             &atoms,
-            opts.keep_going,
+            flags,
             false,
         ) {
             Ok(batch) => Redirect::to(&format!("/batches/{}", batch.id)).into_response(),

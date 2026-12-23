@@ -19,6 +19,7 @@
 <form method="post" action="/clients/{{ name }}/installed/refresh" class="inline">
 <button class="btn" type="submit">{{ crate::i18n::t("Aggiorna elenco") }}</button>
 </form>
+<p><a href="/updates?dest={{ name }}&amp;packages=@world">{{ crate::i18n::t("Aggiorna @world…") }}</a> · <a href="/clients/{{ name }}/remove?action=depclean">{{ crate::i18n::t("Depclean…") }}</a></p>
 
 <div id="client-installed-live" hx-get="{{ frag_url }}" hx-trigger="every 3s" hx-swap="innerHTML">
 {% if age != "" %}

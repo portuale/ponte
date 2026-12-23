@@ -65,26 +65,59 @@ pub fn connection_args(c: &Client) -> Vec<String> {
     out
 }
 
+/// Le opzioni di un'installazione remota scelte dall'utente.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RunFlags {
+    pub keep_going: bool,
+    /// `--oneshot`: il client non aggiunge gli atomi al suo `@world`.
+    pub oneshot: bool,
+}
+
+impl From<bool> for RunFlags {
+    fn from(keep_going: bool) -> Self {
+        Self {
+            keep_going,
+            oneshot: false,
+        }
+    }
+}
+
+/// L'unico set che un client accetta (portuale #1168).
+pub const WORLD: &str = "@world";
+
 /// `program` (`[<portuale>, mrg]`) + installazione binaria remota.
 ///
 /// `program` resta intatto in testa, poi `--getbinpkgonly`, poi
-/// [`connection_args`], poi `--keep-going` solo se richiesto, poi gli
-/// atomi validati con [`validate::validate_atom`].
+/// [`connection_args`], poi `--keep-going` e `--oneshot` se richiesti, poi
+/// gli atomi validati con [`validate::validate_atom`]. Il solo [`WORLD`]
+/// diventa l'aggiornamento del set: `--update --deep --newuse @world`.
 pub fn install_argv(
     program: &[String],
     c: &Client,
     atoms: &[String],
-    keep_going: bool,
+    flags: impl Into<RunFlags>,
 ) -> Result<Vec<String>, String> {
+    let flags = flags.into();
+    let world = atoms.len() == 1 && atoms[0] == WORLD;
     let mut checked = Vec::with_capacity(atoms.len());
-    for atom in atoms {
-        checked.push(validate::validate_atom(atom)?);
+    if world {
+        checked.push(WORLD.to_owned());
+    } else {
+        for atom in atoms {
+            checked.push(validate::validate_atom(atom)?);
+        }
     }
     let mut argv: Vec<String> = program.to_vec();
     argv.push("--getbinpkgonly".to_owned());
+    if world {
+        argv.extend(["--update", "--deep", "--newuse"].map(str::to_owned));
+    }
     argv.extend(connection_args(c));
-    if keep_going {
+    if flags.keep_going {
         argv.push("--keep-going".to_owned());
+    }
+    if flags.oneshot && !world {
+        argv.push("--oneshot".to_owned());
     }
     argv.extend(checked);
     Ok(argv)
@@ -96,9 +129,9 @@ pub fn preview_argv(
     program: &[String],
     c: &Client,
     atoms: &[String],
-    keep_going: bool,
+    flags: impl Into<RunFlags>,
 ) -> Result<Vec<String>, String> {
-    let mut argv = install_argv(program, c, atoms, keep_going)?;
+    let mut argv = install_argv(program, c, atoms, flags)?;
     argv.insert(program.len(), "--pretend".to_owned());
     Ok(argv)
 }
@@ -125,6 +158,65 @@ pub fn list_installed_argv(program: &[String], c: &Client) -> Vec<String> {
     let mut argv: Vec<String> = program.to_vec();
     argv.extend(connection_args(c));
     argv.push("--remote-list-installed".to_owned());
+    argv
+}
+
+/// Cosa togliere da un client (portuale #1167).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Unmerge,
+    Depclean,
+}
+
+impl Removal {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "unmerge" => Some(Self::Unmerge),
+            "depclean" => Some(Self::Depclean),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Unmerge => "unmerge",
+            Self::Depclean => "depclean",
+        }
+    }
+}
+
+/// `program` + connessione + `--unmerge`/`--depclean` + atomi.
+///
+/// `--unmerge` pretende almeno un atomo; nessun set.
+pub fn removal_argv(
+    program: &[String],
+    c: &Client,
+    what: Removal,
+    atoms: &[String],
+    pretend: bool,
+) -> Result<Vec<String>, String> {
+    if what == Removal::Unmerge && atoms.is_empty() {
+        return Err(crate::i18n::t("indica i pacchetti da rimuovere"));
+    }
+    let mut checked = Vec::with_capacity(atoms.len());
+    for atom in atoms {
+        checked.push(validate::validate_atom(atom)?);
+    }
+    let mut argv: Vec<String> = program.to_vec();
+    if pretend {
+        argv.push("--pretend".to_owned());
+    }
+    argv.extend(connection_args(c));
+    argv.push(format!("--{}", what.name()));
+    argv.extend(checked);
+    Ok(argv)
+}
+
+/// `program` + connessione + lettura del ledger del client (portuale #1169).
+pub fn list_ledger_argv(program: &[String], c: &Client) -> Vec<String> {
+    let mut argv: Vec<String> = program.to_vec();
+    argv.extend(connection_args(c));
+    argv.push("--remote-list-ledger".to_owned());
     argv
 }
 
