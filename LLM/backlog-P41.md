@@ -1,6 +1,6 @@
 # P41 — applet che scrivono (bloccata dalla allowlist dell'agent)
 
-Status: bloccata (repo `portuale`: allowlist dell'agent, richiesta registrata lì).
+Status: bloccata (merge in `main` di portuale #1121; #1141 per la cancellazione con `eclean`).
 
 Richiesta registrata in `portuale` come #1121 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); non implementata.
 Il proprietario accetta i rischi di `euse` ed `eclean` eseguiti come root (2026-12-22).
@@ -33,3 +33,20 @@ Rischi da decidere dal proprietario: `euse` e `eclean` modificano o cancellano
 come root; `-e FILE`/`-o FILE` prendono percorsi. Il file allowlist
 dell'agent può solo restringere: l'allargamento va fatto nella allowlist
 incorporata, con i test «pin» di `allowlist_pins.rs`.
+
+## Grammatica ammessa (portuale `e58815849`, 2026-12-23)
+
+Ramo `backlog/open-1222`, non in `main`. Fonte:
+`portuale-agent-proto/src/validate/write_applets.rs`. Sostituisce la proposta
+qui sopra dove differiscono. Ogni parola intera: niente opzioni raggruppate,
+niente `--opzione=valore`.
+
+- `euse`: esattamente un modo (`-E -D -R -P`), esattamente un `-p <atomo>`, almeno
+  un flag `[a-z0-9][a-z0-9+_@-]*`; `--pretend` ammesso. Niente `-flag` (per
+  disabilitare: `-D`), niente flag con maiuscole (portuale #1142).
+- `eix-update`: solo `-q`.
+- `eclean-pkg`: `-p -d -n -t <N[ymwdh]> -q`.
+- `eclean-dist`: le stesse più `-s <N[GMKB]>` e `-f`.
+- `-e` e `-o` rifiutati. Senza `-p` gli `eclean` cancellano e, non leggendo
+  `/etc/eclean/*.exclude` (portuale #1141), un job non può escludere nulla:
+  ponte non offre la cancellazione vera.
