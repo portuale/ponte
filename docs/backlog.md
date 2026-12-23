@@ -95,4 +95,4 @@ Controllo: `python3 -I LLM/tools/backlog_check.py` (P16) prima di ogni commit ch
 
 71. **P71 — BLOCCATA (portuale: ripristino di `--remote-edb` nell'allowlist `mrg`). `edb` dei client.** L'agent di portuale `981eeaebc` rifiuta `--remote-edb` (#1132): fino al ripristino falliscono i job dei client con il campo `edb` compilato; ponte tiene il campo e lo invia; alla chiusura togliere `c.edb = None` dal test `every_remote_argv_passes_the_agent_allowlist`.
 
-72. **P72 — OPEN. Pulizia delle directory temporanee usate dai test.** I test non devono lasciare file dopo l'esecuzione, anche quelli falliti e quelli che usano `sudo`; dettagli in `LLM/backlog-P72.md`.
+72. **P72 — DONE 2026-12-23 (era: OPEN). Pulizia delle directory temporanee usate dai test.** `cargo test` dà a ogni binario di test una `TMPDIR` propria e la cancella alla fine, anche se i test falliscono (`.cargo/test-tmp.sh`); dettagli in `LLM/backlog-P72.md`.

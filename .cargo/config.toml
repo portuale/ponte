@@ -1,0 +1,3 @@
+# I test lasciano /tmp pulita: vedi test-tmp.sh (P72).
+[target.'cfg(unix)']
+runner = ".cargo/test-tmp.sh"

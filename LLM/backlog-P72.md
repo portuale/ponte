@@ -1,6 +1,6 @@
 # P72 — Pulizia delle directory temporanee dei test
 
-Status: open.
+Status: DONE 2026-12-23.
 
 ## Richiesta (proprietario, 2026-12-23)
 
@@ -17,13 +17,14 @@ I test non devono lasciare file dopo che hanno finito, compresi quelli che usano
 - In ponte non risultano test che usano `sudo` (ricerca in `src`, `tests`,
   `LLM/tools`).
 
-## Da fare
+## Fatto
 
-- Un solo aiuto condiviso che crea la directory e la toglie in `Drop`, così la
-  pulizia avviene anche quando il test fallisce (panico); i job ancora in corso
-  nel test vanno fermati prima.
-- Un controllo ripetibile: contare le voci `ponte-*` in `TMPDIR` prima e dopo
-  `cargo test` e `node --test tests/js`.
-- Se arriveranno test con `sudo`: i file di `root` vanno tolti dal test stesso,
-  non lasciati a una pulizia manuale.
-- La parte per `portuale` è già stata chiesta dal proprietario alla sua sessione.
+- `.cargo/config.toml` imposta un `runner` e `.cargo/test-tmp.sh` esegue ogni
+  binario di `target/*/deps/` con una `TMPDIR` nuova, tolta all'uscita (test
+  falliti, `TERM`, `INT`, `HUP`; directory senza permessi comprese). Se non
+  riesce a toglierla (file di `root`) il test risulta fallito.
+- Il codice dei test non cambia: i nuovi test sono coperti da soli, purché usino
+  `std::env::temp_dir()`.
+- Verificato: nessuna voce nuova in `/tmp` e `/var/tmp` dopo `cargo test` e
+  `node --test tests/js`.
+- Non coperti: un binario di test lanciato a mano fuori da cargo, `kill -9`.
