@@ -156,16 +156,16 @@
 <p class="muted">{{ crate::i18n::t("profilo non rilevato") }} (<span class="mono">{{ make_profile_path }}</span> {{ crate::i18n::t("manca o non è un link") }}).</p>
 {% endif %}
 {% if !profiles.is_empty() %}
-<details class="ops-profiles"{% if profiles_all %} open{% endif %}><summary>{{ crate::i18n::t("Profili disponibili") }} ({% if profiles_all %}{{ crate::i18n::tf("{0}, tutte le architetture", [&profiles.len()]) }}{% else %}{{ crate::i18n::tf("{0} di {1}, arch {2}", [&profiles.len(), &profiles_total, &profiles_arch]) }}{% endif %}, {{ crate::i18n::t("sola lettura") }})</summary>
+<details class="ops-profiles"{% if profiles_all %} open{% endif %}><summary>{{ crate::i18n::t("Profili disponibili") }} ({% if profiles_all %}{{ crate::i18n::tf("{0}, tutte le architetture", [&profiles.len()]) }}{% else %}{{ crate::i18n::tf("{0} di {1}, arch {2}", [&profiles.len(), &profiles_total, &profiles_arch]) }}{% endif %})</summary>
 <table class="pkg">
-<thead><tr><th>{{ crate::i18n::t("Profilo") }}</th><th>Arch</th><th>{{ crate::i18n::t("Stato") }}</th></tr></thead>
+<thead><tr><th>{{ crate::i18n::t("Profilo") }}</th><th>Arch</th><th>{{ crate::i18n::t("Stato") }}</th><th><span class="sr-only">{{ crate::i18n::t("Cambia profilo") }}</span></th></tr></thead>
 <tbody>
 {% for p in profiles %}
-<tr{% if p.active %} class="ops-profile-on" aria-current="true"{% endif %}><td class="mono">{{ p.name }}{% if p.active %} <strong>{{ crate::i18n::t("(attivo)") }}</strong>{% endif %}</td><td class="mono">{{ p.arch }}</td><td class="muted">{{ p.status }}</td></tr>
+<tr{% if p.active %} class="ops-profile-on" aria-current="true"{% endif %}><td class="mono">{{ p.name }}{% if p.active %} <strong>{{ crate::i18n::t("(attivo)") }}</strong>{% endif %}</td><td class="mono">{{ p.arch }}</td><td class="muted">{{ p.status }}</td><td>{% if !p.active && p.target != "" %}<a href="/config/profile?set={{ p.target|urlencode_strict }}" aria-label="{{ crate::i18n::tf("Attiva {0}", [&p.target]) }}">{{ crate::i18n::t("Attiva…") }}</a>{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>
-<p class="muted">{% if profiles_all %}<a href="/config?s=make-conf">{{ crate::i18n::tf("solo arch {0}", [&profiles_arch]) }}</a>{% else %}<a href="/config?s=make-conf&amp;all=1">{{ crate::i18n::tf("mostra tutti ({0})", [&profiles_total]) }}</a>{% endif %} · {{ crate::i18n::t("Da") }} <span class="mono">profiles.desc</span>{{ crate::i18n::t("; il cambio di profilo si fa con") }} <code class="mono">eselect profile set</code> {{ crate::i18n::t("in un terminale.") }}</p>
+<p class="muted">{% if profiles_all %}<a href="/config?s=make-conf">{{ crate::i18n::tf("solo arch {0}", [&profiles_arch]) }}</a>{% else %}<a href="/config?s=make-conf&amp;all=1">{{ crate::i18n::tf("mostra tutti ({0})", [&profiles_total]) }}</a>{% endif %} · {{ crate::i18n::t("Da") }} <span class="mono">profiles.desc</span>.</p>
 </details>
 {% endif %}
 </div>

@@ -1,6 +1,6 @@
 # P36 — cambio profilo (bloccata: applet `sestante profile` da chiedere a portuale)
 
-Status: OPEN (portuale #1120 in `main`; `main` di portuale `981eeaebc`, 2026-12-23).
+Status: DONE 2026-12-23.
 
 Decisione del proprietario, 2026-12-07: reimplementare solo il modulo `profile`
 di eselect come applet di sestante; `eselect` resta un programma esterno e nessun
@@ -83,3 +83,14 @@ Comportamento da riprodurre (dal modulo):
   Terminale per `dispatch-conf`.
 - Test con agent finto (accetta/rifiuta) e prova su un agent vero con un
   prefisso di prova (mai sul `make.profile` del sistema senza consenso).
+
+## Fatto (2026-12-23)
+
+- Configurazione → make.conf: «Attiva…» per ogni profilo elencato e non attivo;
+  il bersaglio è `nome` per `gentoo`, altrimenti `repo:nome` (`repo_name`).
+- `GET /config/profile?set=…`: strati aggiunti e tolti, differenze delle
+  variabili incrementali (con `use.mask`/`use.force`), `exp` e `deprecated`.
+- `POST /config/profile`: solo un profilo dell'elenco, solo con l'agent
+  (altrimenti 409), job `kind=profile`.
+- Non provato: agent vero con `--allow-root-shell` (e il rifiuto senza);
+  lasciato a P48.

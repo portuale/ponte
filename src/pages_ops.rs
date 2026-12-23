@@ -54,6 +54,10 @@ pub fn router() -> Router<AppState> {
             "/fragments/config-effective",
             get(fragment_config_effective),
         )
+        .route(
+            "/config/profile",
+            get(profile_confirm_page).post(profile_set),
+        )
         .route("/config/world", post(config_world_post))
         .route("/config/use", post(config_use_post))
 }
@@ -1866,6 +1870,102 @@ struct ProfileRow {
     arch: String,
     status: String,
     active: bool,
+    /// What `sestante profile set` takes; empty when it cannot be offered.
+    target: String,
+}
+
+/// Confirmation page of a profile change.
+#[derive(Template)]
+#[template(path = "config_profile.html")]
+struct ProfilePage {
+    title: String,
+    active: &'static str,
+    current: String,
+    target: String,
+    status: String,
+    change: crate::profile::Change,
+    has_agent: bool,
+}
+
+/// Whether the default agent takes the write jobs.
+fn has_agent(state: &AppState) -> bool {
+    matches!(state.agent.route(), Ok(Some(_)))
+}
+
+/// The listed, inactive profile whose target is exactly `set`: nothing
+/// else ever reaches the command line.
+fn switchable(state: &AppState, set: &str) -> Option<crate::profile::ProfileEntry> {
+    crate::profile::list_profiles(&state.config.make_profile)
+        .into_iter()
+        .find(|p| !p.active && !p.target.is_empty() && p.target == set)
+}
+
+fn unknown_profile(set: &str) -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Html(format!(
+            "<p>{}</p>",
+            crate::ansi::escape_html(&crate::i18n::tf("profilo non disponibile: {0}", &[&set]))
+        )),
+    )
+        .into_response()
+}
+
+async fn profile_confirm_page(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let set = params.get("set").map_or("", String::as_str);
+    let Some(entry) = switchable(&state, set) else {
+        return unknown_profile(set);
+    };
+    let current = crate::profile::read_profile(&state.config.make_profile)
+        .map(|p| p.name)
+        .unwrap_or_default();
+    let change = crate::profile::change_preview(&state.config.make_profile, &entry.dir);
+    Html(render_html(ProfilePage {
+        title: crate::i18n::t("Cambia profilo"),
+        active: "config",
+        current,
+        target: entry.target,
+        status: entry.status,
+        change,
+        has_agent: has_agent(&state),
+    }))
+    .into_response()
+}
+
+/// `POST /config/profile`: `sestante profile set` on the agent.
+async fn profile_set(
+    State(state): State<AppState>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let set = form.get("set").map_or("", String::as_str);
+    let Some(entry) = switchable(&state, set) else {
+        return unknown_profile(set);
+    };
+    // Without the agent ponte would run it itself, and it is not root.
+    if !has_agent(&state) {
+        return (
+            StatusCode::CONFLICT,
+            Html(format!(
+                "<p>{}</p>",
+                crate::ansi::escape_html(&crate::i18n::t(
+                    "Per cambiare profilo serve portuale-agent."
+                ))
+            )),
+        )
+            .into_response();
+    }
+    let argv = profile_set_argv(&state.config.sestante_bin, &entry.target);
+    let id = state.jobs.create("profile", argv);
+    Redirect::to(&format!("/queue?job={id}")).into_response()
+}
+
+fn profile_set_argv(sestante: &str, target: &str) -> Vec<String> {
+    [sestante, "profile", "set", target]
+        .map(str::to_owned)
+        .to_vec()
 }
 
 /// The effective-values block of the make.conf tab: the table, or the
@@ -2267,6 +2367,7 @@ async fn render_config(
                     arch: p.arch,
                     status: p.status,
                     active: p.active,
+                    target: p.target,
                 })
                 .collect(),
         )
@@ -2538,6 +2639,16 @@ mod tests {
         assert_eq!(duration_label(900), "0s");
         assert_eq!(duration_label(81_234), "1m 21s");
         assert_eq!(duration_label(3_725_000), "1h 02m 05s");
+    }
+
+    #[test]
+    fn profile_set_passes_the_agent_allowlist() {
+        for target in ["default/linux/amd64/23.0", "ovl:default/linux/amd64/23.0+x"] {
+            let argv = super::profile_set_argv("/usr/bin/sestante", target);
+            if let Err(refused) = portuale_agent_proto::validate_argv("profile", &argv[2..], &[]) {
+                panic!("{argv:?}: {refused:?}");
+            }
+        }
     }
 
     #[test]

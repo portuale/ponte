@@ -1,0 +1,31 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head ops-head">
+<div>
+<h1>{{ crate::i18n::t("Cambia profilo") }}</h1>
+<p><a href="/config?s=make-conf">{{ crate::i18n::t("Torna a make.conf") }}</a></p>
+</div>
+</header>
+<div class="card">
+<p>{{ crate::i18n::t("Attivo ora:") }} <strong class="mono">{{ current }}</strong></p>
+<p>{{ crate::i18n::t("Nuovo:") }} <strong class="mono">{{ target }}</strong> <span class="muted">{{ status }}</span></p>
+{% if status == "exp" %}<p class="error" role="alert">{{ crate::i18n::t("Profilo sperimentale.") }}</p>{% endif %}
+{% if let Some(up) = change.deprecated %}<p class="error" role="alert">{{ crate::i18n::t("Profilo deprecato.") }} {% if up != "" %}{{ crate::i18n::tf("Aggiornamento consigliato: {0}", [&up]) }}{% endif %}</p>{% endif %}
+{% if !change.layers_added.is_empty() %}<h2>{{ crate::i18n::t("Parent aggiunti") }}</h2><ul class="mono">{% for l in change.layers_added %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+{% if !change.layers_removed.is_empty() %}<h2>{{ crate::i18n::t("Parent tolti") }}</h2><ul class="mono">{% for l in change.layers_removed %}<li>{{ l }}</li>{% endfor %}</ul>{% endif %}
+<h2>{{ crate::i18n::t("Valori di make.defaults") }}</h2>
+{% if change.vars.is_empty() %}<p class="muted">{{ crate::i18n::t("Nessuna differenza nei valori letti.") }}</p>{% else %}
+<table class="pkg">
+<thead><tr><th>{{ crate::i18n::t("Variabile") }}</th><th>{{ crate::i18n::t("Aggiunti") }}</th><th>{{ crate::i18n::t("Tolti") }}</th></tr></thead>
+<tbody>{% for v in change.vars %}<tr><td class="mono">{{ v.0 }}</td><td class="mono ops-useadd">{{ v.1.join(" ") }}</td><td class="mono ops-usedel">{{ v.2.join(" ") }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% if !change.complete %}<p class="muted">{{ crate::i18n::t("Parte della catena dei profili non è leggibile: il confronto è incompleto.") }}</p>{% endif %}
+{% if has_agent %}
+<p class="muted">{{ crate::i18n::t("Il cambio lo esegue l'agent, che deve essere avviato con --allow-root-shell. Cambia solo il link make.profile: i pacchetti non vengono ricompilati.") }}</p>
+<form method="post" action="/config/profile"><input type="hidden" name="set" value="{{ target }}" /><button class="btn primary" type="submit">{{ crate::i18n::tf("Attiva {0}", [&target]) }}</button></form>
+{% else %}
+<p class="error" role="alert">{{ crate::i18n::t("Per cambiare profilo serve portuale-agent.") }}</p>
+{% endif %}
+</div>
+{% endblock %}

@@ -72,6 +72,31 @@ pub(crate) struct ProfileEntry {
     /// no `profiles.desc` lists).
     pub(crate) status: String,
     pub(crate) active: bool,
+    /// What `sestante profile set` takes: `name` in the `gentoo` repository,
+    /// else `repo:name`. Empty when the repository has no name.
+    pub(crate) target: String,
+    /// The profile directory.
+    pub(crate) dir: std::path::PathBuf,
+}
+
+/// Name of the repository whose `profiles/` directory is `profiles`.
+fn repo_name(profiles: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(profiles.join("repo_name")).ok()?;
+    let name = text.lines().next()?.trim();
+    (!name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+    .then(|| name.to_owned())
+}
+
+/// `name` in the `gentoo` repository, else `repo:name`.
+fn label(repo: &str, name: &str) -> String {
+    if repo == "gentoo" {
+        name.to_owned()
+    } else {
+        format!("{repo}:{name}")
+    }
 }
 
 /// `arch  profile  status` lines of a `profiles.desc` (comments and blank
@@ -112,7 +137,7 @@ pub(crate) fn list_profiles(make_profile: &Path) -> Vec<ProfileEntry> {
     let Some((active_root, active_name)) = split_profile_path(&resolved) else {
         return Vec::new();
     };
-    let mut roots = vec![active_root];
+    let mut roots = vec![active_root.clone()];
     for repo in extra_repos() {
         let dir = std::fs::canonicalize(repo.join("profiles")).unwrap_or(repo.join("profiles"));
         if !roots.contains(&dir) {
@@ -124,15 +149,22 @@ pub(crate) fn list_profiles(make_profile: &Path) -> Vec<ProfileEntry> {
         let Ok(text) = std::fs::read_to_string(root.join("profiles.desc")) else {
             continue;
         };
+        let repo = repo_name(&root);
         for (arch, name, status) in parse_profiles_desc(&text) {
-            if out.iter().any(|e| e.name == name) {
+            let target = repo
+                .as_deref()
+                .map_or_else(String::new, |r| label(r, &name));
+            // The same name in two repositories is two profiles.
+            if out.iter().any(|e| e.name == name && e.target == target) {
                 continue;
             }
             out.push(ProfileEntry {
-                active: name == active_name,
+                active: name == active_name && root == active_root,
+                dir: root.join(&name),
                 name,
                 arch,
                 status,
+                target,
             });
         }
     }
@@ -140,6 +172,8 @@ pub(crate) fn list_profiles(make_profile: &Path) -> Vec<ProfileEntry> {
         out.insert(
             0,
             ProfileEntry {
+                target: String::new(),
+                dir: resolved.clone(),
                 name: active_name,
                 arch: "-".to_owned(),
                 status: "non elencato".to_owned(),
@@ -148,6 +182,85 @@ pub(crate) fn list_profiles(make_profile: &Path) -> Vec<ProfileEntry> {
         );
     }
     out
+}
+
+/// What activating another profile changes (read-only, from the files).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Change {
+    /// Profiles of the new chain that the current one does not have, and
+    /// the other way round.
+    pub(crate) layers_added: Vec<String>,
+    pub(crate) layers_removed: Vec<String>,
+    /// `(variable, tokens gained, tokens lost)`, only where they differ.
+    pub(crate) vars: Vec<(String, Vec<String>, Vec<String>)>,
+    /// False when a chain could not be read: the lists are not complete.
+    pub(crate) complete: bool,
+    /// First line of the new profile's `deprecated` file (the suggested
+    /// upgrade), `Some("")` when the file says nothing.
+    pub(crate) deprecated: Option<String>,
+}
+
+/// `repo:name` (or the path) of one layer of a chain.
+fn layer_label(dir: &Path) -> String {
+    match split_profile_path(dir) {
+        Some((root, name)) => repo_name(&root).map_or(name.clone(), |r| format!("{r}:{name}")),
+        None => dir.to_string_lossy().into_owned(),
+    }
+}
+
+/// Compare the chain and the `make.defaults` values of the active profile
+/// with those of the profile directory `new`.
+pub(crate) fn change_preview(make_profile: &Path, new: &Path) -> Change {
+    let repos = Repos::load();
+    let chains = (
+        profile_chain::chain_order(make_profile, &repos),
+        profile_chain::chain_order(new, &repos),
+    );
+    let deprecated = std::fs::read_to_string(new.join("deprecated"))
+        .ok()
+        .map(|t| t.lines().next().unwrap_or("").trim().to_owned());
+    let (Some(old_chain), Some(new_chain)) = chains else {
+        return Change {
+            deprecated,
+            ..Change::default()
+        };
+    };
+    let missing = |from: &[std::path::PathBuf], other: &[std::path::PathBuf]| {
+        from.iter()
+            .filter(|d| !other.contains(d))
+            .map(|d| layer_label(d))
+            .collect::<Vec<_>>()
+    };
+    let mut change = Change {
+        layers_added: missing(&new_chain, &old_chain),
+        layers_removed: missing(&old_chain, &new_chain),
+        deprecated,
+        ..Change::default()
+    };
+    let read =
+        |chain: &[std::path::PathBuf]| profile_chain::read_profile_vars(chain, INCREMENTAL_VARS);
+    let (Some(old), Some(new)) = (read(&old_chain), read(&new_chain)) else {
+        return change;
+    };
+    change.complete = INCREMENTAL_VARS
+        .iter()
+        .all(|n| old.contains_key(*n) && new.contains_key(*n));
+    for name in INCREMENTAL_VARS {
+        let (Some(a), Some(b)) = (old.get(*name), new.get(*name)) else {
+            continue;
+        };
+        let mut push = |label: String, a: &[String], b: &[String]| {
+            let gained: Vec<String> = b.iter().filter(|t| !a.contains(t)).cloned().collect();
+            let lost: Vec<String> = a.iter().filter(|t| !b.contains(t)).cloned().collect();
+            if !gained.is_empty() || !lost.is_empty() {
+                change.vars.push((label, gained, lost));
+            }
+        };
+        push((*name).to_owned(), &a.tokens, &b.tokens);
+        push(format!("{name} (use.mask)"), &a.masked, &b.masked);
+        push(format!("{name} (use.force)"), &a.forced, &b.forced);
+    }
+    change
 }
 
 /// Architecture of the host: the arch of the active profile when
@@ -672,6 +785,31 @@ mod tests {
     }
 
     #[test]
+    fn a_change_lists_layers_and_values() {
+        let dir = std::env::temp_dir().join(format!("ponte-change-{}", ulid::Ulid::generate()));
+        let prof = dir.join("repo/profiles");
+        for (name, defaults) in [("base", "USE=\"a b\""), ("new", "USE=\"-b c\"")] {
+            std::fs::create_dir_all(prof.join(name)).unwrap();
+            std::fs::write(prof.join(name).join("make.defaults"), defaults).unwrap();
+        }
+        std::fs::write(prof.join("new/parent"), "../base\n").unwrap();
+        std::fs::write(prof.join("new/deprecated"), "newer\nwhy\n").unwrap();
+        std::fs::write(prof.join("repo_name"), "ovl\n").unwrap();
+        let link = dir.join("make.profile");
+        std::os::unix::fs::symlink(prof.join("base"), &link).unwrap();
+        let change = change_preview(&link, &prof.join("new"));
+        assert!(change.complete, "{change:?}");
+        assert_eq!(change.layers_added, ["ovl:new"]);
+        assert!(change.layers_removed.is_empty());
+        assert_eq!(
+            change.vars,
+            [("USE".to_owned(), vec!["c".to_owned()], vec!["b".to_owned()])]
+        );
+        assert_eq!(change.deprecated.as_deref(), Some("newer"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn profiles_desc_is_listed_with_the_active_one_flagged() {
         let parsed = parse_profiles_desc(
             "# c\n\namd64\t\tdefault/linux/amd64/23.0\t\tstable\nx86 a/b dev # tail\nbad line\n",
@@ -704,6 +842,15 @@ mod tests {
         assert!(list[0].active && list[0].status == "non elencato");
         assert_eq!(list.len(), 3);
         assert!(list_profiles(&dir.join("absent")).is_empty());
+        // Without `repo_name` nothing can be activated; with it, the
+        // default repository is left out of the target.
+        assert!(list.iter().all(|e| e.target.is_empty()));
+        for (repo, want) in [("gentoo", "mine2"), ("ovl", "ovl:mine2")] {
+            std::fs::write(prof.join("repo_name"), repo).unwrap();
+            std::fs::write(prof.join("profiles.desc"), "amd64 mine2 dev\n").unwrap();
+            let list = list_profiles(&link);
+            assert!(list.iter().any(|e| e.target == want), "{list:?}");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -859,6 +1006,8 @@ mod tests {
             arch: arch.into(),
             status: "stable".into(),
             active,
+            target: name.into(),
+            dir: std::path::PathBuf::new(),
         };
         let list = vec![
             e("a", "amd64", true),

@@ -46,9 +46,6 @@ m5a2a8c9c53b609ec = -l list, -t durations, -a averages, -u removals.
 # it: 0 selezionati
 mfaecfc5a78566616 = 0 selected
 
-# it: ; il cambio di profilo si fa con
-mc3c1903c35fca657 = ; to change the profile use
-
 # it: A
 maf63fc4c860222ec = To
 
@@ -2130,3 +2127,60 @@ mbf846c5756d18742 = For a client only --keep-going is used: the other options ar
 
 # it: Questa anteprima non c'è più: richiedila di nuovo.
 mf715cd6f9a4dd646 = This preview is gone: ask for it again.
+
+# it: Aggiornamento consigliato: {0}
+m83718e1090a39e8a = Suggested upgrade: { $a0 }
+
+# it: Aggiunti
+me42f449fca38de2d = Added
+
+# it: Attiva {0}
+m9d4b18b5bfffe094 = Activate { $a0 }
+
+# it: Attiva…
+m421c72c75712fa86 = Activate…
+
+# it: Attivo ora:
+m370c00bedf04d0de = Active now:
+
+# it: Cambia profilo
+m7214cde65950dddf = Change profile
+
+# it: Il cambio lo esegue l'agent, che deve essere avviato con --allow-root-shell. Cambia solo il link make.profile: i pacchetti non vengono ricompilati.
+mf50121c1eef2a104 = The agent makes the change and must be started with --allow-root-shell. Only the make.profile link changes: no package is rebuilt.
+
+# it: Nessuna differenza nei valori letti.
+m5f428a256fbf8ba5 = No difference in the values read.
+
+# it: Nuovo:
+me16b6f2e230bab24 = New:
+
+# it: Parent aggiunti
+mc2c660f35fffa23b = Parents added
+
+# it: Parent tolti
+m85de90c9e73ec679 = Parents removed
+
+# it: Parte della catena dei profili non è leggibile: il confronto è incompleto.
+mf27745b18811ca58 = Part of the profile chain cannot be read: the comparison is incomplete.
+
+# it: Per cambiare profilo serve portuale-agent.
+m7fa5316b847a6608 = Changing the profile needs portuale-agent.
+
+# it: Profilo deprecato.
+m2f21b948510bd181 = Deprecated profile.
+
+# it: Profilo sperimentale.
+m9aa37e82986540e9 = Experimental profile.
+
+# it: Tolti
+ma8f07ce39fa355d7 = Removed
+
+# it: Torna a make.conf
+ma0ee1fc83b75c29e = Back to make.conf
+
+# it: Valori di make.defaults
+m5cf339b84651b825 = make.defaults values
+
+# it: profilo non disponibile: {0}
+m624a48855c241d23 = profile not available: { $a0 }
