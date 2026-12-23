@@ -16,3 +16,8 @@ La lista degli installati di un client c'è (P59, `/installed?client=…`); manc
 - «Rimuovi» non si può: un run remoto di `mrg` rifiuta le azioni («remote runs
   install, not actions»). La richiesta a portuale non è stata fatta: decide il
   proprietario.
+
+## Risposta di portuale (2026-12-23)
+
+- Rimozione remota: non esiste, `mrg --remote-hostname … --unmerge` è rifiutato anche con `-p`. Sarebbe una funzione nuova, da decidere col proprietario.
+- `@world`: `mrg --getbinpkgonly --update --deep --newuse --remote-hostname <h> [--pretend] @world` funziona dalla CLI (#1129, in main; solo `--update` ha un test remoto). L'allowlist `mrg` dell'agent non ammette i tre flag: portuale chiede al proprietario e poi dà branch e commit.
