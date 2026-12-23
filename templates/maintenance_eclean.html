@@ -1,0 +1,30 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+<h1>eclean</h1>
+<p>{{ crate::i18n::t("Toglie distfiles e pacchetti binari vecchi. Si cancella solo dopo un'anteprima; le esclusioni di /etc/eclean valgono.") }}</p>
+<p><a href="/tools">{{ crate::i18n::t("Strumenti") }}</a></p>
+</header>
+{% if !has_agent %}<p class="error" role="alert">{{ crate::i18n::t("serve portuale-agent") }}</p>{% endif %}
+<section class="card" aria-labelledby="h-p">
+<h2 id="h-p">{{ crate::i18n::t("Anteprima") }}</h2>
+<form method="post" action="/maintenance/eclean/preview">
+<label class="inline"><input type="radio" name="applet" value="eclean-dist" checked /> eclean-dist (distfiles)</label>
+<label class="inline"><input type="radio" name="applet" value="eclean-pkg" /> eclean-pkg ({{ crate::i18n::t("pacchetti binari") }})</label>
+<label class="inline"><input type="checkbox" name="deep" value="on" /> --deep</label>
+<button class="btn primary" type="submit"{% if !has_agent %} disabled{% endif %}>{{ crate::i18n::t("Anteprima") }}</button>
+</form>
+</section>
+<section class="card" aria-labelledby="h-d">
+<h2 id="h-d">{{ crate::i18n::t("Cancellazione") }}</h2>
+{% if previews.is_empty() %}<p class="muted">{{ crate::i18n::t("Nessuna anteprima riuscita nell'ultima ora.") }}</p>{% endif %}
+{% for p in previews %}
+<form method="post" action="/maintenance/eclean/delete">
+<input type="hidden" name="preview" value="{{ p.id }}" />
+<p><span class="mono">{{ p.command }}</span> <span class="muted">{{ crate::i18n::tf("{0} fa", [&p.age]) }}</span> <a href="/queue?job={{ p.id }}">{{ crate::i18n::t("Leggi cosa verrebbe cancellato") }}</a></p>
+<label class="inline"><input type="checkbox" name="confirm" value="on" required /> {{ crate::i18n::t("Ho letto l'elenco: cancella i file") }}</label>
+<button class="btn" type="submit"{% if !has_agent %} disabled{% endif %}>{{ crate::i18n::t("Cancella") }}</button>
+</form>
+{% endfor %}
+</section>
+{% endblock %}

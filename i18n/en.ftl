@@ -2184,3 +2184,42 @@ m5cf339b84651b825 = make.defaults values
 
 # it: profilo non disponibile: {0}
 m624a48855c241d23 = profile not available: { $a0 }
+
+# it: Aggiorna indice (eix-update)
+m3fbb60c4796b6a4e = Update the index (eix-update)
+
+# it: Applica con euse (agent)
+m2ecdde5d35825233 = Apply with euse (agent)
+
+# it: Cancella
+ma2f43e3b5656bfbc = Delete
+
+# it: Cancellazione
+mdce84cc04725f80b = Deletion
+
+# it: Ho letto l'elenco: cancella i file
+md2a3ff67097e2da5 = I have read the list: delete the files
+
+# it: Leggi cosa verrebbe cancellato
+me37b0f9d30db4926 = Read what would be deleted
+
+# it: Nessuna anteprima riuscita nell'ultima ora.
+m10192c599beeba71 = No successful preview in the last hour.
+
+# it: Toglie distfiles e pacchetti binari vecchi. Si cancella solo dopo un'anteprima; le esclusioni di /etc/eclean valgono.
+m171adf48d512440f = Removes old distfiles and binary packages. Deletion only after a preview; the /etc/eclean exclusions apply.
+
+# it: pacchetti binari
+m45b67941e3ac49bf = binary packages
+
+# it: serve portuale-agent
+mb21a71cc6e4bef86 = portuale-agent is needed
+
+# it: serve un'anteprima riuscita e recente
+mede50c2f1678b102 = a successful, recent preview is needed
+
+# it: spunta la casella di conferma
+maea8e5a45be4be8c = tick the confirmation box
+
+# it: {0} fa
+mcbef9758d66672f2 = { $a0 } ago

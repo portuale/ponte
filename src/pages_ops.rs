@@ -1887,11 +1887,6 @@ struct ProfilePage {
     has_agent: bool,
 }
 
-/// Whether the default agent takes the write jobs.
-fn has_agent(state: &AppState) -> bool {
-    matches!(state.agent.route(), Ok(Some(_)))
-}
-
 /// The listed, inactive profile whose target is exactly `set`: nothing
 /// else ever reaches the command line.
 fn switchable(state: &AppState, set: &str) -> Option<crate::profile::ProfileEntry> {
@@ -1930,7 +1925,7 @@ async fn profile_confirm_page(
         target: entry.target,
         status: entry.status,
         change,
-        has_agent: has_agent(&state),
+        has_agent: crate::maintenance::has_agent(&state),
     }))
     .into_response()
 }
@@ -1945,7 +1940,7 @@ async fn profile_set(
         return unknown_profile(set);
     };
     // Without the agent ponte would run it itself, and it is not root.
-    if !has_agent(&state) {
+    if !crate::maintenance::has_agent(&state) {
         return (
             StatusCode::CONFLICT,
             Html(format!(

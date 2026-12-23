@@ -23,6 +23,7 @@ pub mod installed;
 pub mod jobs;
 pub mod ledger;
 pub mod logs;
+pub mod maintenance;
 pub mod openapi_stub;
 pub mod pages_clients;
 pub mod pages_ops;
@@ -194,6 +195,7 @@ pub fn app(state: AppState) -> Router {
         .merge(terminal::router())
         .merge(depgraph::router())
         .merge(tools::router())
+        .merge(maintenance::router())
         .merge(logs::router())
         .layer(axum::middleware::from_fn(i18n::layer))
         .with_state(state)

@@ -1,6 +1,6 @@
 # P41 — applet che scrivono (bloccata dalla allowlist dell'agent)
 
-Status: OPEN (portuale #1121 e #1141 in `main`; dipende da P38, fatto; `main` di portuale `981eeaebc`, 2026-12-23).
+Status: DONE 2026-12-23.
 
 Richiesta registrata in `portuale` come #1121 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); non implementata.
 Il proprietario accetta i rischi di `euse` ed `eclean` eseguiti come root (2026-12-22).
@@ -34,27 +34,20 @@ come root; `-e FILE`/`-o FILE` prendono percorsi. Il file allowlist
 dell'agent può solo restringere: l'allargamento va fatto nella allowlist
 incorporata, con i test «pin» di `allowlist_pins.rs`.
 
-## Grammatica ammessa (portuale `e58815849`, 2026-12-23)
+## Grammatica ammessa (portuale `981eeaebc`)
 
-Ramo `backlog/open-1222`, non in `main`. Fonte:
-`portuale-agent-proto/src/validate/write_applets.rs`. Sostituisce la proposta
-qui sopra dove differiscono. Ogni parola intera: niente opzioni raggruppate,
-niente `--opzione=valore`.
+Fonte: `portuale-agent-proto/src/validate/write_applets.rs`; il test
+`every_command_passes_the_agent_allowlist` (`src/maintenance.rs`) la verifica.
 
-- `euse`: esattamente un modo (`-E -D -R -P`), esattamente un `-p <atomo>`, almeno
-  un flag `[a-z0-9][a-z0-9+_@-]*`; `--pretend` ammesso. Niente `-flag` (per
-  disabilitare: `-D`), niente flag con maiuscole (portuale #1142).
-- `eix-update`: solo `-q`.
-- `eclean-pkg`: `-p -d -n -t <N[ymwdh]> -q`.
-- `eclean-dist`: le stesse più `-s <N[GMKB]>` e `-f`.
-- `-e` e `-o` rifiutati. Senza `-p` gli `eclean` cancellano e, non leggendo
-  `/etc/eclean/*.exclude` (portuale #1141), un job non può escludere nulla:
-  ponte non offre la cancellazione vera.
+## Fatto (2026-12-23)
 
-Aggiornamento 2026-12-23: #1141 fatta sul ramo (`5e7698b15`, `f14d8b8f5`), non
-in `main`: `eclean-*` leggono `/etc/eclean/*.exclude` e `-d` tiene i distfile
-dei pacchetti installati. Dopo il merge la cancellazione si può offrire, con
-l'anteprima obbligatoria prima. Residuo #1147: su questo host `eclean-dist`
-rifiuta di girare finché `buildovl` non ha la cache md5
-(`egencache --update --repo buildovl`, azione del proprietario); ponte deve
-mostrare il messaggio d'errore del job così com'è.
+- `src/maintenance.rs`, tutto solo con l'agent (altrimenti 409), job
+  `index`, `eclean`, `euse`.
+- «Aggiorna indice» in Scopri e Strumenti: `eix-update -q`.
+- `/maintenance/eclean`: anteprima `eclean-dist|eclean-pkg -p [-d]`; «Cancella»
+  solo per un'anteprima riuscita dell'ultima ora, con la casella spuntata,
+  stessi argomenti senza `-p`.
+- Pagina di un pacchetto: «Applica con euse», un job `-E` e uno `-D`.
+  `-R` e `-P` non sono esposti.
+- Non provato: agent vero. Su questo host `eclean-dist` si ferma finché
+  `buildovl` non ha la cache md5 (portuale #1147).

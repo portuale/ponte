@@ -817,6 +817,7 @@ struct DiscoverPage {
     q: String,
     rows: String,
     refresh: String,
+    has_agent: bool,
 }
 
 async fn discover(
@@ -837,6 +838,7 @@ async fn discover(
         q,
         rows,
         refresh,
+        has_agent: crate::maintenance::has_agent(&state),
     }))
 }
 
@@ -1345,11 +1347,13 @@ async fn fragment_queue_dock(State(state): State<AppState>) -> Html<String> {
 struct ToolsPage {
     title: String,
     active: &'static str,
+    has_agent: bool,
 }
 
-async fn tools() -> Html<String> {
+async fn tools(State(state): State<AppState>) -> Html<String> {
     Html(render_html(ToolsPage {
         title: crate::i18n::t("Strumenti"),
         active: "tools",
+        has_agent: crate::maintenance::has_agent(&state),
     }))
 }

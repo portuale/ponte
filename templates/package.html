@@ -111,6 +111,11 @@
 <button class="btn primary" type="submit"{% if use_cmd == "" %} disabled{% endif %}>{{ crate::i18n::t("Salva in package.use") }}</button>
 <button class="btn" type="button" disabled title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Salva e ricompila") }}</button>
 </form>
+{% if has_agent %}<form method="post" action="/maintenance/euse">
+<input type="hidden" name="atom" value="{{ cp }}" />
+<input type="hidden" name="value" value="{{ use_input }}" />
+<button class="btn" type="submit"{% if use_cmd == "" %} disabled{% endif %}>{{ crate::i18n::t("Applica con euse (agent)") }}</button>
+</form>{% endif %}
 </div>
 </section>
 </div>

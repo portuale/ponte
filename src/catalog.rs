@@ -415,6 +415,8 @@ struct PackagePage {
     use_input: String,
     use_cmd: String,
     use_error: String,
+    /// The agent is there: the edit can be applied with `euse`.
+    has_agent: bool,
     /// Preview block (or its "calcolo in corso" placeholder), rendered HTML.
     preview_html: String,
     /// Client registrati per il blocco «Installa su…» (vuoto = nessun blocco,
@@ -487,6 +489,7 @@ pub(crate) async fn package_page(
         use_input,
         use_cmd,
         use_error,
+        has_agent: crate::maintenance::has_agent(&state),
         preview_html: String::new(),
         install_on: install_on_clients(&state),
         refresh: String::new(),

@@ -6,7 +6,7 @@
 <h1>{{ crate::i18n::t("Scopri") }}</h1>
 <p>{{ crate::i18n::t("Ricerca sull'indice eix") }}</p>
 </div>
-<button class="btn" type="button" disabled title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Aggiorna indice (eix-update) · richiede portuale-agent") }}</button>
+{% if has_agent %}<form method="post" action="/maintenance/eix-update" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Aggiorna indice (eix-update)") }}</button></form>{% else %}<button class="btn" type="button" disabled title="{{ crate::i18n::t("richiede portuale-agent") }}">{{ crate::i18n::t("Aggiorna indice (eix-update) · richiede portuale-agent") }}</button>{% endif %}
 </header>
 <form method="get" action="/discover" class="searchbar"
       hx-get="/fragments/search-rows" hx-target="#results" hx-swap="innerHTML">
