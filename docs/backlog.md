@@ -2,7 +2,7 @@
 
 Regole (le stesse di portuale, vedi `portuale/LLM/skills/portuale-slice-delivery`):
 
-- I numeri `P<n>` sono **sequenziali e non si riusano mai**. Prima di aprirne uno si cerca il successivo libero (ultimo usato: **P71**).
+- I numeri `P<n>` sono **sequenziali e non si riusano mai**. Prima di aprirne uno si cerca il successivo libero (ultimo usato: **P72**).
 - Ogni **residuo** di un lavoro ha un proprio numero: nulla resta solo in un messaggio di commit o in una risposta.
 - Una voce chiusa porta lo stato, la data e **una riga di motivazione**: `**<STATO> <data> (…; era: OPEN …)**`.
   - **DONE** — fatto, con il commit.
@@ -94,3 +94,5 @@ Controllo: `python3 -I LLM/tools/backlog_check.py` (P16) prima di ogni commit ch
 70. **P70 — OPEN. `--complete-graph` negli «Argomenti extra» è rifiutato dall'agent.** Ponte lo accetta, l'allowlist `emerge` no; da decidere se chiederlo a portuale (consigliato: `emerge` lo supporta) o toglierlo da ponte; dettagli in `LLM/backlog-P70.md`.
 
 71. **P71 — BLOCCATA (portuale: ripristino di `--remote-edb` nell'allowlist `mrg`). `edb` dei client.** L'agent di portuale `981eeaebc` rifiuta `--remote-edb` (#1132): fino al ripristino falliscono i job dei client con il campo `edb` compilato; ponte tiene il campo e lo invia; alla chiusura togliere `c.edb = None` dal test `every_remote_argv_passes_the_agent_allowlist`.
+
+72. **P72 — OPEN. Pulizia delle directory temporanee usate dai test.** I test non devono lasciare file dopo l'esecuzione, anche quelli falliti e quelli che usano `sudo`; dettagli in `LLM/backlog-P72.md`.
