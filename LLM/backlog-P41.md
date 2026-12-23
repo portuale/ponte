@@ -1,6 +1,6 @@
 # P41 — applet che scrivono (bloccata dalla allowlist dell'agent)
 
-Status: bloccata (merge in `main` di portuale #1121; #1141 per la cancellazione con `eclean`).
+Status: bloccata (merge in `main` di portuale #1121, compresa #1141 per la cancellazione con `eclean`).
 
 Richiesta registrata in `portuale` come #1121 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); non implementata.
 Il proprietario accetta i rischi di `euse` ed `eclean` eseguiti come root (2026-12-22).
@@ -50,3 +50,11 @@ niente `--opzione=valore`.
 - `-e` e `-o` rifiutati. Senza `-p` gli `eclean` cancellano e, non leggendo
   `/etc/eclean/*.exclude` (portuale #1141), un job non può escludere nulla:
   ponte non offre la cancellazione vera.
+
+Aggiornamento 2026-12-23: #1141 fatta sul ramo (`5e7698b15`, `f14d8b8f5`), non
+in `main`: `eclean-*` leggono `/etc/eclean/*.exclude` e `-d` tiene i distfile
+dei pacchetti installati. Dopo il merge la cancellazione si può offrire, con
+l'anteprima obbligatoria prima. Residuo #1147: su questo host `eclean-dist`
+rifiuta di girare finché `buildovl` non ha la cache md5
+(`egencache --update --repo buildovl`, azione del proprietario); ponte deve
+mostrare il messaggio d'errore del job così com'è.
