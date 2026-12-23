@@ -44,3 +44,9 @@ La lista degli installati di un client c'è (P59, `/installed?client=…`); manc
 - `@world` da solo nella pagina aggiornamenti e nei lotti diventa `--update --deep --newuse @world`; gli altri set restano rifiutati.
 - Casella `--oneshot`, già spuntata arrivando da «Aggiorna…», perché da #1170 un install remoto scrive il world del client.
 - L'elenco degli installati si rilegge dopo un install, update o rimozione finiti dopo la cache.
+
+## Provato con un client vero (2026-12-23, `tests/vm/guest-p64.sh`, portuale `dba219841`)
+
+- Riusciti: ledger letto dal client, depclean in anteprima (0 pacchetti), rimozione con anteprima ed esecuzione, elenco degli installati riletto dopo la rimozione.
+- `@world`: l'argv passa e `mrg` risolve, ma sul client di prova l'anteprima fallisce perché nel PKGDIR non ci sono i binari che il suo sistema richiede. Un aggiornamento `@world` riuscito non è provato.
+- Non provati: `--oneshot`, un depclean che rimuove qualcosa.

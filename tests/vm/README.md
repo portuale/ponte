@@ -18,7 +18,9 @@ modificata). Nessuna di queste prove parte con `cargo test`.
    (`/root/.ssh/ponte-prova.pub`, da creare con `ssh-keygen`) in un file,
    `tests/vm/client.sh up <file>`, poi
    `tests/vm/vm.sh ssh /root/stage/guest-client.sh 2299` (dopo il passo 4)
-7. `tests/vm/client.sh down && tests/vm/vm.sh down`
+7. `tests/vm/vm.sh ssh /root/stage/guest-p64.sh` (ledger del client, `@world`,
+   depclean e rimozione; dopo il passo 6)
+8. `tests/vm/client.sh down && tests/vm/vm.sh down`
 
 La directory di lavoro si cambia con `PONTE_VM_DIR`; alla fine va
 cancellata: con `/var/tmp` oltre il 50% i test di portuale non partono.
