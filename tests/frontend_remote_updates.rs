@@ -1,4 +1,4 @@
-//! Pagina Aggiornamenti con destinazione remota (S20): anteprima finta.
+//! Pagina Aggiornamenti con destinazione remota (S20): anteprima del client (P62).
 #![allow(clippy::await_holding_lock)]
 use ponte_daemon::{AppState, app, config::Config, jobs::JobManager};
 use serde_json::Value;
@@ -77,6 +77,9 @@ if [[ "$1 $2 $3" == "portageq envvar -v" ]]; then
   printf '%s\n' "ARCH=amd64" "CFLAGS='-O2 -pipe'" "MAKEOPTS='-j4'" "USE='alsa dbus'" "PORTAGE_BINHOST=''" "GENTOO_MIRRORS=http://mirror.invalid"; exit 1
 elif [[ "$*" == *--depclean* && "$*" == *--pretend* ]]; then
   echo "Number to remove: 0"
+elif [[ "$*" == *dev-libs/broken* ]]; then echo "no such package here"; exit 1
+elif [[ "$1 $2" == "mrg --pretend" ]]; then
+  printf '%s\n' "Remote: client-01" "[binary     U  ] dev-lang/python-3.12.2 [3.12.1]" "would ship 1 unit(s)"
 elif [[ "$*" == *sys-apps/slow* ]]; then exec sleep 30
 elif [[ "$*" == *--pretend* || "$1 $2" == "emerge -puDN" || "$2" == -p* ]]; then cat "{dir}/fixture.json"
 else echo "remote ok"; exit 0
@@ -262,31 +265,85 @@ fn norm_age(s: &str) -> String {
     out
 }
 #[tokio::test]
-async fn dest_page_has_fake_preview_marker_and_warning() {
+async fn dest_page_without_preview_shows_no_rows() {
     let t = setup().await;
     ensure_client(&t.base, "client-01", "client-01.example.lan").await;
     let r = get(&t.base, "/updates?dest=client-01").await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(
         r.body
-            .contains(r#"<div data-fake-preview="portuale-1021" class="fake-preview">"#),
-        "marcatore finta: {}",
-        r.body
-    );
-    assert!(
-        r.body
             .contains("solo pacchetti binari, nessuna compilazione sul client"),
         "avviso binari: {}",
         r.body
     );
-    assert!(r.body.contains("Anteprima non ancora disponibile (portuale #1021): questo è un esempio, non il piano di client-01"), "testo finta con nome: {}", r.body);
-    for pkg in [
-        "example-cat/example-pkg-a",
-        "example-cat/example-pkg-b",
-        "example-cat/example-pkg-c",
-    ] {
-        assert!(r.body.contains(pkg), "riga d'esempio {pkg}: {}", r.body);
+    assert!(
+        r.body.contains("premi «Anteprima»"),
+        "istruzioni: {}",
+        r.body
+    );
+    assert!(!r.body.contains("<table"), "nessuna riga: {}", r.body);
+}
+/// Chiede l'anteprima e aspetta che il job finisca; torna la pagina.
+async fn preview_page(base: &str, packages: &str) -> (String, Resp) {
+    let r = post_form(
+        base,
+        "/updates",
+        &format!("opts=1&dest=client-01&preview=1&keep_going=on&packages={packages}"),
+    )
+    .await;
+    assert_eq!(r.status, 303, "{}", r.body);
+    let loc = r.header("location").unwrap_or("").to_owned();
+    for _ in 0..100 {
+        let page = get(base, &loc).await;
+        if !page.body.contains("Anteprima in corso") {
+            return (loc, page);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    panic!("anteprima mai finita: {loc}");
+}
+#[tokio::test]
+async fn preview_runs_mrg_pretend_and_shows_the_rows() {
+    let t = setup().await;
+    ensure_client(&t.base, "client-01", "client-01.example.lan").await;
+    let (loc, page) = preview_page(&t.base, "dev-lang%2Fpython").await;
+    for want in [
+        "dev-lang/python",
+        "3.12.1",
+        "3.12.2",
+        "Pacchetti da inviare al client: 1.",
+        r#"value="dev-lang/python""#,
+        r#"name="keep_going" value="on" checked"#,
+    ] {
+        assert!(page.body.contains(want), "manca {want}: {}", page.body);
+    }
+    let log = std::fs::read_to_string(t.dir.join("argv.log")).unwrap();
+    assert!(
+        log.contains("mrg --pretend --getbinpkgonly --remote-hostname=client-01.example.lan"),
+        "{log}"
+    );
+    // Il frammento interrogato da htmx è lo stesso blocco.
+    let id = loc.rsplit("preview=").next().unwrap();
+    let frag = get(
+        &t.base,
+        &format!("/fragments/client-preview?dest=client-01&preview={id}"),
+    )
+    .await;
+    assert!(frag.body.contains("3.12.2"), "{}", frag.body);
+    // Il job di un client non si vede dalla pagina di un altro.
+    ensure_client(&t.base, "client-02", "client-02.example.lan").await;
+    let other = get(&t.base, &format!("/updates?dest=client-02&preview={id}")).await;
+    assert!(!other.body.contains("3.12.2"), "{}", other.body);
+    assert!(other.body.contains("non c&#39;è più"), "{}", other.body);
+}
+#[tokio::test]
+async fn failed_preview_says_so_and_shows_the_output() {
+    let t = setup().await;
+    ensure_client(&t.base, "client-01", "client-01.example.lan").await;
+    let (_, page) = preview_page(&t.base, "dev-libs%2Fbroken").await;
+    assert!(page.body.contains("Anteprima fallita."), "{}", page.body);
+    assert!(page.body.contains("no such package here"), "{}", page.body);
+    assert!(!page.body.contains("<table"), "{}", page.body);
 }
 #[tokio::test]
 async fn dest_page_keep_going_checked_by_default() {
@@ -347,8 +404,8 @@ async fn no_dest_page_unchanged() {
     let r = get(&t.base, "/updates").await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(
-        !r.body.contains("data-fake-preview"),
-        "senza dest niente finta: {}",
+        !r.body.contains("ops-client-preview"),
+        "senza dest niente anteprima del client: {}",
         r.body
     );
     assert!(
@@ -361,8 +418,8 @@ async fn no_dest_page_unchanged() {
     let snap = std::fs::read_to_string(&snap_path)
         .unwrap_or_else(|_| panic!("snapshot mancante: {}", snap_path.display()));
     assert!(
-        !snap.contains("data-fake-preview"),
-        "lo snapshot non ha la finta"
+        !snap.contains("ops-client-preview"),
+        "lo snapshot non ha il blocco del client"
     );
     assert_eq!(
         norm_age(&r.body),
@@ -371,7 +428,7 @@ async fn no_dest_page_unchanged() {
     );
 }
 #[tokio::test]
-async fn fake_preview_never_contains_real_plan_rows() {
+async fn dest_page_never_runs_the_local_resolver() {
     let t = setup().await;
     ensure_client(&t.base, "client-01", "client-01.example.lan").await;
     let r = get(&t.base, "/updates?dest=client-01").await;
@@ -379,15 +436,12 @@ async fn fake_preview_never_contains_real_plan_rows() {
     for real in ["sys-apps/portage", "app-shells/bash", "sys-libs/glibc"] {
         assert!(
             !r.body.contains(real),
-            "la finta non mostra righe vere ({real}): {}",
+            "nessuna riga del piano locale ({real}): {}",
             r.body
         );
     }
     let log = std::fs::read_to_string(t.dir.join("argv.log")).unwrap_or_default();
-    assert!(
-        !log.contains("--json"),
-        "la pagina finta non ricalcola il piano: {log}"
-    );
+    assert!(!log.contains("--json"), "niente piano locale: {log}");
 }
 #[tokio::test]
 async fn start_with_dest_creates_one_item_batch() {
@@ -457,7 +511,7 @@ async fn dest_page_hides_local_plan_controls() {
     // (L'apostrofo di «l'anteprima» esce escapato da askama: si cerca
     // la parte senza apostrofo.)
     assert!(
-        r.body.contains("nessun piano calcolato"),
+        r.body.contains("solo i pacchetti indicati"),
         "intestazione della destinazione: {}",
         r.body
     );
@@ -468,7 +522,7 @@ async fn dest_page_hides_local_plan_controls() {
     );
     assert!(
         !r.body.contains("Ricalcola"),
-        "niente ricalcolo della finta: {}",
+        "niente ricalcolo sul client: {}",
         r.body
     );
     assert!(
@@ -486,12 +540,13 @@ async fn dest_page_hides_local_plan_controls() {
 async fn dest_default_packages_submit_is_italian_422() {
     let t = setup().await;
     ensure_client(&t.base, "client-01", "client-01.example.lan").await;
-    // Il campo è vuoto di default, `@world` solo come suggerimento: se
+    // Il campo è vuoto di default: se
     // torna il valore precompilato il submit predefinito cambia esito.
     let page = get(&t.base, "/updates?dest=client-01").await;
     assert_eq!(page.status, 200, "{}", page.body);
     assert!(
-        page.body.contains(r#"value="" placeholder="@world""#),
+        page.body
+            .contains(r#"value="" placeholder="dev-lang/python""#),
         "campo pacchetti vuoto con suggerimento: {}",
         page.body
     );

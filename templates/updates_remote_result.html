@@ -1,0 +1,28 @@
+<div id="ops-client-preview" aria-live="polite" aria-busy="{{ remote.running() }}"{% if remote.running() %} hx-get="/fragments/client-preview?dest={{ remote.dest }}&amp;preview={{ remote.job }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+{% if remote.state == "none" %}
+<p class="muted ops-empty">{{ crate::i18n::t("Indica i pacchetti e premi «Anteprima»: il piano è calcolato sui pacchetti installati del client, senza modificarlo.") }}</p>
+{% elif remote.state == "gone" %}
+<p class="muted ops-empty">{{ crate::i18n::t("Questa anteprima non c'è più: richiedila di nuovo.") }}</p>
+{% elif remote.state == "running" %}
+<p class="ops-fresh is-stale" role="status">{{ crate::i18n::t("Anteprima in corso…") }} <a href="/queue?job={{ remote.job }}">{{ crate::i18n::t("Apri il log") }}</a></p>
+{% else %}
+{% if remote.state == "failed" %}
+<div class="error" role="alert">
+<p>{{ crate::i18n::t("Anteprima fallita.") }} <a href="/queue?job={{ remote.job }}">{{ crate::i18n::t("Apri il log") }}</a></p>
+{% if remote.diag_message != "" %}<p>{{ remote.diag_message }} {{ remote.diag_remedy }}</p>{% endif %}
+</div>
+{% else %}
+<p class="ops-fresh" role="status">{{ crate::i18n::tf("Piano calcolato {0} fa.", [&remote.age]) }} {% if let Some(n) = remote.units %}{{ crate::i18n::tf("Pacchetti da inviare al client: {0}.", [n]) }}{% endif %}</p>
+{% if !remote.rows.is_empty() %}
+<table class="pkg ops-tbl">
+<thead><tr><th>#</th><th>{{ crate::i18n::t("Tipo") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th><th>{{ crate::i18n::t("Da") }}</th><th>{{ crate::i18n::t("A") }}</th></tr></thead>
+<tbody>
+{% for r in remote.rows %}<tr><td class="muted">{{ loop.index }}</td><td class="mono">{{ r.code }}</td><td><span class="mono">{{ r.cp }}</span></td><td class="mono muted">{{ r.from }}</td><td class="mono">{{ r.to }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% endif %}
+<p class="muted">{{ crate::i18n::t("I pacchetti spostati o rinominati nel repository non vengono riconosciuti sul client.") }}</p>
+{% endif %}
+<details{% if remote.state == "failed" || remote.rows.is_empty() %} open{% endif %}><summary>{{ crate::i18n::t("Output di mrg") }}</summary><pre class="mono">{{ remote.log }}</pre></details>
+{% endif %}
+</div>

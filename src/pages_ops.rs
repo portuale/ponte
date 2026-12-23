@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/updates", get(updates_page).post(updates_start))
         .route("/updates/sync", post(updates_sync))
         .route("/fragments/updates-plan", get(fragment_updates_plan))
+        .route("/fragments/client-preview", get(fragment_client_preview))
         .route("/queue", get(queue_page))
         .route("/queue/{id}/cancel", post(queue_cancel))
         .route("/queue/{id}/answer", post(queue_answer))
@@ -314,8 +315,120 @@ struct UpdatesPage {
     notice: String,
     /// `content` of the no-JS `<meta http-equiv="refresh">`, or empty.
     refresh: String,
-    /// Remote destination (`?dest=<client>`): fake preview, no resolver.
+    /// Remote destination (`?dest=<client>`): the client's preview, no
+    /// local resolver.
     dest: Option<String>,
+    remote: RemoteView,
+}
+
+/// The preview block of a client's update page (P62): the outcome of the
+/// `client-preview` job named by `?preview=`.
+#[derive(Default)]
+struct RemoteView {
+    dest: String,
+    /// The packages field: what the shown preview was asked for.
+    packages: String,
+    /// `none`, `gone`, `running`, `failed` or `done`.
+    state: &'static str,
+    job: String,
+    age: String,
+    rows: Vec<crate::client_preview::Row>,
+    units: Option<u32>,
+    diag_message: String,
+    diag_remedy: String,
+    log: String,
+}
+
+impl RemoteView {
+    fn running(&self) -> bool {
+        self.state == "running"
+    }
+}
+
+/// Most bytes of a preview log shown in the page.
+const PREVIEW_LOG_BYTES: usize = 64 * 1024;
+
+fn remote_view(state: &AppState, dest: &str, preview: Option<&str>) -> RemoteView {
+    let mut view = RemoteView {
+        dest: dest.to_owned(),
+        state: "none",
+        ..RemoteView::default()
+    };
+    let Some(id) = preview.filter(|s| !s.is_empty()) else {
+        return view;
+    };
+    // Only a preview of this client: any other id shows nothing of its job.
+    let Some(job) = state
+        .jobs
+        .get(id)
+        .filter(|j| j.kind == "client-preview" && j.target_host.as_deref() == Some(dest))
+    else {
+        view.state = "gone";
+        return view;
+    };
+    view.job = job.id.clone();
+    // `<bin> mrg <options> <atoms>`; every option is one `--x=y` word.
+    view.packages = job
+        .argv
+        .iter()
+        .skip(2)
+        .filter(|a| !a.starts_with('-'))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !job.status.is_terminal() {
+        view.state = "running";
+        return view;
+    }
+    let bytes = state
+        .jobs
+        .log_path(&job.id)
+        .and_then(|p| std::fs::read(p).ok())
+        .unwrap_or_default();
+    let log = String::from_utf8_lossy(&bytes);
+    let preview = crate::client_preview::parse(&log);
+    view.rows = preview.rows;
+    view.units = preview.units;
+    view.age = cache::format_age(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+            .saturating_sub(job.created_at),
+    );
+    let from = bytes.len().saturating_sub(PREVIEW_LOG_BYTES);
+    view.log = crate::ansi::strip_ansi(&String::from_utf8_lossy(&bytes[from..])).replace('\r', "");
+    if job.status == Status::Done {
+        view.state = "done";
+    } else {
+        view.state = "failed";
+        if let Some(d) = crate::remote_diag::diagnose_run(job.remote.as_ref(), &log, job.exit_code)
+        {
+            view.diag_message = d.message;
+            view.diag_remedy = d.remedy;
+        }
+        if view.log.is_empty() {
+            view.log = job.error.unwrap_or_default();
+        }
+    }
+    view
+}
+
+#[derive(Template)]
+#[template(path = "updates_remote_result.html")]
+struct ClientPreviewFragment {
+    remote: RemoteView,
+}
+
+async fn fragment_client_preview(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let dest = params.get("dest").map_or("", |s| s.trim());
+    if state.clients.get(dest).is_none() {
+        return unknown_dest(dest);
+    }
+    let remote = remote_view(&state, dest, params.get("preview").map(String::as_str));
+    Html(render_html(ClientPreviewFragment { remote })).into_response()
 }
 
 #[derive(Template)]
@@ -523,8 +636,16 @@ async fn render_updates(
         Err((e, o)) => (o, Some(ArgErrView::from(&e))),
     };
     let plan_cmd = format!("portuale {}", plan_tail(&opts).join(" "));
-    // A remote destination shows the fake preview: the resolver never runs.
-    if dest.is_some() {
+    // A remote destination shows the client's preview: the local resolver
+    // never runs.
+    if let Some(name) = dest.as_deref() {
+        let preview = page_params
+            .and_then(|p| p.get("preview"))
+            .map(String::as_str);
+        let remote = remote_view(state, name, preview);
+        let refresh = page_params.map_or_else(String::new, |p| {
+            crate::templates::refresh_content("/updates", p, remote.running())
+        });
         let news = news_count(state).await;
         return render_html(UpdatesPage {
             title: crate::i18n::t("Aggiornamenti"),
@@ -539,8 +660,9 @@ async fn render_updates(
             news_known: news.is_some(),
             news_count: news.unwrap_or(0),
             notice,
-            refresh: String::new(),
+            refresh,
             dest,
+            remote,
         });
     }
     let (plan, news) = if arg_error.is_none() {
@@ -575,6 +697,7 @@ async fn render_updates(
         notice,
         refresh,
         dest,
+        remote: RemoteView::default(),
     })
 }
 
@@ -841,6 +964,32 @@ async fn updates_start(
                 .into_response();
         }
         let program = crate::api::remote_program(&state);
+        if form.contains_key("preview") {
+            return match crate::remote::preview_argv(&program, &client, &atoms, opts.keep_going) {
+                Ok(argv) => {
+                    let agent = (client.agent != "default").then(|| client.agent.clone());
+                    let id = state.jobs.create_remote_with_agent(
+                        "client-preview",
+                        argv,
+                        Some(dest.clone()),
+                        None,
+                        agent,
+                    );
+                    let keep = if opts.keep_going {
+                        "&keep_going=on"
+                    } else {
+                        ""
+                    };
+                    Redirect::to(&format!("/updates?dest={dest}&opts=1{keep}&preview={id}"))
+                        .into_response()
+                }
+                Err(e) => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Html(render_updates(&state, Ok(opts), e, false, None, Some(dest)).await),
+                )
+                    .into_response(),
+            };
+        }
         return match state.batches.start(
             "update",
             &program,

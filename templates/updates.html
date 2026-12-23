@@ -4,7 +4,7 @@
 <header class="page-head ops-head">
 <div>
 <h1>{{ crate::i18n::t("Aggiornamenti") }}</h1>
-<p>{% if let Some(d) = dest %}{{ crate::i18n::tf("Aggiornamento di {0}: nessun piano calcolato, l'anteprima è finta", [&d]) }}{% else %}{{ crate::i18n::t("Piano di") }} <code class="mono">{{ plan_cmd }}</code> · {{ crate::i18n::t("l'elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola") }}{% endif %}</p>
+<p>{% if let Some(d) = dest %}{{ crate::i18n::tf("Aggiornamento di {0}: solo i pacchetti indicati", [&d]) }}{% else %}{{ crate::i18n::t("Piano di") }} <code class="mono">{{ plan_cmd }}</code> · {{ crate::i18n::t("l'elenco resta visibile mentre viene ricalcolato; «Ricalcola» forza il calcolo; «Escludi» toglie un pacchetto dal piano e lo ricalcola") }}{% endif %}</p>
 </div>
 <div class="ops-actions">
 {% if dest.is_none() %}<form method="post" action="/updates/sync" class="inline"><button class="btn" type="submit">{{ crate::i18n::t("Sincronizza repository") }}</button></form>{% endif %}
@@ -30,16 +30,18 @@
 <input type="hidden" name="target" value="world" />{% if let Some(d) = dest %}<input type="hidden" name="dest" value="{{ d }}" />{% endif %}
 <fieldset>
 <legend>{{ crate::i18n::t("Opzioni") }}</legend>
-<label class="ops-tog"><input type="checkbox" name="deep" value="on"{% if opts.deep %} checked{% endif %} /> --deep</label>
-<label class="ops-tog"><input type="checkbox" name="newuse" value="on"{% if opts.newuse %} checked{% endif %} /> --newuse</label>
-<label class="ops-tog"><input type="checkbox" name="with_bdeps" value="on"{% if opts.with_bdeps %} checked{% endif %} /> --with-bdeps</label>
-<label class="ops-tog"><input type="checkbox" name="usepkg" value="on"{% if opts.usepkg %} checked{% endif %} /> {{ crate::i18n::t("usa pacchetti binari") }}</label>
+<label class="ops-tog"><input type="checkbox" name="deep" value="on"{% if opts.deep %} checked{% endif %}{% if dest.is_some() %} disabled{% endif %} /> --deep</label>
+<label class="ops-tog"><input type="checkbox" name="newuse" value="on"{% if opts.newuse %} checked{% endif %}{% if dest.is_some() %} disabled{% endif %} /> --newuse</label>
+<label class="ops-tog"><input type="checkbox" name="with_bdeps" value="on"{% if opts.with_bdeps %} checked{% endif %}{% if dest.is_some() %} disabled{% endif %} /> --with-bdeps</label>
+<label class="ops-tog"><input type="checkbox" name="usepkg" value="on"{% if opts.usepkg %} checked{% endif %}{% if dest.is_some() %} disabled{% endif %} /> {{ crate::i18n::t("usa pacchetti binari") }}</label>
 <label class="ops-tog{% if dest.is_some() %} ops-keepgoing-hl{% endif %}"><input type="checkbox" name="keep_going" value="on"{% if opts.keep_going %} checked{% endif %} /> --keep-going{% if dest.is_some() %} <span class="ops-st ops-st-warn">{{ crate::i18n::t("in evidenza") }}</span>{% endif %}</label>
 <div class="ops-extra">
 <label for="extra">{{ crate::i18n::t("Argomenti extra") }}</label>
-<input id="extra" name="extra" class="mono" value="{{ opts.extra }}" placeholder="{{ crate::i18n::t("es. --exclude dev-lang/rust --jobs 4") }}" autocomplete="off" spellcheck="false"{% if arg_error.is_some() %} aria-invalid="true" aria-describedby="extra-error"{% endif %} />
+<input id="extra" name="extra" class="mono" value="{{ opts.extra }}" placeholder="{{ crate::i18n::t("es. --exclude dev-lang/rust --jobs 4") }}" autocomplete="off" spellcheck="false"{% if arg_error.is_some() %} aria-invalid="true" aria-describedby="extra-error"{% endif %}{% if dest.is_some() %} disabled{% endif %} />
 </div>
 {% if dest.is_none() %}<button class="btn" type="submit" name="refresh" value="1" formmethod="get" formaction="/updates">{{ crate::i18n::t("Ricalcola") }}</button>{% endif %}
+{%- if dest.is_some() %}
+<p class="muted">{{ crate::i18n::t("Per un client si usa solo --keep-going: le altre opzioni non vengono inviate.") }}</p>{% endif %}
 </fieldset>
 {% if let Some(e) = arg_error %}
 <p id="extra-error" class="error ops-argerr" role="alert">{{ crate::i18n::tf("Argomento {0}:", [&e.number]) }} <mark class="mono">{{ e.token }}</mark> — {{ e.reason }}</p>

@@ -1885,9 +1885,6 @@ m3d39054d143381d9 = unknown client: { $a0 }
 # it: solo pacchetti binari, nessuna compilazione sul client
 mb8d5cbd15dbc47f0 = binary packages only, no compiling on the client
 
-# it: Anteprima non ancora disponibile (portuale #1021): questo è un esempio, non il piano di {0}
-mce4b451bf438dd14 = Preview not yet available (portuale #1021): this is an example, not the plan for { $a0 }
-
 # it: indica i pacchetti o `@world`
 m4b12c58fe0254092 = enter the packages or `@world`
 
@@ -1896,9 +1893,6 @@ mcf82d9ef51914b52 = packages
 
 # it: Aggiorna client
 mef0cd63f8a135d9c = Update client
-
-# it: Aggiornamento di {0}: nessun piano calcolato, l'anteprima è finta
-m1550b5b054a4316d = Update of { $a0 }: no plan computed, the preview is fake
 
 # it: il set {0} non è ancora supportato per i client: indica gli atomi categoria/pacchetto
 m2247a6baf001e3b1 = set { $a0 } is not yet supported for clients: enter category/package atoms
@@ -2102,3 +2096,33 @@ mc22f27ec82d75137 = { $a0 } more
 
 # it: I pacchetti sono cambiati: aggiorna il grafo
 m7c40f5063eabf828 = Packages changed: update the graph
+
+# it: Aggiornamento di {0}: solo i pacchetti indicati
+m070a7261e2e8beab = Update of { $a0 }: only the packages you list
+
+# it: Anteprima fallita.
+m01565fded37099db = Preview failed.
+
+# it: Anteprima in corso…
+m5c0a52b4d5c9e63f = Preview running…
+
+# it: Apri il log
+m731ec04bb7a22778 = Open the log
+
+# it: I pacchetti spostati o rinominati nel repository non vengono riconosciuti sul client.
+mc23ddf800e9f89a5 = Packages moved or renamed in the repository are not recognised on the client.
+
+# it: Indica i pacchetti e premi «Anteprima»: il piano è calcolato sui pacchetti installati del client, senza modificarlo.
+m4ebc19ca4a7e936a = List the packages and press “Preview”: the plan is computed from the packages installed on the client, without changing it.
+
+# it: Output di mrg
+m671fad73160f2e17 = mrg output
+
+# it: Pacchetti da inviare al client: {0}.
+mcc19c95f91f435c7 = Packages to send to the client: { $a0 }.
+
+# it: Per un client si usa solo --keep-going: le altre opzioni non vengono inviate.
+mbf846c5756d18742 = For a client only --keep-going is used: the other options are not sent.
+
+# it: Questa anteprima non c'è più: richiedila di nuovo.
+mf715cd6f9a4dd646 = This preview is gone: ask for it again.

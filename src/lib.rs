@@ -12,6 +12,7 @@ pub mod catalog;
 pub mod cli;
 pub mod client_check;
 pub mod client_installed;
+pub mod client_preview;
 pub mod clients;
 pub mod config;
 pub mod depgraph;
