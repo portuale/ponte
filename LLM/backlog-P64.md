@@ -23,3 +23,5 @@ La lista degli installati di un client c'è (P59, `/installed?client=…`); manc
 - `@world`: `mrg --getbinpkgonly --update --deep --newuse --remote-hostname <h> [--pretend] @world` funziona dalla CLI (#1129, in main; solo `--update` ha un test remoto). L'allowlist `mrg` dell'agent non ammette i tre flag: portuale chiede al proprietario e poi dà branch e commit.
 
 2026-12-23: approvate dal proprietario di portuale la rimozione remota (portuale #1167, `mrg --remote-hostname <h> --unmerge [--pretend] <cat/pn>`) e l'ammissione di `-u -D -N` nell'agent (#1168). In lavorazione su `backlog/open-1222`, non ancora in main; sintassi, formato dell'anteprima e commit in arrivo.
+
+2026-12-23: portuale #1167 ora comprende anche `mrg --remote-hostname <h> --depclean [--pretend] [atomi]`, calcolato dallo stato del client, con la stessa ammissione nell'agent di `--unmerge`.
