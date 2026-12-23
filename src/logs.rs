@@ -471,6 +471,12 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| LogErr::Fs(e.to_string()))?
 }
 
+/// `elogv` and `qlop` exit 1, saying nothing, when there is nothing to list:
+/// a fresh machine, or a filter that matches no entry.
+fn nothing_listed(exit: i32, stderr: &str) -> bool {
+    exit == 1 && stderr.trim().is_empty()
+}
+
 /// Run `sestante elogv --json [-f q]` and keep the entries matching `level`.
 ///
 /// Not cached (backlog P35): it reads every file of
@@ -488,7 +494,7 @@ async fn load_elog(state: &AppState, level: Level, q: &str) -> Result<Vec<Entry>
         argv.push(q.to_owned());
     }
     let out = cli::run_read(&argv, api::READ_TIMEOUT_MS).await?;
-    if out.exit != 0 {
+    if out.exit != 0 && !nothing_listed(out.exit, &out.stderr) {
         let tail = tools::tail_str(out.stderr.trim(), 512);
         return Err(LogErr::Cli(if tail.is_empty() {
             crate::i18n::tf("elogv: uscita con codice {0}", &[&out.exit])
@@ -1014,7 +1020,7 @@ async fn emerge_tab(state: &AppState, q: &HashMap<String, String>) -> Response {
             view.truncated = shown.len() < out.stdout.len();
             view.output = shown.to_owned();
             view.exit = Some(out.exit);
-            if out.exit != 0 {
+            if out.exit != 0 && !nothing_listed(out.exit, &out.stderr) {
                 let tail = tools::tail_str(out.stderr.trim(), 2048);
                 tpl.error = Some(if tail.is_empty() {
                     crate::i18n::tf("uscita con codice {0}", &[&out.exit])

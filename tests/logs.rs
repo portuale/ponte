@@ -117,8 +117,8 @@ async fn setup() -> TestApp {
          case \"$1\" in\n\
          elogv) if [[ \"$2 $3\" == \"--json -f\" ]]; then grep -F -- \"$4\" \"{d}/listing.ndjson\"; \
                 else cat \"{d}/listing.ndjson\"; fi ;;\n\
-         qlop) echo \"qlop out <i>$*</i>\" ;;\n\
-         esac\nexit 0\n",
+         qlop) [[ -e \"{d}/nothing\" ]] && exit 1; echo \"qlop out <i>$*</i>\" ;;\n\
+         esac\n[[ -e \"{d}/nothing\" ]] && exit 1\nexit 0\n",
         d = dir.display()
     );
     let bin = dir.join("sestante");
@@ -462,4 +462,18 @@ async fn emerge_tab_caches_qlop_until_emerge_log_changes() {
             .count(),
         2
     );
+}
+
+/// The real applets exit 1 when there is nothing to list (a fresh machine):
+/// that is an empty page, not an error.
+#[tokio::test]
+async fn nothing_to_list_is_an_empty_page() {
+    let t = setup().await;
+    std::fs::write(t.dir.join("listing.ndjson"), "").unwrap();
+    std::fs::write(t.dir.join("nothing"), "").unwrap();
+    for path in ["/logs", "/logs?s=emerge"] {
+        let r = get(&t, path).await;
+        assert_eq!(r.status, 200, "{path}: {}", r.body);
+        assert!(!r.body.contains("uscita con codice"), "{path}: {}", r.body);
+    }
 }
