@@ -95,6 +95,15 @@ fn recognizes_ledger_mismatch() {
     let found = diagnosed("ledger-mismatch.log", Some(1));
     assert_eq!(found.cause, Cause::LedgerMismatch);
     assert!(!found.message.is_empty());
+    // Le due righe confrontate da portuale compaiono nel messaggio.
+    assert!(
+        found
+            .message
+            .contains("9f2c4a1e gentoo sys-libs/zlib-1.3.1"),
+        "{}",
+        found.message
+    );
+    assert!(found.message.contains("nessuna riga"), "{}", found.message);
     assert!(!found.remedy.is_empty());
 }
 

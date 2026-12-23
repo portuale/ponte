@@ -7,7 +7,7 @@
 //! wrapper portuale adds around ssh stderr (`stages.rs:208`, `ledger.rs:131`);
 //! a bare rc 255 with no recognizable line falls back to host-key too.
 
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 
 /// Why a remote run failed, in [`TABLE`] order (first match wins).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,7 +286,7 @@ pub fn diagnose_run(
         return diagnose(log, exit_code);
     };
     if let Some(cause) = report.named_cause() {
-        return of_cause(cause);
+        return of_cause(cause).map(|d| with_ledger_lines(d, log));
     }
     if report
         .failed_checks
@@ -301,6 +301,7 @@ pub fn diagnose_run(
         .filter(|rule| !matches!(rule.on, Recognizer::Matches(_)))
         .find(|rule| rule.hits(log, exit_code))
         .map(Rule::diagnosis)
+        .map(|d| with_ledger_lines(d, log))
         .or_else(|| {
             report
                 .summary
@@ -316,4 +317,29 @@ pub fn diagnose(log: &str, exit_code: Option<i32>) -> Option<Diagnosis> {
         .iter()
         .find(|rule| rule.hits(log, exit_code))
         .map(Rule::diagnosis)
+        .map(|d| with_ledger_lines(d, log))
+}
+
+/// A ledger mismatch also shows the two newest lines portuale compared
+/// (`mrg:   client: …` and `mrg:   server: …`), when the log has both.
+fn with_ledger_lines(mut diagnosis: Diagnosis, log: &str) -> Diagnosis {
+    if diagnosis.cause != Cause::LedgerMismatch {
+        return diagnosis;
+    }
+    let line = |prefix: &str| {
+        log.lines()
+            .rev()
+            .find_map(|l| l.trim().strip_prefix(prefix))
+            .map(|l| match l.trim() {
+                "(no ledger)" => t("nessuna riga"),
+                other => other.to_owned(),
+            })
+    };
+    if let (Some(client), Some(server)) = (line("mrg:   client: "), line("mrg:   server: ")) {
+        diagnosis.message = tf(
+            "{0} Client: {1} — server: {2}.",
+            &[&diagnosis.message, &client, &server],
+        );
+    }
+    diagnosis
 }

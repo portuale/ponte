@@ -2256,3 +2256,9 @@ mbfb318883d7d6c4a = Update
 
 # it: Aggiorna…
 m95aa01cb07e89c8f = Update…
+
+# it: nessuna riga
+ma801d268aeb6b9d5 = no line
+
+# it: {0} Client: {1} — server: {2}.
+mf854366afc3a9fe2 = { $a0 } Client: { $a1 } — server: { $a2 }.
