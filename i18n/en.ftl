@@ -2223,3 +2223,27 @@ maea8e5a45be4be8c = tick the confirmation box
 
 # it: {0} fa
 mcbef9758d66672f2 = { $a0 } ago
+
+# it: Analisi di {0} fa.
+mef9bdd768b657bae = Analysed { $a0 } ago.
+
+# it: Analisi fallita.
+m99b27af282968219 = Analysis failed.
+
+# it: Analisi in corso…
+meb945573fda26dd1 = Analysis running…
+
+# it: Analizza
+m328fdba4a1338191 = Analyse
+
+# it: Cerca librerie rotte e ricompila i pacchetti che le usano.
+mc7d188f067eb80c1 = Finds broken libraries and rebuilds the packages that use them.
+
+# it: Manca
+mb5b79e0b8c5372ff = Missing
+
+# it: Nessuna libreria rotta.
+mded7b823c8ee7432 = No broken library.
+
+# it: Ricompila i pacchetti con librerie rotte.
+m98320db266ffd181 = Rebuilds packages with broken libraries.

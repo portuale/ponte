@@ -13,6 +13,7 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
+use serde_json::Value;
 
 use crate::{AppState, jobs::Status, templates::render_html, validate};
 
@@ -28,6 +29,9 @@ pub fn router() -> Router<AppState> {
         .route("/maintenance/eclean/preview", post(eclean_preview))
         .route("/maintenance/eclean/delete", post(eclean_delete))
         .route("/maintenance/euse", post(euse))
+        .route("/maintenance/revdep", get(revdep_page))
+        .route("/maintenance/revdep/scan", post(revdep_scan))
+        .route("/maintenance/revdep/rebuild", post(revdep_rebuild))
 }
 
 /// Whether the default agent takes the write jobs.
@@ -237,6 +241,162 @@ async fn euse(
     to_queue(&first.unwrap_or_default())
 }
 
+/// What `revdep-rebuild -p --json` found.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Broken {
+    /// `(file, package, missing libraries)`.
+    files: Vec<(String, String, String)>,
+    /// `cat/pn:slot` of the packages to rebuild.
+    rebuild: Vec<String>,
+}
+
+/// `cat/pn` or `cat/pn:slot`, what `revdep-rebuild` names.
+fn is_slot_atom(atom: &str) -> bool {
+    let (cp, slot) = match atom.split_once(':') {
+        Some((cp, slot)) => (cp, Some(slot)),
+        None => (atom, None),
+    };
+    let slot_ok = slot.is_none_or(|s| {
+        s.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+_.-/".contains(&b))
+    });
+    slot_ok && validate::validate_atom(cp).is_ok()
+}
+
+/// One JSON object per line; `None` without the closing `rebuild` line.
+/// A package that is not a plain atom is left out.
+fn parse_revdep(log: &str) -> Option<Broken> {
+    let mut found = Broken::default();
+    let mut complete = false;
+    for line in log.lines() {
+        let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+            continue;
+        };
+        let words = |v: &Value| -> Vec<String> {
+            v.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        };
+        if let Some(path) = value.get("path").and_then(Value::as_str) {
+            let package = value.get("package").and_then(Value::as_str).unwrap_or("");
+            found.files.push((
+                path.to_owned(),
+                package.to_owned(),
+                words(&value["missing"]).join(" "),
+            ));
+        } else if let Some(rebuild) = value.get("rebuild") {
+            complete = true;
+            found.rebuild = words(rebuild)
+                .iter()
+                .filter(|a| is_slot_atom(a))
+                .cloned()
+                .collect();
+        }
+    }
+    complete.then_some(found)
+}
+
+#[derive(Template)]
+#[template(path = "maintenance_revdep.html")]
+struct RevdepPage {
+    title: String,
+    active: &'static str,
+    has_agent: bool,
+    /// The newest analysis: its job id and, once finished, what it found.
+    job: String,
+    running: bool,
+    failed: bool,
+    age: String,
+    found: Broken,
+}
+
+/// The newest analysis job, if any.
+fn last_scan(state: &AppState) -> Option<crate::jobs::Job> {
+    state
+        .jobs
+        .list()
+        .into_iter()
+        .rev()
+        .find(|j| j.kind == "revdep")
+}
+
+fn scan_result(state: &AppState, job: &crate::jobs::Job) -> Option<Broken> {
+    let bytes = std::fs::read(state.jobs.log_path(&job.id)?).ok()?;
+    parse_revdep(&String::from_utf8_lossy(&bytes).replace('\r', ""))
+}
+
+async fn revdep_page(State(state): State<AppState>) -> Html<String> {
+    let mut page = RevdepPage {
+        title: "revdep-rebuild".to_owned(),
+        active: "tools",
+        has_agent: has_agent(&state),
+        job: String::new(),
+        running: false,
+        failed: false,
+        age: String::new(),
+        found: Broken::default(),
+    };
+    if let Some(job) = last_scan(&state) {
+        page.running = !job.status.is_terminal();
+        page.age = crate::cache::format_age(now_secs().saturating_sub(job.created_at));
+        if !page.running {
+            match scan_result(&state, &job).filter(|_| job.status == Status::Done) {
+                Some(found) => page.found = found,
+                None => page.failed = true,
+            }
+        }
+        page.job = job.id;
+    }
+    Html(render_html(page))
+}
+
+async fn revdep_scan(State(state): State<AppState>) -> Response {
+    if !has_agent(&state) {
+        return needs_agent();
+    }
+    let argv = sestante_argv(&state, &["revdep-rebuild", "-p", "--json"]);
+    state.jobs.create("revdep", argv);
+    Redirect::to("/maintenance/revdep").into_response()
+}
+
+/// `emerge --oneshot` of the packages the newest analysis named: the list
+/// comes from its log, never from the browser.
+async fn revdep_rebuild(
+    State(state): State<AppState>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    if !has_agent(&state) {
+        return needs_agent();
+    }
+    let id = form.get("scan").map_or("", String::as_str);
+    let atoms = last_scan(&state)
+        .filter(|j| j.id == id && j.status == Status::Done)
+        .and_then(|j| scan_result(&state, &j))
+        .map(|f| f.rebuild)
+        .unwrap_or_default();
+    if atoms.is_empty() {
+        return refusal(
+            StatusCode::CONFLICT,
+            &crate::i18n::t("serve un'anteprima riuscita e recente"),
+        );
+    }
+    let argv = rebuild_argv(&state.config.portuale_bin, atoms);
+    to_queue(&state.jobs.create("update", argv))
+}
+
+fn rebuild_argv(portuale: &str, atoms: Vec<String>) -> Vec<String> {
+    [portuale, "emerge", "--oneshot"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(atoms)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +420,21 @@ mod tests {
         let jobs = euse_jobs("dev-lang/python", "sqlite -tk l10n_pt-BR").expect("jobs");
         assert_eq!(jobs.len(), 2);
         jobs.iter().for_each(|j| accepted(j));
+    }
+
+    #[test]
+    fn revdep_output_gives_the_packages_to_rebuild() {
+        let log = "{\"path\":\"/usr/lib64/x.so\",\"package\":\"dev-libs/x-1\",\"missing\":[\"libfoo.so.1\"]}\n\
+                   {\"rebuild\":[\"dev-libs/x:0\",\"--nodeps\"]}\n";
+        let found = parse_revdep(log).expect("complete");
+        assert_eq!(found.files.len(), 1);
+        assert_eq!(found.rebuild, ["dev-libs/x:0"]);
+        assert_eq!(parse_revdep("{\"path\":\"/a\"}\n"), None);
+        accepted(&["revdep-rebuild", "-p", "--json"].map(str::to_owned));
+        let argv = rebuild_argv("/usr/bin/portuale", found.rebuild);
+        if let Err(refused) = portuale_agent_proto::validate_argv("emerge", &argv[2..], &[]) {
+            panic!("{argv:?}: {refused:?}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # P21 — Allowlist più larga
 
-Status: OPEN (portuale #1123 in `main`; `main` di portuale `981eeaebc`, 2026-12-23).
+Status: DONE 2026-12-23.
 
 Richiesta registrata in `portuale` come #1123 (2026-12-22, commit `55029f32`, ramo `backlog/open-1222`); non implementata.
 
@@ -15,3 +15,12 @@ Richiesta registrata in `portuale` come #1123 (2026-12-22, commit `55029f32`, ra
 - #1123: `revdep-rebuild` senza `-p` non si ammette: `sestante` non lancia mai `emerge`, quindi non farebbe nulla. Questo supera la richiesta qui sopra.
 - Flusso in ponte, in due job: `sestante revdep-rebuild -p --json`, poi un normale `emerge --oneshot cat/pn:slot …` con i pacchetti letti dal primo.
 - Portuale aggiungerà solo la riga `--json` nell'allowlist (non ancora fatta).
+
+## Fatto (2026-12-23)
+
+- `/maintenance/revdep` (da Strumenti): «Analizza» accoda sull'agent
+  `sestante revdep-rebuild -p --json`; la pagina elenca file e librerie mancanti.
+- «Ricompila»: `portuale emerge --oneshot cat/pn:slot …` con l'elenco letto dal
+  log dell'ultima analisi, mai dal browser.
+- L'uscita vera su questa macchina è senza librerie rotte; le righe con file
+  rotti sono provate solo su un esempio costruito dal sorgente dell'applet.

@@ -1,0 +1,28 @@
+{% extends "shell.html" %}
+{% block head %}{% if running %}<meta http-equiv="refresh" content="3" />{% endif %}{% endblock %}
+{% block content %}
+<header class="page-head">
+<h1>revdep-rebuild</h1>
+<p>{{ crate::i18n::t("Cerca librerie rotte e ricompila i pacchetti che le usano.") }}</p>
+<p><a href="/tools">{{ crate::i18n::t("Strumenti") }}</a></p>
+</header>
+{% if !has_agent %}<p class="error" role="alert">{{ crate::i18n::t("serve portuale-agent") }}</p>{% endif %}
+<section class="card" aria-live="polite">
+<form method="post" action="/maintenance/revdep/scan"><button class="btn" type="submit"{% if !has_agent || running %} disabled{% endif %}>{{ crate::i18n::t("Analizza") }}</button></form>
+{% if running %}<p role="status">{{ crate::i18n::t("Analisi in corso…") }} <a href="/queue?job={{ job }}">{{ crate::i18n::t("Apri il log") }}</a></p>
+{% elif failed %}<p class="error" role="alert">{{ crate::i18n::t("Analisi fallita.") }} <a href="/queue?job={{ job }}">{{ crate::i18n::t("Apri il log") }}</a></p>
+{% elif job != "" %}
+<p class="muted">{{ crate::i18n::tf("Analisi di {0} fa.", [&age]) }} <a href="/queue?job={{ job }}">{{ crate::i18n::t("Apri il log") }}</a></p>
+{% if found.files.is_empty() %}<p>{{ crate::i18n::t("Nessuna libreria rotta.") }}</p>{% else %}
+<table class="pkg">
+<thead><tr><th>{{ crate::i18n::t("File") }}</th><th>{{ crate::i18n::t("Pacchetto") }}</th><th>{{ crate::i18n::t("Manca") }}</th></tr></thead>
+<tbody>{% for f in found.files %}<tr><td class="mono">{{ f.0 }}</td><td class="mono">{{ f.1 }}</td><td class="mono">{{ f.2 }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% if !found.rebuild.is_empty() %}
+<p class="mono">emerge --oneshot {{ found.rebuild.join(" ") }}</p>
+<form method="post" action="/maintenance/revdep/rebuild"><input type="hidden" name="scan" value="{{ job }}" /><button class="btn primary" type="submit"{% if !has_agent %} disabled{% endif %}>{{ crate::i18n::t("Ricompila") }}</button></form>
+{% endif %}
+{% endif %}
+</section>
+{% endblock %}
