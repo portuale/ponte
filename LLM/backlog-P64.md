@@ -25,3 +25,10 @@ La lista degli installati di un client c'è (P59, `/installed?client=…`); manc
 2026-12-23: approvate dal proprietario di portuale la rimozione remota (portuale #1167, `mrg --remote-hostname <h> --unmerge [--pretend] <cat/pn>`) e l'ammissione di `-u -D -N` nell'agent (#1168). In lavorazione su `backlog/open-1222`, non ancora in main; sintassi, formato dell'anteprima e commit in arrivo.
 
 2026-12-23: portuale #1167 ora comprende anche `mrg --remote-hostname <h> --depclean [--pretend] [atomi]`, calcolato dallo stato del client, con la stessa ammissione nell'agent di `--unmerge`.
+
+2026-12-23: portuale #1167 e #1168 committati su `backlog/open-1222` (`9de59c3c9`), non in main.
+
+- Sintassi: `mrg --remote-hostname <h> --unmerge [--pretend] <cat/pn>...`; `--depclean [--pretend] [<cat/pn>...]`; `mrg --getbinpkgonly -uDN --remote-hostname <h> [--pretend] @world`. Le rimozioni non richiedono `--getbinpkgonly`; l'agent le rifiuta senza `--remote-hostname`.
+- Anteprima: dopo il preflight `Remote: <h>`, la solita vista, un `would unmerge <cat>/<pn>-<ver>` per pacchetto, poi `would unmerge <N> package(s)`. Esecuzione: `>>> Remote unmerged <cat>/<pf>`. Uscita 0 ok, 1 rifiuto/atomo senza corrispondenza/errore, 2 uso.
+- **Non offrire il depclean remoto** finché portuale #1170 non è in main: un `mrg` install non registra il world del client, quindi il depclean rimuoverebbe quanto installato. #1170 ammette anche `--oneshot` nella classe `mrg` dell'agent.
+- Il depclean remoto rifiuta se il profilo del client non dà pacchetti di sistema o se servirebbe il controllo dei link alle librerie.
