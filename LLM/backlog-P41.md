@@ -1,6 +1,6 @@
 # P41 — applet che scrivono (bloccata dalla allowlist dell'agent)
 
-Status: bloccata (merge in `main` di portuale #1121, compresa #1141 per la cancellazione con `eclean`).
+Status: OPEN (portuale #1121 e #1141 in `main`; dipende da P38, fatto; `main` di portuale `981eeaebc`, 2026-12-23).
 
 Richiesta registrata in `portuale` come #1121 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); non implementata.
 Il proprietario accetta i rischi di `euse` ed `eclean` eseguiti come root (2026-12-22).

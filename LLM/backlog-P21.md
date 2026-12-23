@@ -1,6 +1,6 @@
 # P21 — Allowlist più larga
 
-Status: bloccata (repo `portuale`, richiesta registrata; #981 è chiusa).
+Status: OPEN (portuale #1123 in `main`; `main` di portuale `981eeaebc`, 2026-12-23).
 
 Richiesta registrata in `portuale` come #1123 (2026-12-22, commit `55029f32`, ramo `backlog/open-1222`); non implementata.
 

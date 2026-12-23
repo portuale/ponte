@@ -1,7 +1,6 @@
 # P47 — config-update sull'agent con un prefisso (bloccata)
 
-Status: bloccata (repo `portuale`: `sestante dispatch-conf`/`etc-update` e allowlist
-dell'agent).
+Status: OPEN (portuale #1124 in `main`: resta da verificare con un agent; `main` di portuale `981eeaebc`, 2026-12-23).
 
 Richiesta registrata in `portuale` come #1124 (2026-12-22, commit `55029f32`, ramo `backlog/open-1222`); non implementata.
 

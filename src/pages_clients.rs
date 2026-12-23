@@ -201,8 +201,6 @@ struct ClientFormTpl {
     etc_path: String,
     vdb_side: String,
     vdb_path: String,
-    edb_side: String,
-    edb_path: String,
     portuale_dir: String,
     ssh_args: String,
     portuale_binary: String,
@@ -230,7 +228,6 @@ struct ClientFormTpl {
     root_error: String,
     etc_portage_error: String,
     vdb_error: String,
-    edb_error: String,
     portuale_dir_error: String,
     ssh_args_error: String,
     portuale_binary_error: String,
@@ -260,8 +257,6 @@ impl ClientFormTpl {
             etc_path: String::new(),
             vdb_side: "server".to_owned(),
             vdb_path: String::new(),
-            edb_side: "server".to_owned(),
-            edb_path: String::new(),
             portuale_dir: String::new(),
             ssh_args: String::new(),
             portuale_binary: String::new(),
@@ -288,7 +283,6 @@ impl ClientFormTpl {
             root_error: String::new(),
             etc_portage_error: String::new(),
             vdb_error: String::new(),
-            edb_error: String::new(),
             portuale_dir_error: String::new(),
             ssh_args_error: String::new(),
             portuale_binary_error: String::new(),
@@ -342,18 +336,6 @@ impl ClientFormTpl {
         };
         form.vdb_side = side;
         form.vdb_path = path;
-        let (side, path) = match &c.edb {
-            None => ("server".to_owned(), String::new()),
-            Some(p) => (
-                match p.side {
-                    crate::clients::Side::Client => "client".to_owned(),
-                    crate::clients::Side::Server => "server".to_owned(),
-                },
-                p.path.clone(),
-            ),
-        };
-        form.edb_side = side;
-        form.edb_path = path;
         form.portuale_dir = c.portuale_dir.clone().unwrap_or_default();
         form.ssh_args = c.ssh_args.clone().unwrap_or_default();
         form.portuale_binary = c.portuale_binary.clone().unwrap_or_default();
@@ -401,11 +383,6 @@ impl ClientFormTpl {
             .cloned()
             .unwrap_or_else(|| "server".to_owned());
         form.vdb_path = map.get("vdb_path").cloned().unwrap_or_default();
-        form.edb_side = map
-            .get("edb_side")
-            .cloned()
-            .unwrap_or_else(|| "server".to_owned());
-        form.edb_path = map.get("edb_path").cloned().unwrap_or_default();
         form.portuale_dir = map.get("portuale_dir").cloned().unwrap_or_default();
         form.ssh_args = map.get("ssh_args").cloned().unwrap_or_default();
         form.portuale_binary = map.get("portuale_binary").cloned().unwrap_or_default();
@@ -438,7 +415,6 @@ impl ClientFormTpl {
                     self.etc_portage_error = msg;
                 }
                 "vdb" if self.vdb_error.is_empty() => self.vdb_error = msg,
-                "edb" if self.edb_error.is_empty() => self.edb_error = msg,
                 "portuale_dir" if self.portuale_dir_error.is_empty() => {
                     self.portuale_dir_error = msg;
                 }
@@ -616,7 +592,6 @@ fn client_from_map(map: &HashMap<String, String>) -> (Client, Vec<FieldError>) {
         root: opt_trimmed(map, "root"),
         etc_portage: parse_placement(map, "etc_portage_side", "etc_portage_path"),
         vdb: parse_placement(map, "vdb_side", "vdb_path"),
-        edb: parse_placement(map, "edb_side", "edb_path"),
         portuale_dir: opt_trimmed(map, "portuale_dir"),
         ssh_args: opt_trimmed(map, "ssh_args"),
         portuale_binary: opt_trimmed(map, "portuale_binary"),

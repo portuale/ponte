@@ -1831,9 +1831,6 @@ m2be5a9db873d013a = Last check
 # it: Utente
 m75e2328bd44d5e5c = User
 
-# it: edb
-mc2ce0518f0366d0a = edb
-
 # it: errore interno: riprova
 m130d26c6f57c20dc = internal error: try again
 
@@ -1857,7 +1854,6 @@ m2c6db167ef94d873 = check failed
 
 # it: verificato
 maeab33a8d392d2f5 = checked
-
 
 # it: Lotto
 m38c872c75d1b61c1 = Batch

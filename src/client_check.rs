@@ -223,7 +223,6 @@ mod tests {
             root: None,
             etc_portage: None,
             vdb: None,
-            edb: None,
             portuale_dir: None,
             ssh_args: None,
             portuale_binary: None,

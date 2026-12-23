@@ -46,7 +46,6 @@ fn client_named(name: &str) -> Client {
             path: format!("/srv/etc-portage/{name}"),
         }),
         vdb: None,
-        edb: None,
         portuale_dir: None,
         ssh_args: None,
         portuale_binary: None,

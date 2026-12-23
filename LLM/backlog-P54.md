@@ -18,3 +18,5 @@ Dipende da portuale #1022.
 ## Avviso del 2026-12-22 (sessione portuale, #1129)
 
 Un run remoto, anche reale, risolve sui pacchetti installati del **server**, non del client: finché #1129 non è chiusa il piano mostrato o eseguito non è affidabile.
+
+2026-12-23: #1129 è in `main` e l'avviso qui sopra è superato; resta portuale #1131 (un client non riceve gli spostamenti di `profiles/updates`).

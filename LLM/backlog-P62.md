@@ -1,6 +1,6 @@
 # P62 — Anteprima vera di un aggiornamento su un client
 
-Status: bloccata (repo `portuale`: allowlist `mrg` senza `--pretend`; #1021 è chiusa dal 2026-12-13).
+Status: OPEN (portuale #1119 e #1129 in `main`; resta #1131, spostamenti di pacchetto sui client; `main` di portuale `981eeaebc`, 2026-12-23).
 
 Richiesta registrata in `portuale` come #1119 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); non implementata.
 
@@ -20,3 +20,5 @@ Richiesta registrata in `portuale` come #1119 (2026-12-22, commit `0be3e1c4`, ra
 ## Avviso del 2026-12-22 (sessione portuale, #1129)
 
 Un run remoto, anche reale, risolve sui pacchetti installati del **server**, non del client: finché #1129 non è chiusa il piano mostrato o eseguito non è affidabile.
+
+2026-12-23: #1129 è in `main` e l'avviso qui sopra è superato; resta portuale #1131 (un client non riceve gli spostamenti di `profiles/updates`).

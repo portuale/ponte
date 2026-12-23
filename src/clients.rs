@@ -92,7 +92,6 @@ pub struct Client {
     pub root: Option<String>,
     pub etc_portage: Option<Placement>,
     pub vdb: Option<Placement>,
-    pub edb: Option<Placement>,
     pub portuale_dir: Option<String>,
     pub ssh_args: Option<String>,
     pub portuale_binary: Option<String>,
@@ -259,11 +258,7 @@ pub fn validate(input: &Client) -> Result<(), Vec<FieldError>> {
             message,
         });
     }
-    for (field, placement) in [
-        ("etc_portage", &input.etc_portage),
-        ("vdb", &input.vdb),
-        ("edb", &input.edb),
-    ] {
+    for (field, placement) in [("etc_portage", &input.etc_portage), ("vdb", &input.vdb)] {
         if let Some(placement) = placement
             && let Some(message) = path_problem(&placement.path, false)
         {
@@ -600,7 +595,6 @@ mod tests {
             root: None,
             etc_portage: None,
             vdb: None,
-            edb: None,
             portuale_dir: None,
             ssh_args: None,
             portuale_binary: None,

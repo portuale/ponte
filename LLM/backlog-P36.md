@@ -1,9 +1,10 @@
 # P36 — cambio profilo (bloccata: applet `sestante profile` da chiedere a portuale)
 
-Status: bloccata (merge in `main` di portuale #1120; fatto sul ramo). Decisione del
-proprietario, 2026-12-07: reimplementare solo il modulo `profile` di eselect
-come applet di sestante; `eselect` resta un programma esterno e nessun altro
-modulo o lanciatore di plugin viene riprodotto.
+Status: OPEN (portuale #1120 in `main`; `main` di portuale `981eeaebc`, 2026-12-23).
+
+Decisione del proprietario, 2026-12-07: reimplementare solo il modulo `profile`
+di eselect come applet di sestante; `eselect` resta un programma esterno e nessun
+altro modulo o lanciatore di plugin viene riprodotto.
 
 Richiesta registrata in `portuale` come #1120 (2026-12-22, commit `0be3e1c4`, ramo `backlog/open-1222`); implementata sul ramo il
 2026-12-23 (avviso della sessione portuale), non in `main`: `show`, `list`,

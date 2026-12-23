@@ -47,9 +47,6 @@ pub fn connection_args(c: &Client) -> Vec<String> {
     if let Some(vdb) = &c.vdb {
         out.push(format!("--remote-vdb={vdb}"));
     }
-    if let Some(edb) = &c.edb {
-        out.push(format!("--remote-edb={edb}"));
-    }
     if let Some(dir) = &c.portuale_dir {
         out.push(format!("--remote-portuale-dir={dir}"));
     }
@@ -132,7 +129,6 @@ mod tests {
             root: None,
             etc_portage: None,
             vdb: None,
-            edb: None,
             portuale_dir: None,
             ssh_args: None,
             portuale_binary: None,
@@ -161,10 +157,6 @@ mod tests {
             vdb: Some(Placement {
                 side: Side::Server,
                 path: "/srv/vdb".to_owned(),
-            }),
-            edb: Some(Placement {
-                side: Side::Server,
-                path: "/srv/edb".to_owned(),
             }),
             portuale_dir: Some("/opt/portuale".to_owned()),
             ssh_args: Some("-o A=b".to_owned()),
@@ -203,7 +195,6 @@ mod tests {
                 "--remote-root=/",
                 "--remote-etc-portage=server:/srv/etc-portage",
                 "--remote-vdb=server:/srv/vdb",
-                "--remote-edb=server:/srv/edb",
                 "--remote-portuale-dir=/opt/portuale",
                 "--remote-ssh-args=-o A=b",
                 "--remote-portuale-binary=/usr/bin/portuale",
@@ -333,8 +324,8 @@ mod tests {
             for argv in [
                 check_argv(&program(), &c),
                 list_installed_argv(&program(), &c),
-                // Senza `--keep-going`: l'allowlist lo rifiuta (P68).
                 install_argv(&program(), &c, &atoms, false).expect("valido"),
+                install_argv(&program(), &c, &atoms, true).expect("valido"),
             ] {
                 // Le prime due parole sono `portuale mrg`.
                 if let Err(refused) = portuale_agent_proto::validate_argv("mrg", &argv[2..], &[]) {
