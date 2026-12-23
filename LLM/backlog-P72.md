@@ -9,7 +9,8 @@ I test non devono lasciare file dopo che hanno finito, compresi quelli che usano
 
 ## Stato al 2026-12-23
 
-- In `/tmp` ci sono 5231 directory `ponte-*` (79 MB), tutte dell'utente.
+- In `/tmp` c'erano 5231 directory `ponte-*` (79 MB), tutte dell'utente; il
+  proprietario le ha cancellate lo stesso giorno.
 - Molti test creano `temp_dir().join("ponte-<nome>-<pid>-<ns>")` e non la
   rimuovono; il codice con `temp_dir` è in `tests/*.rs` e nei moduli di test di
   `src/`.
@@ -25,5 +26,4 @@ I test non devono lasciare file dopo che hanno finito, compresi quelli che usano
   `cargo test` e `node --test tests/js`.
 - Se arriveranno test con `sudo`: i file di `root` vanno tolti dal test stesso,
   non lasciati a una pulizia manuale.
-- Le directory già presenti si cancellano a parte, con il consenso del
-  proprietario.
+- La parte per `portuale` è già stata chiesta dal proprietario alla sua sessione.
