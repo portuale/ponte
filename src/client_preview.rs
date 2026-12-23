@@ -66,7 +66,7 @@ fn parse_row(line: &str) -> Option<Row> {
 }
 
 /// `categoria/nome-1.2-r1` in `(categoria/nome, 1.2-r1)`.
-fn split_cpv(cpv: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_cpv(cpv: &str) -> Option<(&str, &str)> {
     let bytes = cpv.as_bytes();
     let at = (1..bytes.len())
         .find(|&i| bytes[i - 1] == b'-' && bytes[i].is_ascii_digit() && is_version(&cpv[i..]))?;
@@ -88,6 +88,30 @@ fn is_version(text: &str) -> bool {
         [rev, build] => revision(rev) && number(build),
         _ => false,
     }
+}
+
+/// What the newest successful preview of `client` would install, by
+/// `cat/pn`: the plan the installed list is compared with (P64).
+pub fn latest_planned(
+    jobs: &crate::jobs::JobManager,
+    client: &str,
+) -> std::collections::HashMap<String, Vec<String>> {
+    let mut planned: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let newest = jobs.list().into_iter().rev().find(|j| {
+        j.kind == "client-preview"
+            && j.status == crate::jobs::Status::Done
+            && j.target_host.as_deref() == Some(client)
+    });
+    let Some(bytes) = newest
+        .and_then(|j| jobs.log_path(&j.id))
+        .and_then(|p| std::fs::read(p).ok())
+    else {
+        return planned;
+    };
+    for row in parse(&String::from_utf8_lossy(&bytes)).rows {
+        planned.entry(row.cp).or_default().push(row.to);
+    }
+    planned
 }
 
 #[cfg(test)]

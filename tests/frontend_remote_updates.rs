@@ -330,6 +330,26 @@ async fn preview_runs_mrg_pretend_and_shows_the_rows() {
     )
     .await;
     assert!(frag.body.contains("3.12.2"), "{}", frag.body);
+    // Nell'elenco degli installati del client compare la versione prevista.
+    ponte_daemon::client_installed::write_snapshot(
+        &Config::from_env().client_installed_dir(),
+        "client-01",
+        &ponte_daemon::client_installed::Snapshot {
+            at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+            packages: vec![ponte_daemon::client_installed::InstalledPkg {
+                cpv: "dev-lang/python-3.12.1".to_owned(),
+                slot: "3.12".to_owned(),
+                repository: None,
+                build_time: None,
+            }],
+        },
+    )
+    .unwrap();
+    let installed = get(&t.base, "/installed?client=client-01").await;
+    assert!(installed.body.contains("→ 3.12.2"), "{}", installed.body);
     // Il job di un client non si vede dalla pagina di un altro.
     ensure_client(&t.base, "client-02", "client-02.example.lan").await;
     let other = get(&t.base, &format!("/updates?dest=client-02&preview={id}")).await;

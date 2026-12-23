@@ -970,11 +970,16 @@ fn last_log_line(state: &AppState, job: &crate::jobs::Job) -> String {
         .to_owned()
 }
 
-/// Righe `<tr>` della tabella del client, già escapate.
-fn client_rows_html(packages: &[crate::client_installed::InstalledPkg]) -> String {
+/// Righe `<tr>` della tabella del client, già escapate. `planned` è quello
+/// che l'ultima anteprima installerebbe (P64).
+fn client_rows_html(
+    client: &str,
+    packages: &[crate::client_installed::InstalledPkg],
+    planned: &HashMap<String, Vec<String>>,
+) -> String {
     if packages.is_empty() {
         return format!(
-            "<tr><td colspan=\"4\">{}</td></tr>",
+            "<tr><td colspan=\"5\">{}</td></tr>",
             crate::i18n::t("Nessun pacchetto installato trovato.")
         );
     }
@@ -985,8 +990,26 @@ fn client_rows_html(packages: &[crate::client_installed::InstalledPkg]) -> Strin
             .build_time
             .map(crate::pages_ops::fmt_ts)
             .unwrap_or_else(|| "—".to_owned());
+        // A link only for a name that can go back on a command line.
+        let action = crate::client_preview::split_cpv(&p.cpv)
+            .and_then(|(cp, _)| crate::validate::validate_atom(cp).ok())
+            .map_or_else(String::new, |cp| {
+                let next = planned.get(&cp).map_or_else(String::new, |v| {
+                    format!(
+                        "<span class=\"mono\">→ {}</span> ",
+                        crate::ansi::escape_html(&v.join(", "))
+                    )
+                });
+                format!(
+                    "{next}<a href=\"/updates?dest={}&amp;packages={}\" aria-label=\"{}\">{}</a>",
+                    url_encode(client),
+                    url_encode(&cp),
+                    crate::ansi::escape_html(&crate::i18n::tf("Aggiorna {0}…", &[&cp])),
+                    crate::i18n::t("Aggiorna…"),
+                )
+            });
         out.push_str(&format!(
-            "<tr><td class=\"mono\">{}</td><td class=\"mono small\">{}</td><td class=\"small\">{}</td><td class=\"small\">{}</td></tr>",
+            "<tr><td class=\"mono\">{}</td><td class=\"mono small\">{}</td><td class=\"small\">{}</td><td class=\"small\">{}</td><td class=\"small\">{action}</td></tr>",
             crate::ansi::escape_html(&p.cpv),
             crate::ansi::escape_html(&p.slot),
             crate::ansi::escape_html(repo),
@@ -1090,14 +1113,15 @@ fn client_view(state: &AppState, name: &str, q: &str, start_jobs: bool) -> Clien
     let rows = if snapshot.is_none() {
         if updating {
             format!(
-                "<tr><td colspan=\"4\">{}</td></tr>",
+                "<tr><td colspan=\"5\">{}</td></tr>",
                 crate::i18n::t("aggiornamento in corso…")
             )
         } else {
-            client_rows_html(&[])
+            client_rows_html(name, &[], &HashMap::new())
         }
     } else {
-        client_rows_html(&packages)
+        let planned = crate::client_preview::latest_planned(&state.jobs, name);
+        client_rows_html(name, &packages, &planned)
     };
     let age = match &snapshot {
         None => String::new(),

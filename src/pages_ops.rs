@@ -646,7 +646,13 @@ async fn render_updates(
         let preview = page_params
             .and_then(|p| p.get("preview"))
             .map(String::as_str);
-        let remote = remote_view(state, name, preview);
+        let mut remote = remote_view(state, name, preview);
+        // Coming from the installed list: the field is prefilled.
+        if remote.packages.is_empty()
+            && let Some(wanted) = page_params.and_then(|p| p.get("packages"))
+        {
+            remote.packages = wanted.clone();
+        }
         let refresh = page_params.map_or_else(String::new, |p| {
             crate::templates::refresh_content("/updates", p, remote.running())
         });

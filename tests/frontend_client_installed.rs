@@ -434,6 +434,15 @@ async fn finished_job_is_absorbed_and_rows_are_shown() {
         assert!(page.contains(cpv), "riga {cpv}: {page}");
     }
     assert!(page.contains("0/1"), "slot: {page}");
+    assert!(
+        page.contains(r#"href="/updates?dest=abs-01&amp;packages=dev-libs%2Falpha""#),
+        "azione di aggiornamento: {page}"
+    );
+    let (_, update) = get_text(&t.base, "/updates?dest=abs-01&packages=dev-libs%2Falpha").await;
+    assert!(
+        update.contains(r#"value="dev-libs/alpha""#),
+        "campo precompilato: {update}"
+    );
     assert!(page.contains("gentoo"), "repository: {page}");
     assert!(
         !page.contains("aggiornamento in corso"),
