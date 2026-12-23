@@ -1,6 +1,6 @@
 # P47 — config-update sull'agent con un prefisso (bloccata)
 
-Status: OPEN (portuale #1124 in `main`: resta da verificare con un agent; `main` di portuale `981eeaebc`, 2026-12-23).
+Status: done.
 
 Richiesta registrata in `portuale` come #1124 (2026-12-22, commit `55029f32`, ramo `backlog/open-1222`); non implementata.
 
@@ -28,3 +28,7 @@ Oggi: `-E "CONFIG_PROTECT=/etc /etc/portage"` nell'ambiente dell'agent
 
 - #1124: si seguono i symlink a directory (in lavorazione); la radice resta `--root`/`$ROOT`/`/` (niente `EPREFIX`) e una directory non è ammessa come argomento.
 - Con un prefisso, per la radice non cambia nulla rispetto a oggi.
+
+## 2026-12-23
+
+- Portuale #1124 in `main`. Prova in VM (`tests/vm/guest-cfg.sh`): `/etc/portage -> /.gentoo/etc/portage`, agent di sistema senza `CONFIG_PROTECT`; `etc-update` elenca il file in sospeso sotto `/etc/portage` e quello in `/etc`.

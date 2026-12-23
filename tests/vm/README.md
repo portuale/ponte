@@ -12,7 +12,13 @@ modificata). Nessuna di queste prove parte con `cargo test`.
 2. `tests/vm/vm.sh up && tests/vm/vm.sh stage`
 3. `tests/vm/vm.sh ssh /root/stage/guest-install.sh /var/tmp/ponte-roottest/portuale`
 4. `tests/vm/vm.sh ssh /root/stage/guest-p67.sh`
-5. `tests/vm/vm.sh down`
+5. `tests/vm/vm.sh ssh /root/stage/guest-cfg.sh` (`etc-update`, anche con
+   `/etc/portage` come symlink)
+6. Client remoto: la chiave pubblica di root della VM
+   (`/root/.ssh/ponte-prova.pub`, da creare con `ssh-keygen`) in un file,
+   `tests/vm/client.sh up <file>`, poi
+   `tests/vm/vm.sh ssh /root/stage/guest-client.sh 2299` (dopo il passo 4)
+7. `tests/vm/client.sh down && tests/vm/vm.sh down`
 
-La directory di lavoro si cambia con `PONTE_VM_DIR`; alla fine si può
-cancellare.
+La directory di lavoro si cambia con `PONTE_VM_DIR`; alla fine va
+cancellata: con `/var/tmp` oltre il 50% i test di portuale non partono.

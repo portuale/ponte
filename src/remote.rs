@@ -342,10 +342,7 @@ mod tests {
     #[test]
     fn every_remote_argv_passes_the_agent_allowlist() {
         let atoms = ["sys-apps/portage".to_owned()];
-        for mut c in [minimal("h.example"), full()] {
-            // Portuale `981eeaebc` rifiuta `--remote-edb` e lo sta
-            // ripristinando (P71): quando è in `main`, togliere la riga.
-            c.edb = None;
+        for c in [minimal("h.example"), full()] {
             for argv in [
                 check_argv(&program(), &c),
                 list_installed_argv(&program(), &c),

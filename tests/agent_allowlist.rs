@@ -125,13 +125,13 @@ fn ponte_refuses_what_is_above_the_agent_limits() {
     }
 }
 
-/// Accettata da ponte, rifiutata dall'agent: da decidere (P70).
+/// `--complete-graph` è accettato da ponte e dall'agent (P70).
 #[test]
-fn complete_graph_is_still_refused_by_the_agent() {
+fn complete_graph_passes_the_agent() {
     let argv: Vec<String> = [BIN, "emerge", "--complete-graph", "@world"]
         .map(str::to_owned)
         .to_vec();
-    assert!(refusal(&argv, &[]).is_some(), "ora passa: chiudere P70");
+    assert!(refusal(&argv, &[]).is_none());
 }
 
 /// Gli argv costruiti dagli endpoint. Il programma non esiste: i job
