@@ -1,6 +1,6 @@
 # P72 — Pulizia delle directory temporanee dei test
 
-Status: aperta.
+Status: open.
 
 ## Richiesta (proprietario, 2026-12-23)
 
