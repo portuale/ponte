@@ -78,6 +78,12 @@
 <input id="cf-vdb" name="vdb_path" class="mono" value="{{ vdb_path }}"{% if vdb_error != "" %} aria-invalid="true" aria-describedby="vdb-error"{% endif %} />
 {% if vdb_error != "" %}<p id="vdb-error" class="error" role="alert">{{ vdb_error }}</p>{% endif %}
 </div>
+<div>
+<label for="cf-edb">{{ crate::i18n::t("edb") }}</label>
+<select name="edb_side" aria-label="{{ crate::i18n::t("Lato") }}"><option value="server"{% if edb_side == "server" %} selected{% endif %}>server</option><option value="client"{% if edb_side == "client" %} selected{% endif %}>client</option></select>
+<input id="cf-edb" name="edb_path" class="mono" value="{{ edb_path }}"{% if edb_error != "" %} aria-invalid="true" aria-describedby="edb-error"{% endif %} />
+{% if edb_error != "" %}<p id="edb-error" class="error" role="alert">{{ edb_error }}</p>{% endif %}
+</div>
 </fieldset>
 <fieldset>
 <legend>{{ crate::i18n::t("Avanzate") }}</legend>

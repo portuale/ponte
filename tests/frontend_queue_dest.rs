@@ -127,6 +127,7 @@ fn client_named(name: &str) -> Client {
         root: None,
         etc_portage: None,
         vdb: None,
+        edb: None,
         portuale_dir: None,
         ssh_args: None,
         portuale_binary: None,

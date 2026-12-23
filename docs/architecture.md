@@ -233,7 +233,7 @@ La frequenza la decide il browser: scheda visibile e in coda 10–15 fps; scroll
 ### 6.4 Client remoti
 
 - Registro nominato dei client di `mrg --remote-*` in `PONTE_CLIENTS_FILE` (default `/var/lib/ponte/clients.json`, `StateDirectory=ponte` nell'unità systemd), JSON con versione dello schema (`{"version":1,"clients":[…]}`); file assente = registro vuoto, versione sconosciuta non si sovrascrive.
-- Scrittura atomica (`<file>.tmp` + `rename`); ogni scrittura passa da `clients::validate`: nome e agent `[a-z0-9][a-z0-9_-]*`, host senza spazi, percorsi assoluti, `client:`/`server:` per `etc-portage`/`vdb` (`--remote-edb` non si usa: l'agent lo rifiuta, portuale #1132), `ssh_args` senza a capo, intervalli per porta, timeout e scarto d'orologio.
+- Scrittura atomica (`<file>.tmp` + `rename`); ogni scrittura passa da `clients::validate`: nome e agent `[a-z0-9][a-z0-9_-]*`, host senza spazi, percorsi assoluti, `client:`/`server:` per `etc-portage`/`vdb`/`edb`, `ssh_args` senza a capo, intervalli per porta, timeout e scarto d'orologio.
 - Nessuna chiave gestita: `key_file` è solo un percorso già presente (o ssh-agent); ponte non legge né copia il contenuto.
 - API `/api/v1/clients` e pagine `/clients`, `/clients/new`, `/clients/{name}` (modulo a gruppi Connessione / Posizionamento / Avanzate); nessun comando parte dal modulo del registro, la verifica del client è la riga qui sotto.
 - Lotti multi-host (P55): la scelta multipla in `/clients` crea un lotto con un job per host, tutti subito in coda (`batch_id` nei job, `batches/<id>.json` scritto in modo atomico); ogni job ha il proprio argv perché ogni client ha il proprio `etc-portage`, e l'agent esegue un job alla volta, quindi i lotti vanno in sequenza (il parallelismo è P60).
